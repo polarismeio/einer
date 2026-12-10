@@ -1,3 +1,6 @@
+import { connection, bangkokDate, writeJob } from "./notion.js";
+
+const pending = new Map();
 chrome.tabs.onRemoved.addListener(tabId => {
   chrome.storage.session.remove(`attached:${tabId}`);
 });
@@ -29,8 +32,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     setPagePin(message.enabled === true).then(() => reply({ ok: true }), () => reply({ ok: false }));
     return true;
   }
-  if (message?.type === "open-einer" && sender.frameId === 0 && sender.tab?.active) {
-    chrome.action.openPopup({ windowId: sender.tab.windowId }).then(() => reply(true), () => reply(false));
+  if (message?.type === "save-notion-job" && sender.frameId === 0 && sender.tab?.active) {
+    const url = sender.url;
+    const date = bangkokDate(new Date());
+    const key = date + " " + url;
+    if (!pending.has(key)) {
+      const capture = async () => {
+        const config = await connection();
+        if (!config) throw new Error("Connect Notion in Einer Settings first.");
+        return writeJob(config, url, date);
+      };
+      pending.set(key, capture().finally(() => pending.delete(key)));
+    }
+    pending.get(key).then(text => reply({ ok: true, text }), err => reply({ ok: false, text: err.message }));
     return true;
   }
 });

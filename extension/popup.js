@@ -1,3 +1,4 @@
+import { connectNotion, connection } from "./notion.js";
 import { jobFromTab } from "./job.js";
 import { listJobs, rememberJob, deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
 import { fileType, profileSuggestions } from "./import.js";
@@ -315,3 +316,26 @@ chrome.storage.local.get({ prefill: true }).then(({ prefill }) => {
 }).catch(() => notify("Could not load settings."));
 
 refreshJobs().catch(() => notify("Could not load saved jobs."));
+
+async function showNotion() {
+  const config = await connection();
+  $("notion-status").textContent = config ? "Connected to " + config.name : "Connect your database to save links from the floating +.";
+  $("notion-form").hidden = Boolean(config);
+  $("notion-disconnect").hidden = !config;
+}
+$("notion-form").onsubmit = async event => {
+  event.preventDefault();
+  const submit = event.submitter;
+  submit.disabled = true;
+  try {
+    await connectNotion($("notion-url").value.trim(), $("notion-token").value.trim());
+    $("notion-form").reset();
+    await showNotion();
+  } catch (err) { $("notion-status").textContent = err.message; }
+  finally { submit.disabled = false; }
+};
+$("notion-disconnect").onclick = async () => {
+  try { await connection(null); await showNotion(); }
+  catch { notify("Could not disconnect Notion."); }
+};
+showNotion().catch(() => notify("Could not load the Notion connection."));

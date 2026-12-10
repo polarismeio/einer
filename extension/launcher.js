@@ -16,8 +16,8 @@
     }
     button::after { transform: rotate(90deg); }
   `;
-  button.setAttribute("aria-label", "Open Einer");
-  button.title = "Open Einer";
+  button.setAttribute("aria-label", "Save this link to Notion");
+  button.title = "Save this link to Notion";
   button.style.cssText = "display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;padding:0;background:#205443;color:white;touch-action:none;user-select:none;box-sizing:border-box;margin:0;cursor:pointer;box-shadow:0 2px 8px #0003;";
   let press;
   let dragged = false;
@@ -54,11 +54,28 @@
     if (dragged) chrome.storage.local.set({ launcherPosition: position }).catch(() => {});
   };
   button.onlostpointercapture = button.onpointercancel = () => { press = null; };
-  button.onclick = event => {
+  const feedback = document.createElement("span");
+  feedback.setAttribute("role", "status");
+  feedback.style.cssText = "position:absolute;inset-inline-end:0;top:48px;width:max-content;max-width:200px;background:#172922;color:white;border-radius:6px;padding:6px 9px;font:13px/1.4 system-ui;";
+  feedback.hidden = true;
+  let timer;
+  button.onclick = async event => {
     if (!event.isTrusted || (dragged && event.detail !== 0)) return;
-    chrome.runtime.sendMessage({ type: "open-einer" }).catch(() => {});
+    if (button.disabled) return;
+    button.disabled = true;
+    clearTimeout(timer);
+    feedback.style.insetInlineEnd = host.getBoundingClientRect().left < 200 ? "auto" : "0";
+    feedback.style.top = host.getBoundingClientRect().bottom + 90 > window.innerHeight ? "auto" : "48px";
+    feedback.style.bottom = feedback.style.top === "auto" ? "48px" : "auto";
+    feedback.hidden = false;
+    feedback.textContent = "Saving…";
+    try {
+      const result = await chrome.runtime.sendMessage({ type: "save-notion-job" });
+      feedback.textContent = result?.text || "Could not confirm the save.";
+    } catch { feedback.textContent = "Could not reach Einer. Reload the page and retry."; }
+    finally { button.disabled = false; timer = setTimeout(() => { feedback.hidden = true; }, 5000); }
   };
-  root.append(style, button);
+  root.append(style, button, feedback);
   document.documentElement.append(host);
   chrome.storage.local.get("launcherPosition").then(({ launcherPosition: p }) => {
     if (!interacted && p && [p.x, p.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) {

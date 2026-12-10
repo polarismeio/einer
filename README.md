@@ -19,9 +19,15 @@ npm run build
 
 Open `chrome://extensions`, enable developer mode, choose **Load unpacked**, and select **dist/**. Pin Einer and open it on a browser tab.
 
+## Connect the Notion job tracker
+
+Create an internal Notion connection with read and insert content access. Grant it access to the job database through the database’s Connections menu. In Einer Settings, enter the database link and connection token once. The token is kept in the extension’s local IndexedDB. Disconnect in Settings to remove it.
+
+Click the floating **+** on a job page to write only **Date** (Asia/Bangkok) and **Job Link**. The tracker’s date filters place the row in its existing weekly view. A second click for the same URL and date reports that it is already saved. The toolbar popup’s Attach controls still use the local tracker.
+
 ## Using Einer
 
-- The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to open Einer. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
+- The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to save the current URL to the connected Notion job tracker. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
 - **Attach / Remove**, below the header, associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. This scaffold does not read page content or submit applications.
 - Clicking either **Attach** control on a job page adds its exact URL and today’s local date to **Profile → Saved jobs**. Each URL is recorded once. Detaching leaves its saved row in place.
 - Under **Profile**, expand **Add profile**. Give the profile a name, enter its job title and location, or choose or drop a PDF, DOCX or TXT résumé of up to 5 MB. Review the fields and save. You can create multiple profiles.
