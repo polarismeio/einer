@@ -1,3 +1,4 @@
+import { analyze, model } from "./analyze.mjs";
 import { createServer } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { fork } from "node:child_process";
@@ -12,15 +13,18 @@ const dir = resolve(process.env.EINER_DATA_DIR || "backend-data");
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(resolve(dir, "profiles.sqlite"));
 db.exec("CREATE TABLE IF NOT EXISTS imports (digest TEXT PRIMARY KEY, pdf BLOB NOT NULL, fields TEXT NOT NULL)");
+db.exec("CREATE TABLE IF NOT EXISTS ai_imports (digest TEXT, model TEXT, fields TEXT NOT NULL, PRIMARY KEY(digest, model))");
+const findAI = db.prepare("SELECT fields FROM ai_imports WHERE digest = ? AND model = ?");
+const saveAI = db.prepare("INSERT INTO ai_imports VALUES (?, ?, ?)");
 const find = db.prepare("SELECT fields FROM imports WHERE digest = ?");
-const save = db.prepare("INSERT INTO imports (digest, pdf, fields) VALUES (?, ?, ?)");
+const save = db.prepare("INSERT INTO imports (digest, pdf, fields) VALUES (?, ?, ?) ON CONFLICT(digest) DO UPDATE SET fields=excluded.fields");
 const digest = value => createHash("sha256").update(value).digest();
 const credential = digest("Bearer " + token);
 const limit = 5 * 1024 * 1024;
 
-function extract(pdf) {
+function extract(pdf, ai) {
   return new Promise((resolve, reject) => {
-    const worker = fork(new URL("./extract.mjs", import.meta.url), [], {
+    const worker = fork(new URL("./extract.mjs", import.meta.url), ai ? ["--text"] : [], {
       execArgv: ["--max-old-space-size=192"], env: {}, timeout: 15000, killSignal: "SIGKILL",
       stdio: ["pipe", "ignore", "ignore", "ipc"],
     });
@@ -41,7 +45,9 @@ const server = createServer(async (req, res) => {
   };
   if (!timingSafeEqual(credential, digest(req.headers.authorization || ""))) return reply(401);
   if (req.method === "GET" && req.url === "/health") return reply(200, { ok: true });
-  if (req.method !== "POST" || req.url !== "/linkedin-pdfs") return reply(404);
+  const ai = req.url === "/linkedin-pdfs/openai";
+  if (req.method !== "POST" || (!ai && req.url !== "/linkedin-pdfs")) return reply(404);
+  if (ai && !process.env.OPENAI_API_KEY) return reply(501);
   if (req.headers["content-type"] !== "application/pdf") return reply(415);
   if (Number(req.headers["content-length"]) > limit) return reply(413);
   if (busy) return reply(503);
@@ -57,11 +63,23 @@ const server = createServer(async (req, res) => {
     const pdf = Buffer.concat(chunks);
     if (pdf.subarray(0, 5).toString() !== "%PDF-") return reply(422);
     const key = digest(pdf).toString("hex");
-    const cached = find.get(key);
-    if (cached) return reply(200, JSON.parse(cached.fields));
-    let fields;
-    try { fields = await extract(pdf); } catch { return reply(422); }
-    save.run(key, pdf, JSON.stringify(fields));
+    const cached = ai ? findAI.get(key, model) : find.get(key);
+    if (cached && cached.fields !== "null") return reply(200, JSON.parse(cached.fields));
+    let extracted;
+    try { extracted = await extract(pdf, ai); } catch { return reply(422); }
+    let fields = extracted;
+    if (ai) {
+      try { fields = await analyze(extracted); } catch { return reply(502); }
+      db.exec("BEGIN");
+      try {
+        // Store the PDF once. A NULL-free sentinel allows a later local parse.
+        if (!find.get(key)) save.run(key, pdf, "null");
+        saveAI.run(key, model, JSON.stringify(fields));
+        db.exec("COMMIT");
+      } catch (error) { db.exec("ROLLBACK"); throw error; }
+    } else {
+      save.run(key, pdf, JSON.stringify(fields));
+    }
     reply(201, fields);
   } catch { if (!res.headersSent && !res.destroyed) reply(500); }
   finally { busy = false; }
