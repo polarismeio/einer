@@ -265,7 +265,7 @@ refreshProfiles().catch(() => notify("Could not open profile storage."));
 async function showBackend() {
   const config = await backendConnection();
   $("backend-status").textContent = config
-    ? "Your server stores PDF uploads and uses OpenAI to extract profile fields from the first page when configured."
+    ? "Your server analyzes profiles and saves PDFs in your connected Google Drive."
     : "PDFs are processed locally. Connect your server for storage and OpenAI extraction when configured.";
   $("backend-form").hidden = Boolean(config);
   $("backend-disconnect").hidden = !config;
