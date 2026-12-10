@@ -1,3 +1,4 @@
+import { authorizationUrl, finishAuthorization } from "./google-auth.mjs";
 import { captureJob } from "./notion.mjs";
 import { analyze, model } from "./analyze.mjs";
 import { createServer } from "node:http";
@@ -44,7 +45,17 @@ const server = createServer(async (req, res) => {
     res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify(body));
   };
+  if (req.method === "GET" && req.url.startsWith("/oauth/google/callback?")) {
+    try {
+      await finishAuthorization(new URL(req.url, "http://localhost:8765"), dir);
+      return reply(200, { message: "Google Drive connected to Einer. You can close this tab." });
+    } catch (error) { return reply(400, { message: error.message }); }
+  }
   if (!timingSafeEqual(credential, digest(req.headers.authorization || ""))) return reply(401);
+  if (req.method === "POST" && req.url === "/google/authorize") {
+    try { return reply(200, { url: await authorizationUrl() }); }
+    catch { return reply(503, { message: "Google OAuth configuration unavailable." }); }
+  }
   if (req.method === "GET" && req.url === "/health") return reply(200, { ok: true });
   if (req.method === "POST" && req.url === "/jobs") {
     if (req.headers["content-type"] !== "application/json") return reply(415);

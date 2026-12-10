@@ -12,6 +12,7 @@ Environment=EINER_DATA_DIR=/var/lib/einer-pdf
 EnvironmentFile=/etc/einer-pdf/token.env
 EnvironmentFile=-/etc/einer-pdf/openai.env
 EnvironmentFile=-/etc/einer-pdf/notion.env
+LoadCredential=google-oauth.json:/etc/einer-pdf/google-oauth.json
 ExecStart=/opt/einer-pdf/node backend/server.mjs
 Restart=on-failure
 NoNewPrivileges=yes
