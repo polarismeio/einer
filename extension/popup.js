@@ -28,6 +28,7 @@ function lockWorkspace() {
   authenticated = false;
   importVersion++;
   importedDetails = {};
+  $("education-fields").replaceChildren();
   $("form").reset();
   setImporting(false);
   setExpanded(false);
@@ -191,7 +192,7 @@ async function refreshProfiles() {
       }
       remove.disabled = true;
       try {
-        await deleteProfile(profile.id);
+        const removed = await deleteProfile(profile.id);
         const states = await chrome.storage.session.get(null);
         const cleared = Object.fromEntries(Object.entries(states)
           .filter(([key, value]) => key.startsWith("attached:") && value === profile.id)
@@ -200,7 +201,8 @@ async function refreshProfiles() {
         if (attachment === profile.id) paintAttach(true);
         await refreshProfiles();
         $("add").focus();
-      } catch { notify("Could not finish removing the profile."); remove.disabled = false; }
+        notify(removed?.sharedPdf ? "Profile removed. The PDF is still used by another profile." : removed?.localOnly ? "Profile removed. No linked server PDF was found." : "Profile removed. Its Drive PDF is marked [removed].");
+      } catch (error) { notify(error.message || "Could not finish removing the profile."); remove.disabled = false; }
     };
     remove.onblur = () => { remove.textContent = "×"; remove.setAttribute("aria-label", remove.title); };
     const heading = document.createElement("div");
@@ -242,6 +244,23 @@ async function refreshProfiles() {
     nameLabel.className = "profile-name-label";
     nameLabel.textContent = "Name";
     card.append(nameLabel, heading, location);
+    const details = document.createElement("dl");
+    details.className = "profile-details";
+    const detail = (label, value) => {
+      const term = document.createElement("dt"), description = document.createElement("dd");
+      term.textContent = label;
+      description.textContent = value || "Not provided";
+      details.append(term, description);
+    };
+    detail("Phone", profile.phone);
+    const education = profile.education?.length ? profile.education : [{}];
+    for (const entry of education) {
+      detail("Education", entry.institution);
+      detail("Discipline", entry.fieldOfStudy);
+      detail("Degree", entry.degree);
+      detail("GPA", entry.gpa);
+    }
+    card.append(details);
     return card;
   });
   $("profiles").replaceChildren(...cards);
@@ -259,12 +278,45 @@ function setExpanded(open) {
 }
 $("add").onclick = () => { if (authenticated) setExpanded($("form").hidden); };
 
+function addEducation(entry = {}) {
+  const group = document.createElement("fieldset");
+  group.className = "education-entry";
+  group.entry = entry;
+  const legend = document.createElement("legend");
+  legend.textContent = "Education";
+  group.append(legend);
+  for (const [key, label] of [["institution", "School / university"], ["fieldOfStudy", "Discipline"], ["degree", "Degree"], ["gpa", "GPA"]]) {
+    const wrapper = document.createElement("label");
+    wrapper.className = "field";
+    wrapper.textContent = label;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = key === "gpa" ? 80 : 300;
+    input.dataset.education = key;
+    input.value = entry[key] || "";
+    wrapper.append(input);
+    group.append(wrapper);
+  }
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "Remove education";
+  remove.onclick = () => group.remove();
+  group.append(remove);
+  $("education-fields").append(group);
+}
+$("add-education").onclick = () => { if (authenticated && !importing && !saving) addEducation(); };
+function educationValues() {
+  return Array.from($("education-fields").children, group => {
+    const entry = {institution: "", degree: "", fieldOfStudy: "", gpa: "", startDate: "", endDate: "", description: "", ...group.entry};
+    for (const input of group.querySelectorAll("input")) entry[input.dataset.education] = input.value.trim();
+    return entry;
+  }).filter(entry => Object.values(entry).some(Boolean));
+}
+
 function setImporting(busy) {
   importing = busy;
   $("form").setAttribute("aria-busy", String(busy));
-  for (const field of ["name", "title", "location", "linkedin-export", "pdf-drop", "save"]) {
-    $(field).disabled = busy;
-  }
+  for (const field of $("form").querySelectorAll("input, button")) field.disabled = busy;
 }
 
 $("pdf-drop").onclick = () => $("linkedin-export").click();
@@ -297,7 +349,8 @@ async function importProfile(file) {
   const version = ++importVersion;
   importedDetails = {};
   $("save").disabled = true;
-  for (const field of ["name", "title", "location"]) $(field).value = "";
+  for (const field of ["name", "title", "location", "phone"]) $(field).value = "";
+  $("education-fields").replaceChildren();
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
     const details = await readLinkedInPdf(file);
@@ -307,6 +360,8 @@ async function importProfile(file) {
     $("name").value = fullName.slice(0,120);
     $("title").value = title.slice(0, $("title").maxLength);
     $("location").value = location.slice(0,120);
+    $("phone").value = (details.phone || "").slice(0,80);
+    for (const entry of details.education || []) addEducation(entry);
     $("file-info").textContent = "Review the imported fields and complete any missing details.";
   } catch (error) {
     if (version === importVersion) $("file-info").textContent = error.message;
@@ -324,15 +379,16 @@ $("form").onsubmit = async e => {
   saving = true;
   $("save").disabled = true;
   try {
-    await saveProfile(title, location, name, importedDetails);
+    await saveProfile(title, location, name, {...importedDetails, phone: $("phone").value.trim(), education: educationValues()});
     $("form").reset();
     importedDetails = {};
+    $("education-fields").replaceChildren();
     $("file-info").textContent = "";
     setExpanded(false);
     $("add").focus();
     notify();
     await refreshProfiles();
-  } catch { notify("Could not save or display this profile. Check browser storage."); }
+  } catch (error) { notify(error.message || "Could not save or display this profile. Check browser storage."); }
   finally { saving = false; $("save").disabled = false; }
 };
 

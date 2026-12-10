@@ -64,6 +64,10 @@ async function request(config, path, file, contentType = "application/pdf") {
   if (path === "/jobs" && !response.ok) {
     throw new Error(response.status === 400 ? "Choose a valid job URL of up to 2,000 characters." : "Could not save the job to Notion. Check the server connection and try again.");
   }
+  if ((response.status === 409 || response.status === 422) && path.startsWith("/profiles/")) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.detail || "Could not update this profile. Please retry.");
+  }
   if (response.status === 422) throw new Error("Text unavailable. Enter the details manually.");
   if (response.status === 501 && path === "/linkedin-pdfs/openai") return request(config, "/linkedin-pdfs", file);
   if (response.status === 502 || response.status === 503) {
@@ -75,7 +79,30 @@ async function request(config, path, file, contentType = "application/pdf") {
 }
 
 export const checkBackend = config => request(config, "/health");
-export const uploadPdf = (config, file) => request(config, "/linkedin-pdfs/openai", file);
+export async function uploadPdf(config, file) {
+  const result = await request(config, "/linkedin-pdfs/openai", file);
+  const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return {...result, sourceDigest: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("")};
+}
+
+export async function saveRemoteProfile(profile) {
+  const config = await backendConnection();
+  if (!config) throw new Error("Sign in to Astra to save your profile.");
+  return request(config, "/profiles/save", JSON.stringify({
+    id: profile.id, sourceDigest: profile.sourceDigest || null,
+    fullName: profile.name, title: profile.title, location: profile.location,
+    phone: profile.phone || "", workHistory: profile.workHistory || [],
+    education: (profile.education || []).map(entry => ({...entry, gpa: entry.gpa || ""})),
+  }), "application/json");
+}
+
+export async function removeRemoteProfile(profile) {
+  const config = await backendConnection();
+  if (!config) throw new Error("Sign in to Astra to remove your profile.");
+  return request(config, "/profiles/remove", JSON.stringify({id: profile.id,
+    ...(profile.legacyIdentity || {fullName: profile.name || profile.linkedin?.fullName || "", title: profile.title, location: profile.location}),
+  }), "application/json");
+}
 
 export async function saveJob(url) {
   const config = await backendConnection();
