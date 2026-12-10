@@ -7,22 +7,27 @@ export function fileType(file) {
   return type;
 }
 
-async function pdfText(file) {
+export async function pdfPages(file, maxPages) {
   const { getDocument, GlobalWorkerOptions } = await import("./vendor/pdf.mjs");
   GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.mjs", import.meta.url).href;
   const load = getDocument({ data: await file.arrayBuffer(), isEvalSupported: false, useSystemFonts: false });
   try {
     const doc = await load.promise;
-    const lines = [];
-    for (let n = 1; n <= Math.min(3, doc.numPages); n++) {
+    const pages = [];
+    for (let n = 1; n <= Math.min(maxPages, doc.numPages); n++) {
       const page = await doc.getPage(n);
       const { items } = await page.getTextContent();
-      lines.push(items.map(item => (item.str ?? "") + (item.hasEOL ? "\n" : " ")).join(""));
+      pages.push(items);
     }
-    return lines.join("\n");
+    return pages;
   } finally {
     await load.destroy();
   }
+}
+
+async function pdfText(file) {
+  const pages = await pdfPages(file, 3);
+  return pages.map(items => items.map(item => (item.str ?? "") + (item.hasEOL ? "\n" : " ")).join("")).join("\n");
 }
 
 async function docxText(file) {
