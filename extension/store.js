@@ -17,14 +17,14 @@ export async function listProfiles() {
   });
 }
 
-export async function saveProfile(title, location, file) {
+export async function saveProfile(title, location, file, name = title) {
   const db = await database;
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["profiles", "resumes"], "readwrite");
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error || new Error("Save interrupted"));
-    tx.objectStore("profiles").add({ id, title, location, resumeName: file?.name ?? null, createdAt: Date.now() });
+    tx.objectStore("profiles").add({ id, name, title, location, resumeName: file?.name ?? null, createdAt: Date.now() });
     if (file) tx.objectStore("resumes").add(file, id);
   });
 }
@@ -37,5 +37,20 @@ export async function deleteProfile(id) {
     tx.onabort = () => reject(tx.error || new Error("Deletion interrupted"));
     tx.objectStore("profiles").delete(id);
     tx.objectStore("resumes").delete(id);
+  });
+}
+
+export async function renameProfile(id, name) {
+  const db = await database;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("profiles", "readwrite");
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error("Rename interrupted"));
+    const store = tx.objectStore("profiles");
+    const read = store.get(id);
+    read.onsuccess = () => {
+      if (read.result) store.put({ ...read.result, name });
+      else tx.abort();
+    };
   });
 }

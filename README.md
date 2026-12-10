@@ -23,7 +23,8 @@ Open `chrome://extensions`, enable developer mode, choose **Load unpacked**, and
 
 - The **Pin / Unpin** switch in the header pins or unpins the current browser tab in Chrome’s tab strip.
 - **Attach / Remove**, below the header, associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. This scaffold does not read page content or submit applications.
-- Under **Profile**, expand **Add profile**. Enter a title and location, or choose or drop a PDF, DOCX or TXT résumé of up to 5 MB. Review the fields and save. You can create multiple profiles.
+- Under **Profile**, expand **Add profile**. Give the profile a name, enter its job title and location, or choose or drop a PDF, DOCX or TXT résumé of up to 5 MB. Review the fields and save. You can create multiple profiles.
+- Profiles can share a job title and have different names. Click a profile name to rename it. Older profiles display their saved job title until renamed.
 - Choose **Attach** beside a saved profile to use it on the current tab. Select **Attached** to clear that selection. Hover over a profile or focus its controls to reveal **×** on the right, then confirm **Delete?** to remove the profile and its résumé.
 - **Settings** controls résumé prefilling. The importer recognizes explicit labels such as `Job title: Designer` and `Location: Berlin`. For PDFs it reads up to three pages of embedded text. The filename provides a fallback title. Scanned PDFs can be attached and completed manually.
 - Profile details and original documents are stored in IndexedDB for this extension. The importer runs locally. Removing the extension clears its data.

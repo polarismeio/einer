@@ -1,4 +1,4 @@
-import { deleteProfile, listProfiles, saveProfile } from "./store.js";
+import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
 import { fileType, profileSuggestions } from "./import.js";
 
 const $ = id => document.getElementById(id);
@@ -102,13 +102,18 @@ async function refreshProfiles() {
     const card = document.createElement("article");
     card.className = "profile-card";
     const title = document.createElement("h3");
-    title.textContent = profile.title;
+    const name = profile.name || profile.title;
+    const rename = document.createElement("button");
+    rename.className = "profile-name";
+    rename.textContent = name;
+    rename.title = "Rename " + name;
+    title.append(rename);
     const location = document.createElement("p");
-    location.textContent = profile.location;
+    location.textContent = name === profile.title ? profile.location : profile.title + " · " + profile.location;
     const action = document.createElement("button");
     action.className = "profile-attach";
     action.dataset.profile = profile.id;
-    action.setAttribute("aria-label", "Attach " + profile.title + " to this tab");
+    action.setAttribute("aria-label", "Attach " + name + " to this tab");
     action.onclick = async () => {
       const next = attachment === profile.id ? true : profile.id;
       try {
@@ -119,12 +124,12 @@ async function refreshProfiles() {
     const remove = document.createElement("button");
     remove.className = "profile-delete";
     remove.textContent = "×";
-    remove.title = "Delete " + profile.title;
+    remove.title = "Delete " + name;
     remove.setAttribute("aria-label", remove.title);
     remove.onclick = async () => {
       if (remove.textContent !== "Delete?") {
         remove.textContent = "Delete?";
-        remove.setAttribute("aria-label", "Confirm deletion of " + profile.title);
+        remove.setAttribute("aria-label", "Confirm deletion of " + name);
         return;
       }
       remove.disabled = true;
@@ -144,6 +149,38 @@ async function refreshProfiles() {
     const heading = document.createElement("div");
     heading.className = "profile-heading";
     heading.append(title, action, remove);
+    rename.onclick = () => {
+      const editor = document.createElement("form");
+      editor.className = "rename-form";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.maxLength = 100;
+      input.required = true;
+      input.setAttribute("aria-label", "New profile name");
+      input.value = name;
+      const save = document.createElement("button");
+      save.textContent = "Save";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "Cancel";
+      cancel.onclick = () => { editor.replaceWith(heading); rename.focus(); };
+      input.onkeydown = e => { if (e.key === "Escape") cancel.click(); };
+      editor.onsubmit = async e => {
+        e.preventDefault();
+        const next = input.value.trim();
+        if (!next) { input.focus(); return; }
+        save.disabled = true;
+        try {
+          await renameProfile(profile.id, next);
+          await refreshProfiles();
+          document.querySelector(`[data-profile="${CSS.escape(profile.id)}"]`)?.focus();
+        } catch { notify("Could not rename the profile."); save.disabled = false; }
+      };
+      editor.append(input, save, cancel);
+      heading.replaceWith(editor);
+      input.focus();
+      input.select();
+    };
     card.append(heading, location);
     return card;
   });
@@ -217,7 +254,7 @@ $("form").onsubmit = async e => {
   saving = true;
   $("save").disabled = true;
   try {
-    await saveProfile(title, location, chosenFile);
+    await saveProfile(title, location, chosenFile, $("name").value.trim() || title);
     $("form").reset();
     $("file-info").textContent = "";
     chosenFile = null;

@@ -76,3 +76,9 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 @media (hover: hover) {
   .profile-card:not(:hover):not(:focus-within) .profile-delete { opacity: 0; }
 }
+
+.profile-heading .profile-name { display: block; max-width: 100%; text-align: left; overflow-wrap: anywhere; border: 0; background: transparent; color: inherit; font: inherit; padding: 0; }
+.profile-name:hover { text-decoration: underline; }
+.rename-form { display: flex; align-items: center; gap: 4px; }
+.rename-form input { min-width: 0; }
+.rename-form button { color: var(--green); background: white; border: 1px solid var(--line); border-radius: 5px; padding: 5px; }
