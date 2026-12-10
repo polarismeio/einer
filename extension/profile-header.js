@@ -21,7 +21,16 @@ export function profileHeader(items) {
     details.push(line);
   }
   const headlineSize = details[0]?.size;
-  const locationStart = details.findIndex(line => line.size < headlineSize - 0.5);
+  let locationStart = details.findIndex(line => line.size < headlineSize - 0.5);
+  // Some LinkedIn exports use the same type size for headline and location.
+  // Only split a separate, recognizably geographic final line; otherwise leave
+  // ambiguous text in the headline for review instead of guessing a location.
+  if (locationStart < 0 && details.length > 1) {
+    const last = details.at(-1).text;
+    if (/^(?:[\p{L} .’'-]+ (?:Bay Area|Metropolitan Area)|Greater [\p{L} .’'-]+ Area)$/u.test(last)) {
+      locationStart = details.length - 1;
+    }
+  }
   return {
     fullName: lines[0].text,
     title: details.slice(0, locationStart < 0 ? undefined : locationStart).map(line => line.text).join(" "),
