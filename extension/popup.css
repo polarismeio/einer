@@ -90,3 +90,6 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 #jobs a { color: var(--green); overflow-wrap: anywhere; }
 
 .profile-name-label { color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+
+#notion-form input { box-sizing: border-box; width: 100%; padding: 7px; }
+#notion-form button, #notion-disconnect { margin-top: 8px; padding: 6px 10px; }
