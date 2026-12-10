@@ -3,6 +3,16 @@ import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
 
+// The connection closes automatically when Chrome closes the popup.
+let popupConnection;
+function connectPopup() {
+  popupConnection = chrome.runtime.connect({ name: "einer-popup" });
+  popupConnection.onDisconnect.addListener(() => {
+    if (chrome.runtime.id) setTimeout(connectPopup, 250);
+  });
+}
+connectPopup();
+
 const $ = id => document.getElementById(id);
 let activeTabId;
 let attachmentKey;

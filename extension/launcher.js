@@ -1,10 +1,11 @@
 (() => {
+  globalThis.einerLauncherCleanup?.();
   const id = "einer-page-launcher-" + chrome.runtime.id;
   // Replace any old launcher whose extension context was invalidated by an update.
   document.getElementById(id)?.remove();
   const host = document.createElement("div");
   host.id = id;
-  host.style.cssText = "all:initial!important;position:fixed!important;top:16px!important;right:16px!important;z-index:2147483647!important;display:block!important;";
+  host.style.cssText = "all:initial!important;position:fixed!important;top:16px!important;right:16px!important;z-index:2147483647!important;display:none!important;";
   const root = host.attachShadow({ mode: "closed" });
   const button = document.createElement("button");
   button.type = "button";
@@ -75,6 +76,24 @@
     } catch { feedback.textContent = "Could not reach Einer. Reload the page and retry."; }
     finally { button.disabled = false; timer = setTimeout(() => { feedback.hidden = true; }, 5000); }
   };
+  let visibilityUpdated = false;
+  function setPopupVisibility(open) {
+    host.style.setProperty("display", open ? "none" : "block", "important");
+  }
+  function onPopupMessage(message) {
+    if (message?.type !== "einer-popup-visibility") return;
+    visibilityUpdated = true;
+    setPopupVisibility(message.open);
+  }
+  chrome.runtime.onMessage.addListener(onPopupMessage);
+  globalThis.einerLauncherCleanup = () => {
+    chrome.runtime.onMessage.removeListener(onPopupMessage);
+    clearTimeout(timer);
+    host.remove();
+  };
+  chrome.runtime.sendMessage({ type: "einer-popup-state" }).then(state => {
+    if (!visibilityUpdated) setPopupVisibility(state?.open === true);
+  }).catch(() => {});
   root.append(style, button, feedback);
   document.documentElement.append(host);
   chrome.storage.local.get("launcherPosition").then(({ launcherPosition: p }) => {
