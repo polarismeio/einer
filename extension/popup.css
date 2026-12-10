@@ -67,7 +67,7 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 .profile-heading button { flex: none; border-radius: 5px; padding: 3px 6px; font-size: 11px; }
 .profile-attach { background: #fff; border: 1px solid var(--line); color: var(--green); }
 .profile-attach[aria-pressed="true"] { background: #e5f2c9; border-color: #bbce9d; }
-.profile-delete { margin-left: auto; min-width: 24px; min-height: 24px; border: 0; color: #953b36; background: #fbefed; }
+.profile-delete { margin-left: 0; min-width: 24px; min-height: 24px; border: 0; color: #953b36; background: #fbefed; }
 @media (hover: hover) {
   .profile-card:not(:hover):not(:focus-within) .profile-delete { opacity: 0; }
 }
@@ -98,3 +98,6 @@ input[type="text"]:disabled { background: #eef2e9; color: var(--muted); cursor: 
 .education-entry { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
 .education-entry legend { font-weight: 650; }
 .education-entry button, #add-education { padding: 7px 9px; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--green); }
+
+.profile-edit { margin-left: auto; min-width: 26px; min-height: 26px; display: grid; place-items: center; color: var(--green); background: #eef3e9; border: 1px solid var(--line); }
+#cancel-profile { width: 100%; margin-top: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--green); background: white; }

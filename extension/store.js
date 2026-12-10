@@ -82,3 +82,24 @@ export async function renameProfile(id, name) {
     tx.objectStore("profiles").put(next);
   });
 }
+
+export async function updateProfile(id, title, location, name, details = {}) {
+  await requireAccess();
+  const db = await database;
+  const previous = await getProfile(db, id);
+  if (!previous) throw new Error("Profile unavailable. Reopen the profile list.");
+  const next = {...previous, name, title, location, phone: details.phone || "",
+    education: details.education || [],
+    legacyIdentity: previous.legacyIdentity || {fullName: previous.name || previous.linkedin?.fullName || "", title: previous.title, location: previous.location},
+  };
+  const saved = await saveRemoteProfile(next);
+  next.sourceDigest = saved.sourceDigest ?? previous.sourceDigest ?? null;
+  next.serverSaved = true;
+  delete next.legacyIdentity;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("profiles", "readwrite");
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error("Profile update interrupted"));
+    tx.objectStore("profiles").put(next);
+  });
+}
