@@ -41,7 +41,8 @@
             <label><input type="radio" name="source" value="linkedin" id="use-linkedin"> LinkedIn profile</label>
           </fieldset>
           <div id="linkedin-fields" hidden>
-            <input id="linkedin-export" aria-label="Choose LinkedIn PDF, ZIP or CSV files" type="file" accept=".pdf,.zip,.csv" multiple>
+            <input id="linkedin-export" aria-label="Choose LinkedIn PDF, ZIP or CSV files" aria-describedby="linkedin-limit" type="file" accept=".pdf,.zip,.csv" multiple>
+            <small id="linkedin-limit">PDF or CSV: up to 5 MB per file. ZIP: up to 32 MB.</small>
           </div>
           <label class="drop" id="drop">
             <strong>Choose or drop a résumé</strong>
