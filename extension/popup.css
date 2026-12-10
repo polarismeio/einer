@@ -67,3 +67,12 @@ input[type="text"] { width: 100%; padding: 7px 9px; background: white; color: va
 input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; flex-shrink: 0; }
 .privacy { padding-top: 12px; }
 #notice { padding: 7px 20px; margin: 0; background: #f5efda; }
+.profile-heading { display: flex; align-items: center; gap: 7px; }
+.profile-heading h3 { min-width: 0; }
+.profile-heading button { flex: none; border-radius: 5px; padding: 3px 6px; font-size: 11px; }
+.profile-attach { background: #fff; border: 1px solid var(--line); color: var(--green); }
+.profile-attach[aria-pressed="true"] { background: #e5f2c9; border-color: #bbce9d; }
+.profile-delete { margin-left: auto; min-width: 24px; min-height: 24px; border: 0; color: #953b36; background: #fbefed; }
+@media (hover: hover) {
+  .profile-card:not(:hover):not(:focus-within) .profile-delete { opacity: 0; }
+}

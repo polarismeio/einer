@@ -28,3 +28,14 @@ export async function saveProfile(title, location, file) {
     if (file) tx.objectStore("resumes").add(file, id);
   });
 }
+
+export async function deleteProfile(id) {
+  const db = await database;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(["profiles", "resumes"], "readwrite");
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error("Deletion interrupted"));
+    tx.objectStore("profiles").delete(id);
+    tx.objectStore("resumes").delete(id);
+  });
+}

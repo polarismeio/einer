@@ -1,9 +1,10 @@
-import { listProfiles, saveProfile } from "./store.js";
+import { deleteProfile, listProfiles, saveProfile } from "./store.js";
 import { fileType, profileSuggestions } from "./import.js";
 
 const $ = id => document.getElementById(id);
 let activeTabId;
 let attachmentKey;
+let attachment;
 let chosenFile = null;
 let importVersion = 0;
 let suggested = {};
@@ -15,8 +16,15 @@ function notify(text = "") {
 }
 
 function paintAttach(value) {
+  attachment = value;
+  for (const action of document.querySelectorAll(".profile-attach")) {
+    const selected = value === action.dataset.profile;
+    action.textContent = selected ? "Attached" : "Attach";
+    action.setAttribute("aria-pressed", String(selected));
+    action.disabled = !attachmentKey;
+  }
   const button = $("attach");
-  button.setAttribute("aria-pressed", String(value));
+  button.setAttribute("aria-pressed", String(Boolean(value)));
   button.setAttribute("aria-label", value ? "Remove Einer from this tab" : "Attach Einer to this tab");
   button.querySelector("b").textContent = value ? "Remove" : "Attach";
   button.querySelector("span").textContent = value ? "−" : "+";
@@ -51,7 +59,7 @@ async function initTabControls() {
   paintPin(tab.pinned);
   $("pin").disabled = false;
   attachmentKey = `attached:${tab.id}`;
-  paintAttach(Boolean((await chrome.storage.session.get(attachmentKey))[attachmentKey]));
+  paintAttach((await chrome.storage.session.get(attachmentKey))[attachmentKey]);
   $("attach").disabled = false;
 }
 
@@ -97,10 +105,50 @@ async function refreshProfiles() {
     title.textContent = profile.title;
     const location = document.createElement("p");
     location.textContent = profile.location;
-    card.append(title, location);
+    const action = document.createElement("button");
+    action.className = "profile-attach";
+    action.dataset.profile = profile.id;
+    action.setAttribute("aria-label", "Attach " + profile.title + " to this tab");
+    action.onclick = async () => {
+      const next = attachment === profile.id ? true : profile.id;
+      try {
+        await chrome.storage.session.set({ [attachmentKey]: next });
+        paintAttach(next);
+      } catch { notify("Could not update the attached profile."); }
+    };
+    const remove = document.createElement("button");
+    remove.className = "profile-delete";
+    remove.textContent = "×";
+    remove.title = "Delete " + profile.title;
+    remove.setAttribute("aria-label", remove.title);
+    remove.onclick = async () => {
+      if (remove.textContent !== "Delete?") {
+        remove.textContent = "Delete?";
+        remove.setAttribute("aria-label", "Confirm deletion of " + profile.title);
+        return;
+      }
+      remove.disabled = true;
+      try {
+        await deleteProfile(profile.id);
+        const states = await chrome.storage.session.get(null);
+        const cleared = Object.fromEntries(Object.entries(states)
+          .filter(([key, value]) => key.startsWith("attached:") && value === profile.id)
+          .map(([key]) => [key, true]));
+        if (Object.keys(cleared).length) await chrome.storage.session.set(cleared);
+        if (attachment === profile.id) paintAttach(true);
+        await refreshProfiles();
+        $("add").focus();
+      } catch { notify("Could not finish removing the profile."); remove.disabled = false; }
+    };
+    remove.onblur = () => { remove.textContent = "×"; remove.setAttribute("aria-label", remove.title); };
+    const heading = document.createElement("div");
+    heading.className = "profile-heading";
+    heading.append(title, action, remove);
+    card.append(heading, location);
     return card;
   });
   $("profiles").replaceChildren(...cards);
+  paintAttach(attachment);
   $("empty").hidden = profiles.length > 0;
 }
 
