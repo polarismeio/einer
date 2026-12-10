@@ -1,3 +1,4 @@
+import { backendConnection, checkBackend } from "./backend.js";
 import { readLinkedInFiles } from "./linkedin.js";
 import { connectNotion, connection } from "./notion.js";
 import { jobFromTab } from "./job.js";
@@ -362,3 +363,27 @@ $("notion-disconnect").onclick = async () => {
   catch { notify("Could not disconnect Notion."); }
 };
 showNotion().catch(() => notify("Could not load the Notion connection."));
+
+async function showBackend() {
+  const config = await backendConnection();
+  $("backend-status").textContent = config
+    ? "LinkedIn PDFs and extracted fields are saved on your Einer server when selected."
+    : "PDFs are processed locally. Connect your server to enable PDF uploads.";
+  $("backend-form").hidden = Boolean(config);
+  $("backend-disconnect").hidden = !config;
+}
+$("backend-form").onsubmit = async event => {
+  event.preventDefault();
+  const config = { token: $("backend-token").value.trim() };
+  try {
+    await checkBackend(config);
+    await backendConnection(config);
+    $("backend-form").reset();
+    await showBackend();
+  } catch (error) { $("backend-status").textContent = error.message; }
+};
+$("backend-disconnect").onclick = async () => {
+  try { await backendConnection(null); await showBackend(); }
+  catch { notify("Could not disconnect the PDF server."); }
+};
+showBackend().catch(() => notify("Could not load PDF storage settings."));
