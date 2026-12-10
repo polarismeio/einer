@@ -9,8 +9,14 @@
 <body>
   <header>
     <h1><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Einer</h1>
-    <button id="attach" aria-label="Attach Einer to this tab" aria-pressed="false" disabled><span aria-hidden="true">+</span><b>Attach</b></button>
+    <label class="pin-control">
+      <span id="pin-label">Pin</span>
+      <input id="pin" type="checkbox" role="switch" aria-label="Pin current browser tab" disabled>
+    </label>
   </header>
+  <div class="attach-row">
+    <button id="attach" aria-label="Attach Einer to this tab" aria-pressed="false" disabled><span aria-hidden="true">+</span><b>Attach</b></button>
+  </div>
   <nav role="tablist" aria-label="Workspace">
     <button id="profile-tab" role="tab" aria-selected="true" aria-controls="profile">Profile</button>
     <button id="settings-tab" role="tab" aria-selected="false" aria-controls="settings" tabindex="-1">Settings</button>

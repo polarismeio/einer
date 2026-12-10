@@ -2,6 +2,7 @@ import { listProfiles, saveProfile } from "./store.js";
 import { fileType, profileSuggestions } from "./import.js";
 
 const $ = id => document.getElementById(id);
+let activeTabId;
 let attachmentKey;
 let chosenFile = null;
 let importVersion = 0;
@@ -21,9 +22,34 @@ function paintAttach(value) {
   button.querySelector("span").textContent = value ? "−" : "+";
 }
 
-async function initAttach() {
+function paintPin(pinned) {
+  $("pin").checked = pinned;
+  $("pin-label").textContent = pinned ? "Unpin" : "Pin";
+}
+
+chrome.tabs.onUpdated.addListener((id, changes) => {
+  if (id === activeTabId && typeof changes.pinned === "boolean") paintPin(changes.pinned);
+});
+
+$("pin").onchange = async () => {
+  const pin = $("pin");
+  const requested = pin.checked;
+  pin.disabled = true;
+  try {
+    const tab = await chrome.tabs.update(activeTabId, { pinned: requested });
+    paintPin(tab.pinned);
+  } catch {
+    paintPin(!requested);
+    notify("Could not change the tab’s pinned state.");
+  } finally { pin.disabled = false; }
+};
+
+async function initTabControls() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!Number.isInteger(tab?.id)) throw new Error("No active tab.");
+  activeTabId = tab.id;
+  paintPin(tab.pinned);
+  $("pin").disabled = false;
   attachmentKey = `attached:${tab.id}`;
   paintAttach(Boolean((await chrome.storage.session.get(attachmentKey))[attachmentKey]));
   $("attach").disabled = false;
@@ -163,7 +189,7 @@ $("prefill").onchange = async () => {
   catch { $("prefill").checked = !enabled; notify("Could not save this setting."); }
 };
 
-initAttach().catch(() => notify("Tab attachment is unavailable."));
+initTabControls().catch(() => notify("Tab controls are unavailable."));
 refreshProfiles().catch(() => notify("Could not open profile storage."));
 chrome.storage.local.get({ prefill: true }).then(({ prefill }) => {
   $("prefill").checked = prefill;
