@@ -21,7 +21,7 @@ Open `chrome://extensions`, enable developer mode, choose **Load unpacked**, and
 
 ## Connect the Notion job tracker
 
-Configure `EINER_NOTION_TOKEN` and `EINER_NOTION_SOURCE` in Astra’s private `/etc/astra/app.env` configuration. Grant the integration read and insert access to **Remote Engineering Jobs**. Connect the extension to your Einer server in Settings.
+Configure `EINER_NOTION_TOKEN` and `EINER_NOTION_SOURCE` in Astra’s private `/etc/astra/app.env` configuration. Grant the integration read and insert access to **Remote Engineering Jobs**. Sign in to Astra in the extension Settings.
 
 Both **Attach** buttons and the floating **+** send the current URL to the backend. The server writes only **Date** (Asia/Bangkok) and **Job Link**. The tracker’s date filters place the entry in the appropriate weekly view. Repeat saves for the same URL and date reuse the existing row. Detaching leaves the entry in Notion.
 
@@ -29,7 +29,7 @@ Both **Attach** buttons and the floating **+** send the current URL to the backe
 
 Einer uses the [Python backend in Astra](https://github.com/polarismeio/astra/tree/main/ops/einer) for PDF analysis, profile storage, Notion writes, and Google Drive authorization. Backend source, dependency updates, and service configuration are maintained there.
 
-In **Settings → Einer server**, enter your existing server token. For this private deployment, keep your SSH tunnel open:
+In **Settings → Astra account**, sign in with your Astra administrator email and password. No manual Einer token is needed. Only the administrator account can use the current shared Drive and Notion integrations. Sessions expire after seven days; Sign out revokes the session. The extension stores the session token, never your password. For this private deployment, keep your SSH tunnel open:
 
 ```powershell
 ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@your-server
@@ -44,6 +44,6 @@ Astra stores extracted profile fields and uploads PDFs to the connected Google D
 - Under **Profile → Add profile**, choose your LinkedIn profile PDF (up to 5 MB). Review the suggested Name, Headline and Location, fill in any missing details, and save.
 - Profiles can share a job title and have different names. Click a profile name to rename it. Older profiles display their saved job title until renamed.
 - Choose **Attach** beside a saved profile to use it on the current tab. Select **Attached** to clear that selection. Hover over a profile or focus its controls to reveal **×** on the right, then confirm **Delete?** to remove the profile and its résumé.
-- Profile details and original documents are stored in IndexedDB for this extension. LinkedIn PDF processing follows the server setting. Removing the extension clears its data.
+- Reviewed profile details are stored in IndexedDB for this extension. PDF imports require Astra sign-in and always go through the backend; they do not silently fall back to local parsing. PDFs are archived in Drive. Removing the extension clears its local data.
 
 Popup dimensions are controlled by `--popup-width` and `--popup-height` in `extension/popup.css`. The initial size is 360 × 440 CSS pixels.

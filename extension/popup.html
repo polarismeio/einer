@@ -54,14 +54,16 @@
     </section>
     <section id="settings" role="tabpanel" aria-labelledby="settings-tab" hidden>
       <h2>Settings</h2>
-      <h3>Einer server</h3>
+      <h3>Astra account</h3>
       <p id="backend-status" role="status"></p>
       <form id="backend-form">
-        <label class="field" for="backend-token">Einer server token</label>
-        <input id="backend-token" type="password" autocomplete="off" required>
-        <button type="submit">Connect server</button>
+        <label class="field" for="login-email">Email</label>
+        <input id="login-email" type="email" autocomplete="username" required maxlength="254">
+        <label class="field" for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password" required maxlength="1024">
+        <button type="submit">Sign in to Astra</button>
       </form>
-      <button type="button" id="backend-disconnect" hidden>Disconnect server</button>
+      <button type="button" id="backend-disconnect" hidden>Sign out</button>
       <h3>Notion job tracker</h3>
       <p>Attach or click + to save the date and job link to Remote Engineering Jobs through your server.</p>
       <p class="privacy">Reviewed profiles stay in this browser.</p>

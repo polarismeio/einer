@@ -1,4 +1,4 @@
-import { backendConnection, checkBackend, saveJob } from "./backend.js";
+import { backendConnection, currentSession, signIn, signOut, saveJob } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
@@ -301,24 +301,42 @@ refreshProfiles().catch(() => notify("Could not open profile storage."));
 
 async function showBackend() {
   const config = await backendConnection();
-  $("backend-status").textContent = config
-    ? "Your server analyzes profiles and saves PDFs in your connected Google Drive."
-    : "PDFs are processed locally. Connect your server for storage and OpenAI extraction when configured.";
   $("backend-form").hidden = Boolean(config);
   $("backend-disconnect").hidden = !config;
+  $("backend-status").textContent = config
+    ? `Signed in as ${config.email}. Checking connection…`
+    : "Sign in with your Astra email and password to import profiles and save jobs.";
+  if (config) {
+    try {
+      const identity = await currentSession(config);
+      $("backend-status").textContent = `Signed in as ${identity.email}. Your server analyzes PDFs and saves them in Google Drive.`;
+    } catch (error) {
+      if (error.status === 401) {
+        await backendConnection(null);
+        $("backend-form").hidden = false;
+        $("backend-disconnect").hidden = true;
+      }
+      $("backend-status").textContent = error.message;
+    }
+  }
 }
 $("backend-form").onsubmit = async event => {
   event.preventDefault();
-  const config = { token: $("backend-token").value.trim() };
+  const button = event.target.querySelector("button");
+  if (button.disabled) return;
+  button.disabled = true;
+  $("backend-status").textContent = "Signing in…";
   try {
-    await checkBackend(config);
-    await backendConnection(config);
+    await signIn($("login-email").value.trim(), $("login-password").value);
     $("backend-form").reset();
     await showBackend();
   } catch (error) { $("backend-status").textContent = error.message; }
+  finally { $("login-password").value = ""; button.disabled = false; }
 };
 $("backend-disconnect").onclick = async () => {
-  try { await backendConnection(null); await showBackend(); }
-  catch { notify("Could not disconnect the PDF server."); }
+  $("backend-disconnect").disabled = true;
+  try { await signOut(); await showBackend(); }
+  catch (error) { $("backend-status").textContent = error.message; }
+  finally { $("backend-disconnect").disabled = false; }
 };
-showBackend().catch(() => notify("Could not load PDF storage settings."));
+showBackend().catch(() => notify("Could not load Astra sign-in settings."));
