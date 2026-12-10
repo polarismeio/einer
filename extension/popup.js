@@ -1,8 +1,7 @@
-import { backendConnection, checkBackend } from "./backend.js";
+import { backendConnection, checkBackend, saveJob } from "./backend.js";
 import { readLinkedInFiles } from "./linkedin.js";
-import { connectNotion, connection } from "./notion.js";
 import { jobFromTab } from "./job.js";
-import { rememberJob, deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
+import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
 import { fileType, profileSuggestions } from "./import.js";
 
 const $ = id => document.getElementById(id);
@@ -35,7 +34,7 @@ function paintAttach(value) {
 }
 
 async function captureJob() {
-  await rememberJob(jobFromTab(await chrome.tabs.get(activeTabId)));
+  return saveJob(jobFromTab(await chrome.tabs.get(activeTabId)).jobLink);
 }
 
 function paintPin(pinned) {
@@ -81,13 +80,14 @@ $("attach").onclick = async () => {
   button.disabled = true;
   try {
     const attached = button.getAttribute("aria-pressed") === "true";
+    let message = "";
     if (attached) await chrome.storage.session.remove(attachmentKey);
     else {
-      await captureJob();
+      message = await captureJob();
       await chrome.storage.session.set({ [attachmentKey]: true });
     }
     paintAttach(!attached);
-    notify();
+    notify(message);
   } catch (error) { notify(error.message || "Could not update the tab attachment."); }
   finally { button.disabled = false; }
 };
@@ -133,9 +133,10 @@ async function refreshProfiles() {
     action.onclick = async () => {
       const next = attachment === profile.id ? true : profile.id;
       try {
-        if (next === profile.id) await captureJob();
+        const message = next === profile.id ? await captureJob() : "";
         await chrome.storage.session.set({ [attachmentKey]: next });
         paintAttach(next);
+        notify(message);
       } catch (error) { notify(error.message || "Could not update the attached profile."); }
     };
     const remove = document.createElement("button");
@@ -341,29 +342,6 @@ chrome.storage.local.get({ prefill: true }).then(({ prefill }) => {
   $("prefill").checked = prefill;
 }).catch(() => notify("Could not load settings."));
 
-
-async function showNotion() {
-  const config = await connection();
-  $("notion-status").textContent = config ? "Connected to " + config.name : "Connect your database to save links from the floating +.";
-  $("notion-form").hidden = Boolean(config);
-  $("notion-disconnect").hidden = !config;
-}
-$("notion-form").onsubmit = async event => {
-  event.preventDefault();
-  const submit = event.submitter;
-  submit.disabled = true;
-  try {
-    await connectNotion($("notion-url").value.trim(), $("notion-token").value.trim());
-    $("notion-form").reset();
-    await showNotion();
-  } catch (err) { $("notion-status").textContent = err.message; }
-  finally { submit.disabled = false; }
-};
-$("notion-disconnect").onclick = async () => {
-  try { await connection(null); await showNotion(); }
-  catch { notify("Could not disconnect Notion."); }
-};
-showNotion().catch(() => notify("Could not load the Notion connection."));
 
 async function showBackend() {
   const config = await backendConnection();

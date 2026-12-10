@@ -11,6 +11,7 @@ StateDirectoryMode=0700
 Environment=EINER_DATA_DIR=/var/lib/einer-pdf
 EnvironmentFile=/etc/einer-pdf/token.env
 EnvironmentFile=-/etc/einer-pdf/openai.env
+EnvironmentFile=-/etc/einer-pdf/notion.env
 ExecStart=/opt/einer-pdf/node backend/server.mjs
 Restart=on-failure
 NoNewPrivileges=yes

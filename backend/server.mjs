@@ -1,3 +1,4 @@
+import { captureJob } from "./notion.mjs";
 import { analyze, model } from "./analyze.mjs";
 import { createServer } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -45,6 +46,23 @@ const server = createServer(async (req, res) => {
   };
   if (!timingSafeEqual(credential, digest(req.headers.authorization || ""))) return reply(401);
   if (req.method === "GET" && req.url === "/health") return reply(200, { ok: true });
+  if (req.method === "POST" && req.url === "/jobs") {
+    if (req.headers["content-type"] !== "application/json") return reply(415);
+    let url;
+    try {
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of req) {
+        bytes += chunk.length;
+        if (bytes > 16384) return reply(413);
+        chunks.push(chunk);
+      }
+      ({ url } = JSON.parse(Buffer.concat(chunks).toString()));
+      if (typeof url !== "string" || url.length > 2000 || !["https:", "http:"].includes(new URL(url).protocol)) return reply(400);
+    } catch { return reply(400); }
+    try { return reply(200, { message: await captureJob(url) }); }
+    catch { return reply(502, { message: "Could not save the job. Check the server’s Notion connection and try again." }); }
+  }
   const ai = req.url === "/linkedin-pdfs/openai";
   if (req.method !== "POST" || (!ai && req.url !== "/linkedin-pdfs")) return reply(404);
   if (ai && !process.env.OPENAI_API_KEY) return reply(501);

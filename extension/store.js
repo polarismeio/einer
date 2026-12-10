@@ -60,17 +60,3 @@ export async function renameProfile(id, name) {
     };
   });
 }
-
-export async function rememberJob(job) {
-  const db = await database;
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction("jobs", "readwrite");
-    tx.oncomplete = resolve;
-    tx.onabort = () => reject(tx.error || new Error("Job capture interrupted"));
-    const store = tx.objectStore("jobs");
-    const existing = store.getKey(job.jobLink);
-    existing.onsuccess = () => {
-      if (existing.result === undefined) store.add(job);
-    };
-  });
-}
