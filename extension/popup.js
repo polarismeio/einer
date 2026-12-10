@@ -9,6 +9,7 @@ let attachmentKey;
 let attachment;
 let importVersion = 0;
 let saving = false;
+let importing = false;
 let importedDetails = {};
 
 function notify(text = "") {
@@ -218,10 +219,41 @@ function setExpanded(open) {
 }
 $("add").onclick = () => setExpanded($("form").hidden);
 
-$("linkedin-export").onchange = async event => {
+function setImporting(busy) {
+  importing = busy;
+  $("form").setAttribute("aria-busy", String(busy));
+  for (const field of ["name", "title", "location", "linkedin-export", "pdf-drop", "save"]) {
+    $(field).disabled = busy;
+  }
+}
+
+$("pdf-drop").onclick = () => $("linkedin-export").click();
+for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
+  $("pdf-drop").addEventListener(type, event => {
+    event.preventDefault();
+    const over = type === "dragenter" || type === "dragover";
+    $("pdf-drop").classList.toggle("dragging", over && !importing && !saving);
+    if (type !== "drop" || importing || saving) return;
+    const files = event.dataTransfer?.files;
+    if (files?.length !== 1) {
+      $("file-info").textContent = "Choose one LinkedIn profile PDF at a time.";
+      return;
+    }
+    importProfile(files[0]);
+  });
+}
+// Prevent dropped files outside the box from navigating away from the popup.
+document.addEventListener("dragover", event => event.preventDefault());
+document.addEventListener("drop", event => event.preventDefault());
+$("linkedin-export").onchange = event => {
   const file = event.target.files[0];
-  if (!file || saving) return;
   event.target.value = "";
+  importProfile(file);
+};
+
+async function importProfile(file) {
+  if (!file || saving || importing) return;
+  setImporting(true);
   const version = ++importVersion;
   importedDetails = {};
   $("save").disabled = true;
@@ -238,8 +270,8 @@ $("linkedin-export").onchange = async event => {
     $("file-info").textContent = "Review the imported fields and complete any missing details.";
   } catch (error) {
     if (version === importVersion) $("file-info").textContent = error.message;
-  } finally { if (version === importVersion) $("save").disabled = false; }
-};
+  } finally { if (version === importVersion) setImporting(false); }
+}
 
 $("form").onsubmit = async e => {
   e.preventDefault();
