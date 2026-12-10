@@ -1,4 +1,5 @@
-import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
+import { jobFromTab } from "./job.js";
+import { listJobs, rememberJob, deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
 import { fileType, profileSuggestions } from "./import.js";
 
 const $ = id => document.getElementById(id);
@@ -28,6 +29,27 @@ function paintAttach(value) {
   button.setAttribute("aria-label", value ? "Remove Einer from this tab" : "Attach Einer to this tab");
   button.querySelector("b").textContent = value ? "Remove" : "Attach";
   button.querySelector("span").textContent = value ? "−" : "+";
+}
+
+async function refreshJobs() {
+  const jobs = await listJobs();
+  $("job-rows").replaceChildren(...jobs.map(job => {
+    const row = document.createElement("tr");
+    const link = document.createElement("a");
+    link.href = job.jobLink;
+    link.textContent = job.jobLink;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    row.insertCell().append(link);
+    row.insertCell().textContent = job.date;
+    return row;
+  }));
+  $("jobs").hidden = !jobs.length;
+}
+
+async function captureJob() {
+  await rememberJob(jobFromTab(await chrome.tabs.get(activeTabId)));
+  await refreshJobs();
 }
 
 function paintPin(pinned) {
@@ -69,10 +91,13 @@ $("attach").onclick = async () => {
   try {
     const attached = button.getAttribute("aria-pressed") === "true";
     if (attached) await chrome.storage.session.remove(attachmentKey);
-    else await chrome.storage.session.set({ [attachmentKey]: true });
+    else {
+      await captureJob();
+      await chrome.storage.session.set({ [attachmentKey]: true });
+    }
     paintAttach(!attached);
     notify();
-  } catch { notify("Could not update the tab attachment."); }
+  } catch (error) { notify(error.message || "Could not update the tab attachment."); }
   finally { button.disabled = false; }
 };
 
@@ -117,9 +142,10 @@ async function refreshProfiles() {
     action.onclick = async () => {
       const next = attachment === profile.id ? true : profile.id;
       try {
+        if (next === profile.id) await captureJob();
         await chrome.storage.session.set({ [attachmentKey]: next });
         paintAttach(next);
-      } catch { notify("Could not update the attached profile."); }
+      } catch (error) { notify(error.message || "Could not update the attached profile."); }
     };
     const remove = document.createElement("button");
     remove.className = "profile-delete";
@@ -279,3 +305,5 @@ refreshProfiles().catch(() => notify("Could not open profile storage."));
 chrome.storage.local.get({ prefill: true }).then(({ prefill }) => {
   $("prefill").checked = prefill;
 }).catch(() => notify("Could not load settings."));
+
+refreshJobs().catch(() => notify("Could not load saved jobs."));

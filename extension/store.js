@@ -1,10 +1,16 @@
 const database = new Promise((resolve, reject) => {
-  const request = indexedDB.open("einer", 1);
-  request.onupgradeneeded = () => {
-    request.result.createObjectStore("profiles", { keyPath: "id" });
-    request.result.createObjectStore("resumes");
+  const request = indexedDB.open("einer", 2);
+  request.onupgradeneeded = event => {
+    if (event.oldVersion < 1) {
+      request.result.createObjectStore("profiles", { keyPath: "id" });
+      request.result.createObjectStore("resumes");
+    }
+    request.result.createObjectStore("jobs", { keyPath: "jobLink" });
   };
-  request.onsuccess = () => resolve(request.result);
+  request.onsuccess = () => {
+    request.result.onversionchange = () => request.result.close();
+    resolve(request.result);
+  };
   request.onerror = () => reject(request.error);
 });
 
@@ -52,5 +58,28 @@ export async function renameProfile(id, name) {
       if (read.result) store.put({ ...read.result, name });
       else tx.abort();
     };
+  });
+}
+
+export async function rememberJob(job) {
+  const db = await database;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("jobs", "readwrite");
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error("Job capture interrupted"));
+    const store = tx.objectStore("jobs");
+    const existing = store.getKey(job.jobLink);
+    existing.onsuccess = () => {
+      if (existing.result === undefined) store.add(job);
+    };
+  });
+}
+
+export async function listJobs() {
+  const db = await database;
+  return new Promise((resolve, reject) => {
+    const request = db.transaction("jobs").objectStore("jobs").getAll();
+    request.onsuccess = () => resolve(request.result.sort((a, b) => b.date.localeCompare(a.date)));
+    request.onerror = () => reject(request.error);
   });
 }
