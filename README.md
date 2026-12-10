@@ -25,27 +25,17 @@ Configure the single-user backend with `NOTION_TOKEN` and `NOTION_DATA_SOURCE_ID
 
 Both **Attach** buttons and the floating **+** send the current URL to the backend. The server writes only **Date** (Asia/Bangkok) and **Job Link**. The tracker’s date filters place the entry in the appropriate weekly view. Repeat saves for the same URL and date reuse the existing row. Detaching leaves the entry in Notion.
 
-## Private LinkedIn PDF backend
+## Backend
 
-The single-user service reads the first page of a text-based LinkedIn PDF with PDF.js. It stores each successfully analyzed PDF and its original extracted fields together in SQLite. Identical uploads reuse the existing row. The server receives the file when you select it. Edits you make afterward are saved in your browser. Disconnecting stops future uploads. Image-only PDFs require manual entry.
+Einer uses the [backend worker in Astra](https://github.com/polarismeio/astra/tree/main/backend/einer) for PDF analysis, profile storage, Notion writes, and Google Drive authorization. Backend source, dependency updates, and service configuration are maintained there.
 
-For OpenAI-assisted field extraction, configure `OPENAI_API_KEY` on the backend (the systemd unit reads `/etc/einer-pdf/openai.env`). With the server connected, choose a PDF to start extraction automatically. The server sends up to 12,000 characters from the first page through the Responses API with `store: false`. It caches successful results per PDF and model. The default model is `gpt-6-luna`; set `EINER_OPENAI_MODEL` to override it.
-
-For a development server, install the Node dependencies above and run the following in Bash with Node 24:
-
-```bash
-export EINER_TOKEN="$(openssl rand -hex 32)"
-export EINER_DATA_DIR="$HOME/.local/share/einer-pdf"
-node backend/server.mjs
-```
-
-The server listens on 127.0.0.1:8765. For a remote server, keep an SSH tunnel open from the computer running Chrome:
+In **Settings → Einer server**, enter your existing server token. For this private deployment, keep your SSH tunnel open:
 
 ```powershell
 ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@your-server
 ```
 
-In **Settings → Einer server**, enter the server token and choose **Connect server**. With the server disconnected, PDFs are analyzed inside Chrome. The supplied Linux systemd unit uses a private service account, reads its token from `/etc/einer-pdf/token.env`, and stores PDFs in `/var/lib/einer-pdf/profiles.sqlite`. Back up that database to preserve the uploads.
+Uploaded PDFs and analysis results are stored by the Astra worker. Google Drive upload and removal of server copies remain pending authorization and implementation. Reviewed profile edits are saved in the extension.
 
 ## Using Einer
 
