@@ -1,16 +1,13 @@
 import { backendConnection, checkBackend, saveJob } from "./backend.js";
-import { readLinkedInFiles } from "./linkedin.js";
+import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
-import { fileType, profileSuggestions } from "./import.js";
 
 const $ = id => document.getElementById(id);
 let activeTabId;
 let attachmentKey;
 let attachment;
-let chosenFile = null;
 let importVersion = 0;
-let suggested = {};
 let saving = false;
 
 function notify(text = "") {
@@ -220,34 +217,16 @@ function setExpanded(open) {
 }
 $("add").onclick = () => setExpanded($("form").hidden);
 
-function syncSource() {
-  const linkedin = $("use-linkedin").checked;
-  $("linkedin-fields").hidden = !linkedin;
-  $("name").required = linkedin;
-  $("drop").hidden = linkedin;
-  $("file-info").textContent = "";
-  $("save").disabled = false;
-  importVersion++;
-  chosenFile = null;
-  suggested = {};
-}
-
-$("profile-source").onchange = () => {
-  syncSource();
-  for (const field of ["title", "location", "name", "linkedin-export"]) $(field).value = "";
-  notify();
-};
-
 $("linkedin-export").onchange = async event => {
-  const files = [...event.target.files];
-  if (!files.length) return;
+  const file = event.target.files[0];
+  if (!file || saving) return;
   event.target.value = "";
   const version = ++importVersion;
   $("save").disabled = true;
   for (const field of ["name", "title", "location"]) $(field).value = "";
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
-    const {fullName, title, location} = await readLinkedInFiles(files);
+    const {fullName, title, location} = await readLinkedInPdf(file);
     if (version !== importVersion) return;
     $("name").value = fullName.slice(0,120);
     $("title").value = title.slice(0, $("title").maxLength);
@@ -258,52 +237,6 @@ $("linkedin-export").onchange = async event => {
   } finally { if (version === importVersion) $("save").disabled = false; }
 };
 
-async function importFile(file) {
-  if (!file || saving) return;
-  let type;
-  try { type = fileType(file); }
-  catch (e) { notify(e.message); return; }
-  const version = ++importVersion;
-  // Preserve manual edits when replacing a previously imported résumé.
-  for (const key of ["title", "location"]) {
-    if ($(key).value === suggested[key]) $(key).value = "";
-  }
-  suggested = {};
-  chosenFile = file;
-  $("file-info").textContent = file.name;
-  notify();
-  if (!$("prefill").checked) return;
-  $("save").disabled = true;
-  let fields = {};
-  let status = "Review the fields below.";
-  try { fields = await profileSuggestions(file, type); }
-  catch { status = "Text unavailable. Enter the details below."; }
-  if (version !== importVersion) return;
-  fields.title ||= file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
-  for (const key of ["title", "location"]) {
-    if (!$(key).value.trim() && fields[key]) {
-      suggested[key] = fields[key].slice(0, $(key).maxLength);
-      $(key).value = suggested[key];
-    }
-  }
-  $("file-info").textContent = file.name + " · " + status;
-  $("save").disabled = false;
-}
-
-$("resume").onchange = e => {
-  importFile(e.target.files[0]);
-  e.target.value = "";
-};
-for (const name of ["dragenter", "dragover"]) {
-  $("drop").addEventListener(name, e => { e.preventDefault(); $("drop").classList.add("over"); });
-}
-$("drop").ondragleave = () => $("drop").classList.remove("over");
-$("drop").ondrop = e => {
-  e.preventDefault();
-  $("drop").classList.remove("over");
-  importFile(e.dataTransfer.files[0]);
-};
-
 $("form").onsubmit = async e => {
   e.preventDefault();
   if ($("save").disabled || saving) return;
@@ -311,16 +244,13 @@ $("form").onsubmit = async e => {
   const location = $("location").value.trim();
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
-  if ($("use-linkedin").checked && !name) { notify("Enter a name."); return; }
+  if (!name) { notify("Enter a name."); return; }
   saving = true;
   $("save").disabled = true;
   try {
-    await saveProfile(title, location, chosenFile, name || title);
+    await saveProfile(title, location, name);
     $("form").reset();
-    syncSource();
     $("file-info").textContent = "";
-    chosenFile = null;
-    suggested = {};
     setExpanded(false);
     $("add").focus();
     notify();
@@ -329,19 +259,8 @@ $("form").onsubmit = async e => {
   finally { saving = false; $("save").disabled = false; }
 };
 
-$("prefill").onchange = async () => {
-  const enabled = $("prefill").checked;
-  if (!enabled && !$("use-linkedin").checked) { importVersion++; if (!saving) $("save").disabled = false; }
-  try { await chrome.storage.local.set({ prefill: enabled }); }
-  catch { $("prefill").checked = !enabled; notify("Could not save this setting."); }
-};
-
 initTabControls().catch(() => notify("Tab controls are unavailable."));
 refreshProfiles().catch(() => notify("Could not open profile storage."));
-chrome.storage.local.get({ prefill: true }).then(({ prefill }) => {
-  $("prefill").checked = prefill;
-}).catch(() => notify("Could not load settings."));
-
 
 async function showBackend() {
   const config = await backendConnection();

@@ -35,23 +35,11 @@
       <div id="composer">
         <button id="add" aria-expanded="false" aria-controls="form"><span aria-hidden="true">+</span> Add profile</button>
         <form id="form" hidden>
-          <fieldset id="profile-source">
-            <legend>Profile source</legend>
-            <label><input type="radio" name="source" value="resume" checked> Résumé upload</label>
-            <label><input type="radio" name="source" value="linkedin" id="use-linkedin"> LinkedIn profile</label>
-          </fieldset>
-          <div id="linkedin-fields" hidden>
-            <input id="linkedin-export" aria-label="Choose LinkedIn PDF, ZIP or CSV files" aria-describedby="linkedin-limit" type="file" accept=".pdf,.zip,.csv" multiple>
-            <small id="linkedin-limit">PDF or CSV: up to 5 MB per file. ZIP: up to 32 MB.</small>
-          </div>
-          <label class="drop" id="drop">
-            <strong>Choose or drop a résumé</strong>
-            <span>PDF, DOCX or TXT · up to 5 MB</span>
-            <input id="resume" type="file" accept=".pdf,.docx,.txt" aria-label="Choose résumé">
-          </label>
+          <input id="linkedin-export" aria-label="Choose LinkedIn profile PDF" aria-describedby="linkedin-limit" type="file" accept=".pdf,application/pdf">
+          <small id="linkedin-limit">LinkedIn profile PDF · up to 5 MB</small>
           <p id="file-info" role="status"></p>
           <label class="field" for="name">Name</label>
-          <input id="name" type="text" maxlength="120">
+          <input id="name" type="text" required maxlength="120">
           <label class="field" for="title">Headline</label>
           <input id="title" type="text" required maxlength="220" placeholder="e.g. Product designer">
           <label class="field" for="location">Location</label>
@@ -62,7 +50,6 @@
     </section>
     <section id="settings" role="tabpanel" aria-labelledby="settings-tab" hidden>
       <h2>Settings</h2>
-      <label class="setting"><span><strong>Prefill from résumé</strong><small>Suggest a headline and location when importing a file.</small></span><input id="prefill" type="checkbox" checked></label>
       <h3>Einer server</h3>
       <p id="backend-status" role="status"></p>
       <form id="backend-form">
@@ -73,7 +60,7 @@
       <button type="button" id="backend-disconnect" hidden>Disconnect server</button>
       <h3>Notion job tracker</h3>
       <p>Attach or click + to save the date and job link to Remote Engineering Jobs through your server.</p>
-      <p class="privacy">Reviewed profiles and résumés stay in this browser.</p>
+      <p class="privacy">Reviewed profiles stay in this browser.</p>
     </section>
   </main>
   <p id="notice" role="status" hidden></p>

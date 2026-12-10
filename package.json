@@ -7,7 +7,6 @@
     "build": "node scripts/build.mjs"
   },
   "dependencies": {
-    "fflate": "0.8.4",
     "pdfjs-dist": "6.5.438"
   }
 }
