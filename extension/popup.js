@@ -1,4 +1,4 @@
-import { memberLink, readLinkedInFiles } from "./linkedin.js";
+import { readLinkedInFiles } from "./linkedin.js";
 import { connectNotion, connection } from "./notion.js";
 import { jobFromTab } from "./job.js";
 import { rememberJob, deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
@@ -117,7 +117,7 @@ async function refreshProfiles() {
     const card = document.createElement("article");
     card.className = "profile-card";
     const title = document.createElement("h3");
-    const name = profile.name || profile.title;
+    const name = profile.name || profile.linkedin?.fullName || profile.title;
     const rename = document.createElement("button");
     rename.className = "profile-name";
     rename.textContent = name;
@@ -170,9 +170,9 @@ async function refreshProfiles() {
       editor.className = "rename-form";
       const input = document.createElement("input");
       input.type = "text";
-      input.maxLength = 100;
+      input.maxLength = 120;
       input.required = true;
-      input.setAttribute("aria-label", "New profile name");
+      input.setAttribute("aria-label", "New name");
       input.value = name;
       const save = document.createElement("button");
       save.textContent = "Save";
@@ -199,20 +199,8 @@ async function refreshProfiles() {
     };
     const nameLabel = document.createElement("div");
     nameLabel.className = "profile-name-label";
-    nameLabel.textContent = "Profile name";
+    nameLabel.textContent = "Name";
     card.append(nameLabel, heading, location);
-    if (profile.linkedin?.url) {
-      const link = document.createElement("a");
-      link.href = profile.linkedin.url;
-      link.textContent = profile.linkedin.fullName + " · LinkedIn";
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      card.append(link);
-    } else if (profile.linkedin?.fullName && profile.linkedin.fullName !== name) {
-      const member = document.createElement("p");
-      member.textContent = profile.linkedin.fullName;
-      card.append(member);
-    }
     return card;
   });
   $("profiles").replaceChildren(...cards);
@@ -233,8 +221,7 @@ $("add").onclick = () => setExpanded($("form").hidden);
 function syncSource() {
   const linkedin = $("use-linkedin").checked;
   $("linkedin-fields").hidden = !linkedin;
-  $("linkedin-url").disabled = !linkedin;
-  $("member-name").required = linkedin;
+  $("name").required = linkedin;
   $("drop").hidden = linkedin;
   $("file-info").textContent = "";
   $("save").disabled = false;
@@ -245,7 +232,7 @@ function syncSource() {
 
 $("profile-source").onchange = () => {
   syncSource();
-  for (const field of ["title", "location", "member-name", "linkedin-export", "linkedin-url"]) $(field).value = "";
+  for (const field of ["title", "location", "name", "linkedin-export"]) $(field).value = "";
   notify();
 };
 
@@ -254,12 +241,12 @@ $("linkedin-export").onchange = async event => {
   if (!files.length) return;
   const version = ++importVersion;
   $("save").disabled = true;
-  for (const field of ["member-name", "title", "location"]) $(field).value = "";
+  for (const field of ["name", "title", "location"]) $(field).value = "";
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
     const {fullName, title, location} = await readLinkedInFiles(files);
     if (version !== importVersion) return;
-    $("member-name").value = fullName.slice(0,120);
+    $("name").value = fullName.slice(0,120);
     $("title").value = title.slice(0, $("title").maxLength);
     $("location").value = location.slice(0,120);
     $("file-info").textContent = "Review the imported fields and complete any missing details.";
@@ -320,18 +307,12 @@ $("form").onsubmit = async e => {
   const title = $("title").value.trim();
   const location = $("location").value.trim();
   if (!title || !location) { notify("Enter a headline and location."); return; }
-  let linkedin = null;
-  if ($("use-linkedin").checked) {
-    const fullName = $("member-name").value.trim();
-    if (!fullName) { notify("Enter the member’s full name."); return; }
-    const url = $("linkedin-url").value.trim();
-    try { linkedin = url ? { fullName, url: memberLink(url) } : { fullName }; }
-    catch { notify("Enter a valid HTTPS LinkedIn /in/ profile link."); return; }
-  }
+  const name = $("name").value.trim();
+  if ($("use-linkedin").checked && !name) { notify("Enter a name."); return; }
   saving = true;
   $("save").disabled = true;
   try {
-    await saveProfile(title, location, linkedin ? null : chosenFile, $("name").value.trim() || linkedin?.fullName || title, linkedin);
+    await saveProfile(title, location, chosenFile, name || title);
     $("form").reset();
     syncSource();
     $("file-info").textContent = "";

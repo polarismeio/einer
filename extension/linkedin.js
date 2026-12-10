@@ -1,14 +1,5 @@
 import { fileType, pdfPages } from "./import.js";
 
-export function memberLink(input) {
-  const url = new URL(input);
-  if (url.protocol !== "https:" || !/(^|\.)linkedin\.com$/.test(url.hostname) ||
-      url.username || url.password || url.port || !/^\/in\/[^/]+\/?$/.test(url.pathname)) {
-    throw new Error("Enter a LinkedIn member URL containing /in/.");
-  }
-  return url.origin + url.pathname;
-}
-
 // LinkedIn exports use CSV quoting for commas, embedded newlines and double quotes.
 function records(text = "") {
   const rows = [];
