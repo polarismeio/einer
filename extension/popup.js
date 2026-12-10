@@ -1,3 +1,4 @@
+import { memberLink, readLinkedInFiles } from "./linkedin.js";
 import { connectNotion, connection } from "./notion.js";
 import { jobFromTab } from "./job.js";
 import { listJobs, rememberJob, deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
@@ -217,6 +218,14 @@ async function refreshProfiles() {
     nameLabel.className = "profile-name-label";
     nameLabel.textContent = "Profile name";
     card.append(nameLabel, heading, location);
+    if (profile.linkedin) {
+      const link = document.createElement("a");
+      link.href = profile.linkedin.url;
+      link.textContent = profile.linkedin.fullName + " · LinkedIn";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      card.append(link);
+    }
     return card;
   });
   $("profiles").replaceChildren(...cards);
@@ -233,6 +242,43 @@ function setExpanded(open) {
   if (open) $("composer").scrollTop = 0;
 }
 $("add").onclick = () => setExpanded($("form").hidden);
+
+function syncSource() {
+  const linkedin = $("use-linkedin").checked;
+  $("linkedin-fields").hidden = !linkedin;
+  $("linkedin-url").required = linkedin;
+  $("member-name").required = linkedin;
+  $("drop").hidden = linkedin;
+  $("file-info").textContent = "";
+  $("save").disabled = false;
+  importVersion++;
+  chosenFile = null;
+  suggested = {};
+}
+
+$("profile-source").onchange = () => {
+  syncSource();
+  for (const field of ["title", "location", "member-name", "linkedin-export", "linkedin-url"]) $(field).value = "";
+  notify();
+};
+
+$("linkedin-export").onchange = async event => {
+  const files = [...event.target.files];
+  if (!files.length) return;
+  const version = ++importVersion;
+  $("save").disabled = true;
+  $("file-info").textContent = "Reading LinkedIn export…";
+  try {
+    const {fullName, title, location} = await readLinkedInFiles(files);
+    if (version !== importVersion) return;
+    $("member-name").value = fullName.slice(0,120);
+    $("title").value = title.slice(0,100);
+    $("location").value = location.slice(0,120);
+    $("file-info").textContent = "Review the imported fields and complete any missing details.";
+  } catch (error) {
+    if (version === importVersion) $("file-info").textContent = error.message;
+  } finally { if (version === importVersion) $("save").disabled = false; }
+};
 
 async function importFile(file) {
   if (!file || saving) return;
@@ -286,11 +332,19 @@ $("form").onsubmit = async e => {
   const title = $("title").value.trim();
   const location = $("location").value.trim();
   if (!title || !location) { notify("Enter a title and location."); return; }
+  let linkedin = null;
+  if ($("use-linkedin").checked) {
+    const fullName = $("member-name").value.trim();
+    if (!fullName) { notify("Enter the member’s full name."); return; }
+    try { linkedin = { url: memberLink($("linkedin-url").value.trim()), fullName }; }
+    catch { notify("Enter a valid HTTPS LinkedIn /in/ profile link."); return; }
+  }
   saving = true;
   $("save").disabled = true;
   try {
-    await saveProfile(title, location, chosenFile, $("name").value.trim() || title);
+    await saveProfile(title, location, linkedin ? null : chosenFile, $("name").value.trim() || linkedin?.fullName || title, linkedin);
     $("form").reset();
+    syncSource();
     $("file-info").textContent = "";
     chosenFile = null;
     suggested = {};
@@ -304,7 +358,7 @@ $("form").onsubmit = async e => {
 
 $("prefill").onchange = async () => {
   const enabled = $("prefill").checked;
-  if (!enabled) { importVersion++; if (!saving) $("save").disabled = false; }
+  if (!enabled && !$("use-linkedin").checked) { importVersion++; if (!saving) $("save").disabled = false; }
   try { await chrome.storage.local.set({ prefill: enabled }); }
   catch { $("prefill").checked = !enabled; notify("Could not save this setting."); }
 };
