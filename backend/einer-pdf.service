@@ -1,0 +1,23 @@
+[Unit]
+Description=Einer private LinkedIn PDF importer
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/einer-pdf
+StateDirectory=einer-pdf
+StateDirectoryMode=0700
+Environment=EINER_DATA_DIR=/var/lib/einer-pdf
+EnvironmentFile=/etc/einer-pdf/token.env
+ExecStart=/opt/einer-pdf/node backend/server.mjs
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
