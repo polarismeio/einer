@@ -92,3 +92,15 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 #profile-source { margin: 10px 0; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
 #profile-source label { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }
 #profile-source input { accent-color: var(--green); }
+
+#linkedin-export { display: block; max-width: 100%; font: inherit; }
+#linkedin-export::file-selector-button {
+  padding: 6px 12px;
+  margin-right: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  color: var(--green);
+  font: inherit;
+  cursor: pointer;
+}

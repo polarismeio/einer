@@ -39,13 +39,12 @@ export function fromExport(profileCsv, positionsCsv) {
   };
 }
 
-export async function readLinkedInFiles(files, ai = false) {
+export async function readLinkedInFiles(files) {
   if (files.some(file => /\.pdf$/i.test(file.name))) {
     if (files.length !== 1) throw new Error("Choose one LinkedIn profile PDF at a time.");
     fileType(files[0]);
     const config = await backendConnection();
-    if (config) return uploadPdf(config, files[0], ai);
-    if (ai) throw new Error("Connect your Einer server in Settings to use OpenAI.");
+    if (config) return uploadPdf(config, files[0]);
     const [items] = await pdfPages(files[0], 1);
     return profileHeader(items);
   }

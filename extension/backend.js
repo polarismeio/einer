@@ -13,10 +13,11 @@ async function request(config, path, file) {
   } catch { throw new Error("Could not reach the Einer PDF server. Check your SSH tunnel."); }
   if (response.status === 401) throw new Error("Check the Einer server token in Settings.");
   if (response.status === 422) throw new Error("Text unavailable. Enter the details manually.");
-  if (response.status === 501 || response.status === 502) throw new Error("OpenAI analysis unavailable. Retry, or uncheck OpenAI and select the PDF again.");
+  if (response.status === 501 && path === "/linkedin-pdfs/openai") return request(config, "/linkedin-pdfs", file);
+  if (response.status === 502) throw new Error("OpenAI analysis unavailable. Choose the file again to retry.");
   if (!response.ok) throw new Error("PDF server returned HTTP " + response.status + ".");
   return response.json();
 }
 
 export const checkBackend = config => request(config, "/health");
-export const uploadPdf = (config, file, ai) => request(config, ai ? "/linkedin-pdfs/openai" : "/linkedin-pdfs", file);
+export const uploadPdf = (config, file) => request(config, "/linkedin-pdfs/openai", file);

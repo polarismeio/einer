@@ -41,10 +41,7 @@
             <label><input type="radio" name="source" value="linkedin" id="use-linkedin"> LinkedIn profile</label>
           </fieldset>
           <div id="linkedin-fields" hidden>
-            <label class="field" for="linkedin-export">Your LinkedIn PDF or data export</label>
-            <label><input type="checkbox" id="analyze-pdf"> Send parsed PDF text to OpenAI for field extraction</label>
-            <input id="linkedin-export" type="file" accept=".pdf,.zip,.csv" multiple>
-            <p>Choose your profile PDF (up to 5 MB), export ZIP, or Profile.csv and Positions.csv.</p>
+            <input id="linkedin-export" aria-label="Choose LinkedIn PDF, ZIP or CSV files" type="file" accept=".pdf,.zip,.csv" multiple>
           </div>
           <label class="drop" id="drop">
             <strong>Choose or drop a résumé</strong>
