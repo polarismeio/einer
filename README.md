@@ -1,0 +1,23 @@
+# Einer
+
+A Chrome / Chromium Manifest V3 extension for keeping job application profiles in your browser.
+
+## Load the extension
+
+Using Node.js 22.13+ or 24+, run:
+
+```sh
+npm ci
+npm run build
+```
+
+Open `chrome://extensions`, enable developer mode, choose **Load unpacked**, and select **dist/**. Pin Einer and open it on a browser tab.
+
+## Using Einer
+
+- **Attach / Remove** associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. This scaffold does not read page content or submit applications.
+- Under **Profile**, expand **Add profile**. Enter a title and location, or choose or drop a PDF, DOCX or TXT résumé of up to 5 MB. Review the fields and save. You can create multiple profiles.
+- **Settings** controls résumé prefilling. The importer recognizes explicit labels such as `Job title: Designer` and `Location: Berlin`. For PDFs it reads up to three pages of embedded text. The filename provides a fallback title. Scanned PDFs can be attached and completed manually.
+- Profile details and original documents are stored in IndexedDB for this extension. The importer runs locally. Removing the extension clears its data.
+
+Popup dimensions are controlled by `--popup-width` and `--popup-height` in `extension/popup.css`. The initial size is 360 × 440 CSS pixels.

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Einer</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Einer</h1>
+    <button id="attach" aria-label="Attach Einer to this tab" aria-pressed="false" disabled><span aria-hidden="true">+</span><b>Attach</b></button>
+  </header>
+  <nav role="tablist" aria-label="Workspace">
+    <button id="profile-tab" role="tab" aria-selected="true" aria-controls="profile">Profile</button>
+    <button id="settings-tab" role="tab" aria-selected="false" aria-controls="settings" tabindex="-1">Settings</button>
+  </nav>
+  <main>
+    <section id="profile" role="tabpanel" aria-labelledby="profile-tab">
+      <div id="list-area">
+        <h2>Your profiles</h2>
+        <div id="profiles"></div>
+        <div id="empty" hidden>
+          <span class="paper" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h3>No profiles yet</h3>
+          <p>Add your first application profile below.</p>
+        </div>
+      </div>
+      <div id="composer">
+        <button id="add" aria-expanded="false" aria-controls="form"><span aria-hidden="true">+</span> Add profile</button>
+        <form id="form" hidden>
+          <label class="drop" id="drop">
+            <strong>Choose or drop a résumé</strong>
+            <span>PDF, DOCX or TXT · up to 5 MB</span>
+            <input id="resume" type="file" accept=".pdf,.docx,.txt" aria-label="Choose résumé">
+          </label>
+          <p id="file-info" role="status"></p>
+          <label class="field" for="title">Profile title</label>
+          <input id="title" type="text" required maxlength="100" placeholder="e.g. Product designer">
+          <label class="field" for="location">Location</label>
+          <input id="location" type="text" required maxlength="120" placeholder="e.g. Berlin, Germany">
+          <button type="submit" id="save">Save profile</button>
+        </form>
+      </div>
+    </section>
+    <section id="settings" role="tabpanel" aria-labelledby="settings-tab" hidden>
+      <h2>Settings</h2>
+      <label class="setting"><span><strong>Prefill from résumé</strong><small>Suggest a title and location when importing a file.</small></span><input id="prefill" type="checkbox" checked></label>
+      <p class="privacy">Profiles and résumés stay in this browser.</p>
+    </section>
+  </main>
+  <p id="notice" role="status" hidden></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

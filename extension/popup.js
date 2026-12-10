@@ -1,0 +1,170 @@
+import { listProfiles, saveProfile } from "./store.js";
+import { fileType, profileSuggestions } from "./import.js";
+
+const $ = id => document.getElementById(id);
+let attachmentKey;
+let chosenFile = null;
+let importVersion = 0;
+let suggested = {};
+let saving = false;
+
+function notify(text = "") {
+  $("notice").textContent = text;
+  $("notice").hidden = !text;
+}
+
+function paintAttach(value) {
+  const button = $("attach");
+  button.setAttribute("aria-pressed", String(value));
+  button.setAttribute("aria-label", value ? "Remove Einer from this tab" : "Attach Einer to this tab");
+  button.querySelector("b").textContent = value ? "Remove" : "Attach";
+  button.querySelector("span").textContent = value ? "−" : "+";
+}
+
+async function initAttach() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!Number.isInteger(tab?.id)) throw new Error("No active tab.");
+  attachmentKey = `attached:${tab.id}`;
+  paintAttach(Boolean((await chrome.storage.session.get(attachmentKey))[attachmentKey]));
+  $("attach").disabled = false;
+}
+
+$("attach").onclick = async () => {
+  const button = $("attach");
+  button.disabled = true;
+  try {
+    const attached = button.getAttribute("aria-pressed") === "true";
+    if (attached) await chrome.storage.session.remove(attachmentKey);
+    else await chrome.storage.session.set({ [attachmentKey]: true });
+    paintAttach(!attached);
+    notify();
+  } catch { notify("Could not update the tab attachment."); }
+  finally { button.disabled = false; }
+};
+
+function showTab(id) {
+  for (const name of ["profile", "settings"]) {
+    const selected = name === id;
+    $(name).hidden = !selected;
+    $(name + "-tab").setAttribute("aria-selected", String(selected));
+    $(name + "-tab").tabIndex = selected ? 0 : -1;
+  }
+  notify();
+}
+for (const id of ["profile", "settings"]) {
+  $(id + "-tab").onclick = () => showTab(id);
+  $(id + "-tab").onkeydown = e => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? "profile" : e.key === "End" ? "settings" : id === "profile" ? "settings" : "profile";
+    showTab(next);
+    $(next + "-tab").focus();
+  };
+}
+
+async function refreshProfiles() {
+  const profiles = await listProfiles();
+  const cards = profiles.map(profile => {
+    const card = document.createElement("article");
+    card.className = "profile-card";
+    const title = document.createElement("h3");
+    title.textContent = profile.title;
+    const location = document.createElement("p");
+    location.textContent = profile.location;
+    card.append(title, location);
+    return card;
+  });
+  $("profiles").replaceChildren(...cards);
+  $("empty").hidden = profiles.length > 0;
+}
+
+function setExpanded(open) {
+  $("composer").classList.toggle("open", open);
+  $("add").setAttribute("aria-expanded", String(open));
+  $("add").querySelector("span").textContent = open ? "−" : "+";
+  $("form").hidden = !open;
+  $("list-area").hidden = open;
+  if (open) $("composer").scrollTop = 0;
+}
+$("add").onclick = () => setExpanded($("form").hidden);
+
+async function importFile(file) {
+  if (!file || saving) return;
+  let type;
+  try { type = fileType(file); }
+  catch (e) { notify(e.message); return; }
+  const version = ++importVersion;
+  // Preserve manual edits when replacing a previously imported résumé.
+  for (const key of ["title", "location"]) {
+    if ($(key).value === suggested[key]) $(key).value = "";
+  }
+  suggested = {};
+  chosenFile = file;
+  $("file-info").textContent = file.name;
+  notify();
+  if (!$("prefill").checked) return;
+  $("save").disabled = true;
+  let fields = {};
+  let status = "Review the fields below.";
+  try { fields = await profileSuggestions(file, type); }
+  catch { status = "Text unavailable. Enter the details below."; }
+  if (version !== importVersion) return;
+  fields.title ||= file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+  for (const key of ["title", "location"]) {
+    if (!$(key).value.trim() && fields[key]) {
+      suggested[key] = fields[key].slice(0, $(key).maxLength);
+      $(key).value = suggested[key];
+    }
+  }
+  $("file-info").textContent = file.name + " · " + status;
+  $("save").disabled = false;
+}
+
+$("resume").onchange = e => {
+  importFile(e.target.files[0]);
+  e.target.value = "";
+};
+for (const name of ["dragenter", "dragover"]) {
+  $("drop").addEventListener(name, e => { e.preventDefault(); $("drop").classList.add("over"); });
+}
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => {
+  e.preventDefault();
+  $("drop").classList.remove("over");
+  importFile(e.dataTransfer.files[0]);
+};
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  if ($("save").disabled || saving) return;
+  const title = $("title").value.trim();
+  const location = $("location").value.trim();
+  if (!title || !location) { notify("Enter a title and location."); return; }
+  saving = true;
+  $("save").disabled = true;
+  try {
+    await saveProfile(title, location, chosenFile);
+    $("form").reset();
+    $("file-info").textContent = "";
+    chosenFile = null;
+    suggested = {};
+    setExpanded(false);
+    $("add").focus();
+    notify();
+    await refreshProfiles();
+  } catch { notify("Could not save or display this profile. Check browser storage."); }
+  finally { saving = false; $("save").disabled = false; }
+};
+
+$("prefill").onchange = async () => {
+  const enabled = $("prefill").checked;
+  if (!enabled) { importVersion++; if (!saving) $("save").disabled = false; }
+  try { await chrome.storage.local.set({ prefill: enabled }); }
+  catch { $("prefill").checked = !enabled; notify("Could not save this setting."); }
+};
+
+initAttach().catch(() => notify("Tab attachment is unavailable."));
+refreshProfiles().catch(() => notify("Could not open profile storage."));
+chrome.storage.local.get({ prefill: true }).then(({ prefill }) => {
+  $("prefill").checked = prefill;
+}).catch(() => notify("Could not load settings."));
