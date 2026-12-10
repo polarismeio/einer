@@ -23,14 +23,18 @@ export async function listProfiles() {
   });
 }
 
-export async function saveProfile(title, location, name) {
+export async function saveProfile(title, location, name, details = {}) {
   const db = await database;
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("profiles", "readwrite");
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error || new Error("Save interrupted"));
-    tx.objectStore("profiles").add({ id, name, title, location, createdAt: Date.now() });
+    tx.objectStore("profiles").add({
+      id, name, title, location, createdAt: Date.now(),
+      workHistory: details.workHistory || [],
+      education: details.education || [],
+    });
   });
 }
 

@@ -9,6 +9,7 @@ let attachmentKey;
 let attachment;
 let importVersion = 0;
 let saving = false;
+let importedDetails = {};
 
 function notify(text = "") {
   $("notice").textContent = text;
@@ -222,12 +223,15 @@ $("linkedin-export").onchange = async event => {
   if (!file || saving) return;
   event.target.value = "";
   const version = ++importVersion;
+  importedDetails = {};
   $("save").disabled = true;
   for (const field of ["name", "title", "location"]) $(field).value = "";
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
-    const {fullName, title, location} = await readLinkedInPdf(file);
+    const details = await readLinkedInPdf(file);
+    const {fullName, title, location} = details;
     if (version !== importVersion) return;
+    importedDetails = details;
     $("name").value = fullName.slice(0,120);
     $("title").value = title.slice(0, $("title").maxLength);
     $("location").value = location.slice(0,120);
@@ -248,8 +252,9 @@ $("form").onsubmit = async e => {
   saving = true;
   $("save").disabled = true;
   try {
-    await saveProfile(title, location, name);
+    await saveProfile(title, location, name, importedDetails);
     $("form").reset();
+    importedDetails = {};
     $("file-info").textContent = "";
     setExpanded(false);
     $("add").focus();
