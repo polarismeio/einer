@@ -1,6 +1,6 @@
-import { connection, bangkokDate, writeJob } from "./notion.js";
+import { saveJob } from "./backend.js";
+import { connection } from "./connection.js";
 
-const pending = new Map();
 chrome.tabs.onRemoved.addListener(tabId => {
   chrome.storage.session.remove(`attached:${tabId}`);
 });
@@ -33,18 +33,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message?.type === "save-notion-job" && sender.frameId === 0 && sender.tab?.active) {
-    const url = sender.url;
-    const date = bangkokDate(new Date());
-    const key = date + " " + url;
-    if (!pending.has(key)) {
-      const capture = async () => {
-        const config = await connection();
-        if (!config) throw new Error("Connect Notion in Einer Settings first.");
-        return writeJob(config, url, date);
-      };
-      pending.set(key, capture().finally(() => pending.delete(key)));
-    }
-    pending.get(key).then(text => reply({ ok: true, text }), err => reply({ ok: false, text: err.message }));
+    saveJob(sender.url).then(text => reply({ ok: true, text }), err => reply({ ok: false, text: err.message }));
     return true;
   }
 });
@@ -54,5 +43,8 @@ async function restorePagePin() {
     await setPagePin(await chrome.permissions.contains({ origins }));
   }
 }
-chrome.runtime.onInstalled.addListener(restorePagePin);
+chrome.runtime.onInstalled.addListener(() => {
+  connection(null, "notion").catch(() => {});
+  return restorePagePin();
+});
 chrome.runtime.onStartup.addListener(restorePagePin);
