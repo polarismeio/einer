@@ -21,13 +21,13 @@ Open `chrome://extensions`, enable developer mode, choose **Load unpacked**, and
 
 ## Connect the Notion job tracker
 
-Configure the single-user backend with `NOTION_TOKEN` and `NOTION_DATA_SOURCE_ID` in the root-only file `/etc/einer-pdf/notion.env`, then restart the service. Grant the integration read and insert access to **Remote Engineering Jobs**. Connect the extension to your Einer server in Settings.
+Configure `EINER_NOTION_TOKEN` and `EINER_NOTION_SOURCE` in Astra’s private `/etc/astra/app.env` configuration. Grant the integration read and insert access to **Remote Engineering Jobs**. Connect the extension to your Einer server in Settings.
 
 Both **Attach** buttons and the floating **+** send the current URL to the backend. The server writes only **Date** (Asia/Bangkok) and **Job Link**. The tracker’s date filters place the entry in the appropriate weekly view. Repeat saves for the same URL and date reuse the existing row. Detaching leaves the entry in Notion.
 
 ## Backend
 
-Einer uses the [backend worker in Astra](https://github.com/polarismeio/astra/tree/main/backend/einer) for PDF analysis, profile storage, Notion writes, and Google Drive authorization. Backend source, dependency updates, and service configuration are maintained there.
+Einer uses the [Python backend in Astra](https://github.com/polarismeio/astra/tree/main/ops/einer) for PDF analysis, profile storage, Notion writes, and Google Drive authorization. Backend source, dependency updates, and service configuration are maintained there.
 
 In **Settings → Einer server**, enter your existing server token. For this private deployment, keep your SSH tunnel open:
 
@@ -35,7 +35,7 @@ In **Settings → Einer server**, enter your existing server token. For this pri
 ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@your-server
 ```
 
-Uploaded PDFs and analysis results are stored by the Astra worker. Google Drive upload and removal of server copies remain pending authorization and implementation. Reviewed profile edits are saved in the extension.
+Uploaded PDFs and analysis results are stored by the Astra backend. Google Drive upload and removal of server copies remain pending authorization and implementation. Reviewed profile edits are saved in the extension.
 
 ## Using Einer
 
