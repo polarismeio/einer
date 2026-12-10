@@ -1,4 +1,4 @@
-import { requireAccess } from "./backend.js";
+import { requireAccess, saveRemoteProfile, removeRemoteProfile } from "./backend.js";
 
 const database = new Promise((resolve, reject) => {
   const request = indexedDB.open("einer", 2);
@@ -29,22 +29,34 @@ export async function listProfiles() {
 export async function saveProfile(title, location, name, details = {}) {
   await requireAccess();
   const db = await database;
-  const id = crypto.randomUUID();
+  const profile = {
+    id: crypto.randomUUID(), name, title, location, createdAt: Date.now(),
+    phone: details.phone || "", sourceDigest: details.sourceDigest || null, serverSaved: true,
+    workHistory: details.workHistory || [], education: details.education || [],
+  };
+  await saveRemoteProfile(profile);
   return new Promise((resolve, reject) => {
     const tx = db.transaction("profiles", "readwrite");
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error || new Error("Save interrupted"));
-    tx.objectStore("profiles").add({
-      id, name, title, location, createdAt: Date.now(),
-      workHistory: details.workHistory || [],
-      education: details.education || [],
-    });
+    tx.objectStore("profiles").add(profile);
+  });
+}
+
+async function getProfile(db, id) {
+  return new Promise((resolve, reject) => {
+    const req = db.transaction("profiles").objectStore("profiles").get(id);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
   });
 }
 
 export async function deleteProfile(id) {
   await requireAccess();
   const db = await database;
+  const profile = await getProfile(db, id);
+  if (!profile) return;
+  const result = await removeRemoteProfile(profile);
   await new Promise((resolve, reject) => {
     const tx = db.transaction(["profiles", "resumes"], "readwrite");
     tx.oncomplete = resolve;
@@ -52,20 +64,21 @@ export async function deleteProfile(id) {
     tx.objectStore("profiles").delete(id);
     tx.objectStore("resumes").delete(id);
   });
+  return result;
 }
 
 export async function renameProfile(id, name) {
   await requireAccess();
   const db = await database;
+  const profile = await getProfile(db, id);
+  if (!profile) throw new Error("Profile unavailable.");
+  const next = {...profile, name};
+  if (profile.serverSaved) await saveRemoteProfile(next);
+  else next.legacyIdentity = profile.legacyIdentity || {fullName: profile.name || profile.linkedin?.fullName || "", title: profile.title, location: profile.location};
   await new Promise((resolve, reject) => {
     const tx = db.transaction("profiles", "readwrite");
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error || new Error("Rename interrupted"));
-    const store = tx.objectStore("profiles");
-    const read = store.get(id);
-    read.onsuccess = () => {
-      if (read.result) store.put({ ...read.result, name });
-      else tx.abort();
-    };
+    tx.objectStore("profiles").put(next);
   });
 }

@@ -15,6 +15,7 @@ try {
   if(!valid)return route.fulfill({status:401,json:{}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
   if(path==='/health')return route.fulfill({status:deny?403:200,json:{ok:true}});
+  if(path==='/profiles/save')return route.fulfill({json:{ok:true}});
   if(path==='/api/auth/logout'){valid=false;return route.fulfill({json:{ok:true}});}
   if(path==='/linkedin-pdfs/openai'){
    if(hold)await new Promise(r=>release=r);

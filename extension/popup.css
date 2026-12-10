@@ -56,7 +56,7 @@ p { color: var(--muted); line-height: 1.45; margin: 4px 0; }
 .open #add { color: var(--ink); border: 1px solid var(--line); background: #eef2e9; }
 small { color: var(--muted); font-size: 11px; }
 .field { display: block; margin: 9px 0 3px; font-weight: 620; }
-input[type="text"], input[type="email"], input[type="password"] { width: 100%; padding: 7px 9px; background: white; color: var(--ink); border: 1px solid #bac7ba; border-radius: 5px; }
+input[type="text"], input[type="email"], input[type="password"], input[type="tel"] { width: 100%; padding: 7px 9px; background: white; color: var(--ink); border: 1px solid #bac7ba; border-radius: 5px; }
 #file-info { font-size: 11px; overflow-wrap: anywhere; }
 #save { margin-top: 11px; }
 input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; flex-shrink: 0; }
@@ -90,3 +90,11 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 input[type="text"]:disabled { background: #eef2e9; color: var(--muted); cursor: wait; }
 
 #backend-form button, #backend-disconnect { margin-top: 12px; width: 100%; border: 0; border-radius: 7px; padding: 10px; background: var(--green); color: white; font-weight: 650; }
+
+.profile-card { padding: 15px 13px; }
+.profile-details { display: grid; grid-template-columns: 75px minmax(0, 1fr); gap: 7px 10px; margin: 13px 0 0; padding-top: 11px; border-top: 1px solid var(--line); font-size: 12px; }
+.profile-details dt { color: var(--muted); }
+.profile-details dd { margin: 0; overflow-wrap: anywhere; }
+.education-entry { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
+.education-entry legend { font-weight: 650; }
+.education-entry button, #add-education { padding: 7px 9px; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--green); }
