@@ -14,15 +14,15 @@
       <input id="pin" type="checkbox" role="switch" aria-label="Pin Einer on websites" disabled>
     </label>
   </header>
-  <div class="attach-row">
+  <div class="attach-row" hidden>
     <button id="attach" aria-label="Attach Einer to this tab" aria-pressed="false" disabled><span aria-hidden="true">+</span><b>Attach</b></button>
   </div>
-  <nav role="tablist" aria-label="Workspace">
+  <nav hidden role="tablist" aria-label="Workspace">
     <button id="profile-tab" role="tab" aria-selected="true" aria-controls="profile">Profile</button>
     <button id="settings-tab" role="tab" aria-selected="false" aria-controls="settings" tabindex="-1">Settings</button>
   </nav>
   <main>
-    <section id="profile" role="tabpanel" aria-labelledby="profile-tab">
+    <section id="profile" hidden role="tabpanel" aria-labelledby="profile-tab">
       <div id="list-area">
         <h2>Your profiles</h2>
         <div id="profiles"></div>
@@ -52,8 +52,8 @@
         </form>
       </div>
     </section>
-    <section id="settings" role="tabpanel" aria-labelledby="settings-tab" hidden>
-      <h2>Settings</h2>
+    <section id="settings" role="tabpanel" aria-labelledby="settings-tab">
+      <h2 id="settings-heading">Sign in to Einer</h2>
       <h3>Astra account</h3>
       <p id="backend-status" role="status"></p>
       <form id="backend-form">
@@ -64,9 +64,11 @@
         <button type="submit">Sign in to Astra</button>
       </form>
       <button type="button" id="backend-disconnect" hidden>Sign out</button>
+      <div id="account-features" hidden>
       <h3>Notion job tracker</h3>
       <p>Attach or click + to save the date and job link to Remote Engineering Jobs through your server.</p>
       <p class="privacy">Reviewed profiles stay in this browser.</p>
+      </div>
     </section>
   </main>
   <p id="notice" role="status" hidden></p>

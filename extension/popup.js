@@ -1,4 +1,4 @@
-import { backendConnection, currentSession, signIn, signOut, saveJob } from "./backend.js";
+import { backendConnection, requireAccess, signIn, signOut, saveJob } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
@@ -11,6 +11,30 @@ let importVersion = 0;
 let saving = false;
 let importing = false;
 let importedDetails = {};
+let authenticated = false;
+let authCheck = false;
+
+function lockWorkspace() {
+  authenticated = false;
+  importVersion++;
+  importedDetails = {};
+  $("form").reset();
+  setImporting(false);
+  setExpanded(false);
+  $("profiles").replaceChildren();
+  $("file-info").textContent = "";
+  document.querySelector(".attach-row").hidden = true;
+  document.querySelector("nav").hidden = true;
+  $("account-features").hidden = true;
+  $("settings-heading").textContent = "Sign in to Einer";
+  $("attach").disabled = true;
+  showTab("settings");
+}
+window.addEventListener("astra-access-lost", () => {
+  lockWorkspace();
+  $("backend-status").textContent = "Sign in again or check your server connection to continue.";
+  void showBackend().catch(() => {});
+});
 
 function notify(text = "") {
   $("notice").textContent = text;
@@ -23,7 +47,7 @@ function paintAttach(value) {
     const selected = value === action.dataset.profile;
     action.textContent = selected ? "Attached" : "Attach";
     action.setAttribute("aria-pressed", String(selected));
-    action.disabled = !attachmentKey;
+    action.disabled = !attachmentKey || !authenticated;
   }
   const button = $("attach");
   button.setAttribute("aria-pressed", String(Boolean(value)));
@@ -71,13 +95,15 @@ async function initTabControls() {
   $("pin").disabled = false;
   attachmentKey = `attached:${tab.id}`;
   paintAttach((await chrome.storage.session.get(attachmentKey))[attachmentKey]);
-  $("attach").disabled = false;
+  $("attach").disabled = !authenticated;
 }
 
 $("attach").onclick = async () => {
+  if (!authenticated) return;
   const button = $("attach");
   button.disabled = true;
   try {
+    await requireAccess();
     const attached = button.getAttribute("aria-pressed") === "true";
     let message = "";
     if (attached) await chrome.storage.session.remove(attachmentKey);
@@ -88,10 +114,11 @@ $("attach").onclick = async () => {
     paintAttach(!attached);
     notify(message);
   } catch (error) { notify(error.message || "Could not update the tab attachment."); }
-  finally { button.disabled = false; }
+  finally { button.disabled = !authenticated; }
 };
 
 function showTab(id) {
+  if (!authenticated && id !== "settings") return;
   for (const name of ["profile", "settings"]) {
     const selected = name === id;
     $(name).hidden = !selected;
@@ -113,6 +140,7 @@ for (const id of ["profile", "settings"]) {
 
 async function refreshProfiles() {
   const profiles = await listProfiles();
+  if (!authenticated) return;
   const cards = profiles.map(profile => {
     const card = document.createElement("article");
     card.className = "profile-card";
@@ -130,8 +158,10 @@ async function refreshProfiles() {
     action.dataset.profile = profile.id;
     action.setAttribute("aria-label", "Attach " + name + " to this tab");
     action.onclick = async () => {
+      if (!authenticated) return;
       const next = attachment === profile.id ? true : profile.id;
       try {
+        await requireAccess();
         const message = next === profile.id ? await captureJob() : "";
         await chrome.storage.session.set({ [attachmentKey]: next });
         paintAttach(next);
@@ -217,7 +247,7 @@ function setExpanded(open) {
   $("list-area").hidden = open;
   if (open) $("composer").scrollTop = 0;
 }
-$("add").onclick = () => setExpanded($("form").hidden);
+$("add").onclick = () => { if (authenticated) setExpanded($("form").hidden); };
 
 function setImporting(busy) {
   importing = busy;
@@ -252,7 +282,7 @@ $("linkedin-export").onchange = event => {
 };
 
 async function importProfile(file) {
-  if (!file || saving || importing) return;
+  if (!authenticated || !file || saving || importing) return;
   setImporting(true);
   const version = ++importVersion;
   importedDetails = {};
@@ -275,7 +305,7 @@ async function importProfile(file) {
 
 $("form").onsubmit = async e => {
   e.preventDefault();
-  if ($("save").disabled || saving) return;
+  if (!authenticated || $("save").disabled || saving) return;
   const title = $("title").value.trim();
   const location = $("location").value.trim();
   if (!title || !location) { notify("Enter a headline and location."); return; }
@@ -297,28 +327,41 @@ $("form").onsubmit = async e => {
 };
 
 initTabControls().catch(() => notify("Tab controls are unavailable."));
-refreshProfiles().catch(() => notify("Could not open profile storage."));
 
 async function showBackend() {
-  const config = await backendConnection();
-  $("backend-form").hidden = Boolean(config);
-  $("backend-disconnect").hidden = !config;
-  $("backend-status").textContent = config
-    ? `Signed in as ${config.email}. Checking connection…`
-    : "Sign in with your Astra email and password to import profiles and save jobs.";
-  if (config) {
+  if (authCheck) return;
+  authCheck = true;
+  try {
+    const config = await backendConnection();
+    $("backend-form").hidden = Boolean(config);
+    $("backend-disconnect").hidden = !config;
+    if (!config) {
+      lockWorkspace();
+      $("backend-status").textContent = "Sign in with your Astra administrator account. Pin/Unpin is available without signing in.";
+      return;
+    }
+    if (!authenticated) $("backend-status").textContent = "Checking your Astra session…";
     try {
-      const identity = await currentSession(config);
+      const identity = await requireAccess();
+      const newlySignedIn = !authenticated;
+      authenticated = true;
+      document.querySelector(".attach-row").hidden = false;
+      document.querySelector("nav").hidden = false;
+      $("account-features").hidden = false;
+      $("settings-heading").textContent = "Settings";
+      $("attach").disabled = !attachmentKey;
       $("backend-status").textContent = `Signed in as ${identity.email}. Your server analyzes PDFs and saves them in Google Drive.`;
+      if (newlySignedIn) { await refreshProfiles(); showTab("profile"); }
     } catch (error) {
-      if (error.status === 401) {
+      lockWorkspace();
+      if (error.status === 401 || error.status === 403) {
         await backendConnection(null);
         $("backend-form").hidden = false;
         $("backend-disconnect").hidden = true;
       }
       $("backend-status").textContent = error.message;
     }
-  }
+  } finally { authCheck = false; }
 }
 $("backend-form").onsubmit = async event => {
   event.preventDefault();
@@ -334,9 +377,12 @@ $("backend-form").onsubmit = async event => {
   finally { $("login-password").value = ""; button.disabled = false; }
 };
 $("backend-disconnect").onclick = async () => {
+  lockWorkspace();
   $("backend-disconnect").disabled = true;
   try { await signOut(); await showBackend(); }
   catch (error) { $("backend-status").textContent = error.message; }
   finally { $("backend-disconnect").disabled = false; }
 };
 showBackend().catch(() => notify("Could not load Astra sign-in settings."));
+
+setInterval(() => showBackend().catch(() => lockWorkspace()), 30000);

@@ -1,3 +1,5 @@
+import { requireAccess } from "./backend.js";
+
 const database = new Promise((resolve, reject) => {
   const request = indexedDB.open("einer", 2);
   request.onupgradeneeded = event => {
@@ -15,6 +17,7 @@ const database = new Promise((resolve, reject) => {
 });
 
 export async function listProfiles() {
+  await requireAccess();
   const db = await database;
   return new Promise((resolve, reject) => {
     const request = db.transaction("profiles").objectStore("profiles").getAll();
@@ -24,6 +27,7 @@ export async function listProfiles() {
 }
 
 export async function saveProfile(title, location, name, details = {}) {
+  await requireAccess();
   const db = await database;
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
@@ -39,6 +43,7 @@ export async function saveProfile(title, location, name, details = {}) {
 }
 
 export async function deleteProfile(id) {
+  await requireAccess();
   const db = await database;
   await new Promise((resolve, reject) => {
     const tx = db.transaction(["profiles", "resumes"], "readwrite");
@@ -50,6 +55,7 @@ export async function deleteProfile(id) {
 }
 
 export async function renameProfile(id, name) {
+  await requireAccess();
   const db = await database;
   await new Promise((resolve, reject) => {
     const tx = db.transaction("profiles", "readwrite");

@@ -25,6 +25,20 @@ export async function signOut() {
 }
 export const currentSession = config => request(config, "/api/auth/session");
 
+export async function requireAccess() {
+  try {
+    const config = await backendConnection();
+    if (!config) throw new Error("Sign in to Astra to use Einer.");
+    const identity = await currentSession(config);
+    await checkBackend(config);
+    if ((await backendConnection())?.token !== config.token) throw new Error("Your session changed. Sign in again.");
+    return identity;
+  } catch (error) {
+    globalThis.dispatchEvent?.(new Event("astra-access-lost"));
+    throw error;
+  }
+}
+
 async function request(config, path, file, contentType = "application/pdf") {
   let response;
   try {
@@ -36,10 +50,16 @@ async function request(config, path, file, contentType = "application/pdf") {
   } catch { throw new Error("Could not reach the Einer server. Check your SSH tunnel."); }
   if (response.status === 401) {
     const error = new Error(path === "/api/auth/login" ? "Incorrect Astra email or password." : "Your session expired. Sign in to Astra in Settings.");
+    if (config) globalThis.dispatchEvent?.(new Event("astra-access-lost"));
     error.status = 401;
     throw error;
   }
-  if (response.status === 403) throw new Error("This Astra account does not have access to Einer.");
+  if (response.status === 403) {
+    if (config) globalThis.dispatchEvent?.(new Event("astra-access-lost"));
+    const error = new Error("This Astra account does not have access to Einer.");
+    error.status = 403;
+    throw error;
+  }
   if (response.status === 429) throw new Error("Too many sign-in attempts. Try again in a few minutes.");
   if (path === "/jobs" && !response.ok) {
     throw new Error(response.status === 400 ? "Choose a valid job URL of up to 2,000 characters." : "Could not save the job to Notion. Check the server connection and try again.");
