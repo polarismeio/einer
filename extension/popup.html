@@ -38,10 +38,10 @@
           <fieldset id="profile-source">
             <legend>Profile source</legend>
             <label><input type="radio" name="source" value="resume" checked> Résumé upload</label>
-            <label><input type="radio" name="source" value="linkedin" id="use-linkedin"> LinkedIn profile link</label>
+            <label><input type="radio" name="source" value="linkedin" id="use-linkedin"> LinkedIn profile</label>
           </fieldset>
           <div id="linkedin-fields" hidden>
-            <label class="field" for="linkedin-url">Your LinkedIn profile link</label>
+            <label class="field" for="linkedin-url">LinkedIn profile link (optional)</label>
             <input type="url" id="linkedin-url" placeholder="https://www.linkedin.com/in/your-name">
             <label class="field" for="linkedin-export">Your LinkedIn PDF or data export</label>
             <input id="linkedin-export" type="file" accept=".pdf,.zip,.csv" multiple>
@@ -56,9 +56,9 @@
           </label>
           <p id="file-info" role="status"></p>
           <label class="field" for="name">Profile name</label>
-          <input id="name" type="text" maxlength="100" placeholder="Defaults to job title">
-          <label class="field" for="title">Job title</label>
-          <input id="title" type="text" required maxlength="100" placeholder="e.g. Product designer">
+          <input id="name" type="text" maxlength="100" placeholder="Optional">
+          <label class="field" for="title">Headline</label>
+          <input id="title" type="text" required maxlength="220" placeholder="e.g. Product designer">
           <label class="field" for="location">Location</label>
           <input id="location" type="text" required maxlength="120" placeholder="e.g. Berlin, Germany">
           <button type="submit" id="save">Save profile</button>
@@ -67,7 +67,7 @@
     </section>
     <section id="settings" role="tabpanel" aria-labelledby="settings-tab" hidden>
       <h2>Settings</h2>
-      <label class="setting"><span><strong>Prefill from résumé</strong><small>Suggest a title and location when importing a file.</small></span><input id="prefill" type="checkbox" checked></label>
+      <label class="setting"><span><strong>Prefill from résumé</strong><small>Suggest a headline and location when importing a file.</small></span><input id="prefill" type="checkbox" checked></label>
       <h3>Notion job tracker</h3>
       <p id="notion-status" role="status"></p>
       <form id="notion-form">

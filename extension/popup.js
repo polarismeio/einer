@@ -201,13 +201,17 @@ async function refreshProfiles() {
     nameLabel.className = "profile-name-label";
     nameLabel.textContent = "Profile name";
     card.append(nameLabel, heading, location);
-    if (profile.linkedin) {
+    if (profile.linkedin?.url) {
       const link = document.createElement("a");
       link.href = profile.linkedin.url;
       link.textContent = profile.linkedin.fullName + " · LinkedIn";
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       card.append(link);
+    } else if (profile.linkedin?.fullName && profile.linkedin.fullName !== name) {
+      const member = document.createElement("p");
+      member.textContent = profile.linkedin.fullName;
+      card.append(member);
     }
     return card;
   });
@@ -229,7 +233,7 @@ $("add").onclick = () => setExpanded($("form").hidden);
 function syncSource() {
   const linkedin = $("use-linkedin").checked;
   $("linkedin-fields").hidden = !linkedin;
-  $("linkedin-url").required = linkedin;
+  $("linkedin-url").disabled = !linkedin;
   $("member-name").required = linkedin;
   $("drop").hidden = linkedin;
   $("file-info").textContent = "";
@@ -256,7 +260,7 @@ $("linkedin-export").onchange = async event => {
     const {fullName, title, location} = await readLinkedInFiles(files);
     if (version !== importVersion) return;
     $("member-name").value = fullName.slice(0,120);
-    $("title").value = title.slice(0,100);
+    $("title").value = title.slice(0, $("title").maxLength);
     $("location").value = location.slice(0,120);
     $("file-info").textContent = "Review the imported fields and complete any missing details.";
   } catch (error) {
@@ -315,12 +319,13 @@ $("form").onsubmit = async e => {
   if ($("save").disabled || saving) return;
   const title = $("title").value.trim();
   const location = $("location").value.trim();
-  if (!title || !location) { notify("Enter a title and location."); return; }
+  if (!title || !location) { notify("Enter a headline and location."); return; }
   let linkedin = null;
   if ($("use-linkedin").checked) {
     const fullName = $("member-name").value.trim();
     if (!fullName) { notify("Enter the member’s full name."); return; }
-    try { linkedin = { url: memberLink($("linkedin-url").value.trim()), fullName }; }
+    const url = $("linkedin-url").value.trim();
+    try { linkedin = url ? { fullName, url: memberLink(url) } : { fullName }; }
     catch { notify("Enter a valid HTTPS LinkedIn /in/ profile link."); return; }
   }
   saving = true;

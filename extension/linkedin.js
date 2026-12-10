@@ -41,7 +41,7 @@ export function fromExport(profileCsv, positionsCsv) {
   current.sort((a,b) => (Date.parse(b["started on"]) || 0) - (Date.parse(a["started on"]) || 0));
   return {
     fullName: [profile["first name"], profile["last name"]].filter(Boolean).join(" "),
-    title: current[0]?.title || "",
+    title: profile.headline || current[0]?.title || "",
     location: profile["geo location"] || profile["location"] || profile["geo location name"] || "",
   };
 }
