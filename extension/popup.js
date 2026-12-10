@@ -57,20 +57,25 @@ function paintPin(pinned) {
   $("pin-label").textContent = pinned ? "Unpin" : "Pin";
 }
 
-chrome.tabs.onUpdated.addListener((id, changes) => {
-  if (id === activeTabId && typeof changes.pinned === "boolean") paintPin(changes.pinned);
-});
+const pageOrigins = ["http://*/*", "https://*/*"];
 
 $("pin").onchange = async () => {
   const pin = $("pin");
   const requested = pin.checked;
   pin.disabled = true;
   try {
-    const tab = await chrome.tabs.update(activeTabId, { pinned: requested });
-    paintPin(tab.pinned);
+    if (requested && !await chrome.permissions.request({ origins: pageOrigins })) {
+      paintPin(false);
+      notify("Allow website access to show the + button.");
+      return;
+    }
+    const result = await chrome.runtime.sendMessage({ type: "set-page-pin", enabled: requested });
+    if (!result?.ok) throw new Error();
+    paintPin(requested);
+    notify();
   } catch {
-    paintPin(!requested);
-    notify("Could not change the tab’s pinned state.");
+    paintPin((await chrome.storage.local.get("pagePinned")).pagePinned === true);
+    notify("Could not update the website button.");
   } finally { pin.disabled = false; }
 };
 
@@ -78,7 +83,7 @@ async function initTabControls() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!Number.isInteger(tab?.id)) throw new Error("No active tab.");
   activeTabId = tab.id;
-  paintPin(tab.pinned);
+  paintPin((await chrome.storage.local.get("pagePinned")).pagePinned === true);
   $("pin").disabled = false;
   attachmentKey = `attached:${tab.id}`;
   paintAttach((await chrome.storage.session.get(attachmentKey))[attachmentKey]);

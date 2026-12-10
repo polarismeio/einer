@@ -1,3 +1,44 @@
 chrome.tabs.onRemoved.addListener(tabId => {
   chrome.storage.session.remove(`attached:${tabId}`);
 });
+
+const origins = ["http://*/*", "https://*/*"];
+const launcherId = "einer-launcher";
+
+async function setPagePin(enabled) {
+  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [launcherId] });
+  if (enabled && !registered.length) {
+    await chrome.scripting.registerContentScripts([{
+      id: launcherId, matches: origins, js: ["launcher.js"], runAt: "document_idle"
+    }]);
+  } else if (!enabled && registered.length) {
+    await chrome.scripting.unregisterContentScripts({ ids: [launcherId] });
+  }
+  await chrome.storage.local.set({ pagePinned: enabled });
+  const tabs = await chrome.tabs.query({ url: origins });
+  // Some matching tabs may be restricted, discarded or closed during the update.
+  await Promise.allSettled(tabs.map(tab => chrome.scripting.executeScript(enabled
+    ? { target: { tabId: tab.id }, files: ["launcher.js"] }
+    : { target: { tabId: tab.id }, func: () => document.getElementById("einer-page-launcher-" + chrome.runtime.id)?.remove() }
+  )));
+  if (!enabled) await chrome.permissions.remove({ origins });
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "set-page-pin" && sender.url === chrome.runtime.getURL("popup.html")) {
+    setPagePin(message.enabled === true).then(() => reply({ ok: true }), () => reply({ ok: false }));
+    return true;
+  }
+  if (message?.type === "open-einer" && sender.frameId === 0 && sender.tab?.active) {
+    chrome.action.openPopup({ windowId: sender.tab.windowId }).then(() => reply(true), () => reply(false));
+    return true;
+  }
+});
+
+async function restorePagePin() {
+  if ((await chrome.storage.local.get("pagePinned")).pagePinned) {
+    await setPagePin(await chrome.permissions.contains({ origins }));
+  }
+}
+chrome.runtime.onInstalled.addListener(restorePagePin);
+chrome.runtime.onStartup.addListener(restorePagePin);
