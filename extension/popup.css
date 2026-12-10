@@ -83,11 +83,6 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 .rename-form input { min-width: 0; }
 .rename-form button { color: var(--green); background: white; border: 1px solid var(--line); border-radius: 5px; padding: 5px; }
 
-#jobs { margin-top: 18px; }
-#jobs table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
-#jobs th, #jobs td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
-#jobs td:last-child { white-space: nowrap; }
-#jobs a { color: var(--green); overflow-wrap: anywhere; }
 
 .profile-name-label { color: var(--muted); font-size: 11px; margin-bottom: 3px; }
 

@@ -1,7 +1,7 @@
 import { memberLink, readLinkedInFiles } from "./linkedin.js";
 import { connectNotion, connection } from "./notion.js";
 import { jobFromTab } from "./job.js";
-import { listJobs, rememberJob, deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
+import { rememberJob, deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
 import { fileType, profileSuggestions } from "./import.js";
 
 const $ = id => document.getElementById(id);
@@ -33,25 +33,8 @@ function paintAttach(value) {
   button.querySelector("span").textContent = value ? "−" : "+";
 }
 
-async function refreshJobs() {
-  const jobs = await listJobs();
-  $("job-rows").replaceChildren(...jobs.map(job => {
-    const row = document.createElement("tr");
-    const link = document.createElement("a");
-    link.href = job.jobLink;
-    link.textContent = job.jobLink;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    row.insertCell().append(link);
-    row.insertCell().textContent = job.date;
-    return row;
-  }));
-  $("jobs").hidden = !jobs.length;
-}
-
 async function captureJob() {
   await rememberJob(jobFromTab(await chrome.tabs.get(activeTabId)));
-  await refreshJobs();
 }
 
 function paintPin(pinned) {
@@ -369,7 +352,6 @@ chrome.storage.local.get({ prefill: true }).then(({ prefill }) => {
   $("prefill").checked = prefill;
 }).catch(() => notify("Could not load settings."));
 
-refreshJobs().catch(() => notify("Could not load saved jobs."));
 
 async function showNotion() {
   const config = await connection();
