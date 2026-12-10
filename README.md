@@ -4,6 +4,8 @@ A Chrome / Chromium Manifest V3 extension for keeping job application profiles i
 
 ## Screenshots
 
+![Signed-out screen with Astra login and Pin/Unpin](docs/screenshots/sign-in.png)
+
 | Saved profiles | LinkedIn PDF import | Settings |
 | --- | --- | --- |
 | ![Profile list showing two sample job titles and locations, with Attach and Add profile buttons](docs/screenshots/profiles.png) | ![LinkedIn PDF import with extracted profile details](docs/screenshots/linkedin-import.png) | ![Settings tab showing the Einer server connection](docs/screenshots/settings.png) |
@@ -29,7 +31,7 @@ Both **Attach** buttons and the floating **+** send the current URL to the backe
 
 Einer uses the [Python backend in Astra](https://github.com/polarismeio/astra/tree/main/ops/einer) for PDF analysis, profile storage, Notion writes, and Google Drive authorization. Backend source, dependency updates, and service configuration are maintained there.
 
-In **Settings → Astra account**, sign in with your Astra administrator email and password. No manual Einer token is needed. Only the administrator account can use the current shared Drive and Notion integrations. Sessions expire after seven days; Sign out revokes the session. The extension stores the session token, never your password. For this private deployment, keep your SSH tunnel open:
+On the sign-in screen, sign in with your Astra administrator email and password. No manual Einer token is needed. Only the administrator account can use the current shared Drive and Notion integrations. Sessions expire after seven days; Sign out revokes the session. The extension stores the session token, never your password. Until Astra verifies the session, only sign-in and Pin/Unpin are available. Profile viewing, creation, editing, deletion, PDF imports, and job attachment require authentication. The popup checks its session every 30 seconds and rechecks access before local profile operations; expired/revoked sessions lock the workspace. For this private deployment, keep your SSH tunnel open:
 
 ```powershell
 ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@your-server
@@ -47,3 +49,7 @@ Astra stores extracted profile fields and uploads PDFs to the connected Google D
 - Reviewed profile details are stored in IndexedDB for this extension. PDF imports require Astra sign-in and always go through the backend; they do not silently fall back to local parsing. PDFs are archived in Drive. Removing the extension clears its local data.
 
 Popup dimensions are controlled by `--popup-width` and `--popup-height` in `extension/popup.css`. The initial size is 360 × 440 CSS pixels.
+
+## Authentication regression check
+
+With Playwright and Chromium installed in your QA environment, run `node qa/auth-gate.mjs` from the repository root. If Playwright is installed separately, set `EINER_PLAYWRIGHT_MODULE` to its module path. Run `npm run build` first. This browser check mocks API responses to exercise signed-out access, login, non-admin rejection, session revocation, and signing out during a pending import. It does not use production credentials.
