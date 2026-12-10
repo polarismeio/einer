@@ -41,13 +41,9 @@
             <label><input type="radio" name="source" value="linkedin" id="use-linkedin"> LinkedIn profile</label>
           </fieldset>
           <div id="linkedin-fields" hidden>
-            <label class="field" for="linkedin-url">LinkedIn profile link (optional)</label>
-            <input type="url" id="linkedin-url" placeholder="https://www.linkedin.com/in/your-name">
             <label class="field" for="linkedin-export">Your LinkedIn PDF or data export</label>
             <input id="linkedin-export" type="file" accept=".pdf,.zip,.csv" multiple>
             <p>Choose your profile PDF (up to 5 MB), export ZIP, or Profile.csv and Positions.csv.</p>
-            <label class="field" for="member-name">Full name</label>
-            <input type="text" id="member-name" maxlength="120">
           </div>
           <label class="drop" id="drop">
             <strong>Choose or drop a résumé</strong>
@@ -55,8 +51,8 @@
             <input id="resume" type="file" accept=".pdf,.docx,.txt" aria-label="Choose résumé">
           </label>
           <p id="file-info" role="status"></p>
-          <label class="field" for="name">Profile name</label>
-          <input id="name" type="text" maxlength="100" placeholder="Optional">
+          <label class="field" for="name">Name</label>
+          <input id="name" type="text" maxlength="120">
           <label class="field" for="title">Headline</label>
           <input id="title" type="text" required maxlength="220" placeholder="e.g. Product designer">
           <label class="field" for="location">Location</label>
