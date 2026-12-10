@@ -29,7 +29,7 @@ Click the floating **+** on a job page to write only **Date** (Asia/Bangkok) and
 
 The single-user service reads the first page of a text-based LinkedIn PDF with PDF.js. It stores each successfully analyzed PDF and its original extracted fields together in SQLite. Identical uploads reuse the existing row. The server receives the file when you select it. Edits you make afterward are saved in your browser. Disconnecting stops future uploads. Image-only PDFs require manual entry.
 
-For OpenAI-assisted field extraction, configure `OPENAI_API_KEY` on the backend (the systemd unit reads `/etc/einer-pdf/openai.env`). In the LinkedIn import form, select **Send parsed PDF text to OpenAI** before choosing the file. The server sends up to 12,000 characters from the first page through the Responses API with `store: false`. It caches successful results per PDF and model. The default model is `gpt-5-mini`; set `EINER_OPENAI_MODEL` to override it.
+For OpenAI-assisted field extraction, configure `OPENAI_API_KEY` on the backend (the systemd unit reads `/etc/einer-pdf/openai.env`). With the server connected, choose a PDF to start extraction automatically. The server sends up to 12,000 characters from the first page through the Responses API with `store: false`. It caches successful results per PDF and model. The default model is `gpt-6-luna`; set `EINER_OPENAI_MODEL` to override it.
 
 For a development server, install the Node dependencies above and run the following in Bash with Node 24:
 

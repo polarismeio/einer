@@ -246,7 +246,7 @@ $("linkedin-export").onchange = async event => {
   for (const field of ["name", "title", "location"]) $(field).value = "";
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
-    const {fullName, title, location} = await readLinkedInFiles(files, $("analyze-pdf").checked);
+    const {fullName, title, location} = await readLinkedInFiles(files);
     if (version !== importVersion) return;
     $("name").value = fullName.slice(0,120);
     $("title").value = title.slice(0, $("title").maxLength);
@@ -368,8 +368,8 @@ showNotion().catch(() => notify("Could not load the Notion connection."));
 async function showBackend() {
   const config = await backendConnection();
   $("backend-status").textContent = config
-    ? "LinkedIn PDFs and extracted fields are saved on your Einer server when selected."
-    : "PDFs are processed locally. Connect your server to enable PDF uploads.";
+    ? "Your server stores PDF uploads and uses OpenAI to extract profile fields from the first page when configured."
+    : "PDFs are processed locally. Connect your server for storage and OpenAI extraction when configured.";
   $("backend-form").hidden = Boolean(config);
   $("backend-disconnect").hidden = !config;
 }

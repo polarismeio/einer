@@ -1,6 +1,6 @@
 const limits = { fullName: 120, title: 220, location: 120 };
 const properties = Object.fromEntries(Object.keys(limits).map(key => [key, { type: "string" }]));
-export const model = process.env.EINER_OPENAI_MODEL || "gpt-5-mini";
+export const model = process.env.EINER_OPENAI_MODEL || "gpt-6-luna";
 
 export async function analyze(text, request = fetch) {
   const response = await request("https://api.openai.com/v1/responses", {
