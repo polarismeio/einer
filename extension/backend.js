@@ -1,17 +1,46 @@
 import { connection } from "./connection.js";
 
-export const backendConnection = value => connection(value, "pdf-server");
+export const backendConnection = value => connection(value, "astra-session");
+
+export async function signIn(email, password) {
+  const identity = await request(null, "/api/auth/login", JSON.stringify({email, password, session_type: "bearer"}), "application/json");
+  const session = {token: identity.access_token, email: identity.email};
+  try {
+    await checkBackend(session);
+    await backendConnection(session);
+    await connection(null, "pdf-server");
+  } catch (error) {
+    await request(session, "/api/auth/logout", "{}", "application/json").catch(() => {});
+    throw error;
+  }
+}
+
+export async function signOut() {
+  const session = await backendConnection();
+  if (session) {
+    try { await request(session, "/api/auth/logout", "{}", "application/json"); }
+    catch (error) { if (error.status !== 401) throw error; }
+  }
+  await backendConnection(null);
+}
+export const currentSession = config => request(config, "/api/auth/session");
 
 async function request(config, path, file, contentType = "application/pdf") {
   let response;
   try {
     response = await fetch("http://127.0.0.1:8765" + path, {
       method: file ? "POST" : "GET",
-      headers: { Authorization: "Bearer " + config.token, ...(file && { "Content-Type": contentType }) },
+      headers: { ...(config && { Authorization: "Bearer " + config.token }), "X-Astra-Request": "1", ...(file && { "Content-Type": contentType }) },
       body: file, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(180000),
     });
   } catch { throw new Error("Could not reach the Einer server. Check your SSH tunnel."); }
-  if (response.status === 401) throw new Error("Check the Einer server token in Settings.");
+  if (response.status === 401) {
+    const error = new Error(path === "/api/auth/login" ? "Incorrect Astra email or password." : "Your session expired. Sign in to Astra in Settings.");
+    error.status = 401;
+    throw error;
+  }
+  if (response.status === 403) throw new Error("This Astra account does not have access to Einer.");
+  if (response.status === 429) throw new Error("Too many sign-in attempts. Try again in a few minutes.");
   if (path === "/jobs" && !response.ok) {
     throw new Error(response.status === 400 ? "Choose a valid job URL of up to 2,000 characters." : "Could not save the job to Notion. Check the server connection and try again.");
   }
@@ -30,7 +59,7 @@ export const uploadPdf = (config, file) => request(config, "/linkedin-pdfs/opena
 
 export async function saveJob(url) {
   const config = await backendConnection();
-  if (!config) throw new Error("Connect your Einer server in Settings to save jobs.");
+  if (!config) throw new Error("Sign in to Astra in Settings to save jobs.");
   const result = await request(config, "/jobs", JSON.stringify({ url }), "application/json");
   return result.message;
 }
