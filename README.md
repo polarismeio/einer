@@ -2,6 +2,12 @@
 
 A Chrome / Chromium Manifest V3 extension for keeping job application profiles in your browser.
 
+## Screenshots
+
+| Saved profiles | Résumé import | Settings |
+| --- | --- | --- |
+| ![Profile list showing two sample job titles and locations, with Attach and Add profile buttons](docs/screenshots/profiles.png) | ![Expanded Add profile form with title and location filled from a sample résumé](docs/screenshots/resume-import.png) | ![Settings tab with résumé prefilling enabled and the Remove button visible](docs/screenshots/settings.png) |
+
 ## Load the extension
 
 Using Node.js 22.13+ or 24+, run:
