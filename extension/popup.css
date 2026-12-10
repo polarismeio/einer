@@ -88,3 +88,5 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 #jobs th, #jobs td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 #jobs td:last-child { white-space: nowrap; }
 #jobs a { color: var(--green); overflow-wrap: anywhere; }
+
+.profile-name-label { color: var(--muted); font-size: 11px; margin-bottom: 3px; }

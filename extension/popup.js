@@ -207,7 +207,10 @@ async function refreshProfiles() {
       input.focus();
       input.select();
     };
-    card.append(heading, location);
+    const nameLabel = document.createElement("div");
+    nameLabel.className = "profile-name-label";
+    nameLabel.textContent = "Profile name";
+    card.append(nameLabel, heading, location);
     return card;
   });
   $("profiles").replaceChildren(...cards);
