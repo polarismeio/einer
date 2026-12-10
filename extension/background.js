@@ -8,6 +8,23 @@ chrome.tabs.onRemoved.addListener(tabId => {
 const origins = ["http://*/*", "https://*/*"];
 const launcherId = "einer-launcher";
 
+const popupPorts = new Set();
+async function updateLauncherVisibility() {
+  const tabs = await chrome.tabs.query({ url: origins });
+  await Promise.allSettled(tabs.map(tab => chrome.tabs.sendMessage(tab.id, {
+    type: "einer-popup-visibility", open: popupPorts.size > 0,
+  })));
+}
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== "einer-popup" || port.sender?.url !== chrome.runtime.getURL("popup.html")) return;
+  popupPorts.add(port);
+  void updateLauncherVisibility();
+  port.onDisconnect.addListener(() => {
+    popupPorts.delete(port);
+    void updateLauncherVisibility();
+  });
+});
+
 async function setPagePin(enabled) {
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [launcherId] });
   if (enabled && !registered.length) {
@@ -28,6 +45,10 @@ async function setPagePin(enabled) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "einer-popup-state") {
+    reply({ open: popupPorts.size > 0 });
+    return;
+  }
   if (message?.type === "set-page-pin" && sender.url === chrome.runtime.getURL("popup.html")) {
     setPagePin(message.enabled === true).then(() => reply({ ok: true }), () => reply({ ok: false }));
     return true;

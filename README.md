@@ -41,7 +41,7 @@ Astra stores extracted profile fields and uploads PDFs to the connected Google D
 
 ## Using Einer
 
-- The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to save the current URL to the connected Notion job tracker. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
+- The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to save the current URL to the connected Notion job tracker. The floating + hides while the Einer popup is open, where Attach handles the current job link; it returns when the popup closes if still pinned. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
 - **Attach / Remove**, below the header, associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. This scaffold does not read page content or submit applications.
 - Under **Profile → Add profile**, choose your LinkedIn profile PDF (up to 5 MB). Review the suggested Name, Headline and Location, fill in any missing details, and save.
 - Profiles can share a job title and have different names. Click a profile name to rename it. Older profiles display their saved job title until renamed.
@@ -53,3 +53,5 @@ Popup dimensions are controlled by `--popup-width` and `--popup-height` in `exte
 ## Authentication regression check
 
 With Playwright and Chromium installed in your QA environment, run `node qa/auth-gate.mjs` from the repository root. If Playwright is installed separately, set `EINER_PLAYWRIGHT_MODULE` to its module path. Run `npm run build` first. This browser check mocks API responses to exercise signed-out access, login, non-admin rejection, session revocation, and signing out during a pending import. It does not use production credentials.
+
+Run `node qa/popup-launcher.mjs` with the same Playwright setup to verify floating-button visibility across popup open/close, multiple popups, navigation, and unpinning.
