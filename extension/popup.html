@@ -35,7 +35,11 @@
       <div id="composer">
         <button id="add" aria-expanded="false" aria-controls="form"><span aria-hidden="true">+</span> Add profile</button>
         <form id="form" hidden>
-          <input id="linkedin-export" aria-label="Choose LinkedIn profile PDF" aria-describedby="linkedin-limit" type="file" accept=".pdf,application/pdf">
+          <button id="pdf-drop" type="button" aria-describedby="linkedin-limit file-info">
+            <strong>Drop your LinkedIn PDF here</strong>
+            <span>or click to choose a file</span>
+          </button>
+          <input id="linkedin-export" aria-label="Choose LinkedIn profile PDF" type="file" accept=".pdf,application/pdf" hidden>
           <small id="linkedin-limit">LinkedIn profile PDF · up to 5 MB</small>
           <p id="file-info" role="status"></p>
           <label class="field" for="name">Name</label>
