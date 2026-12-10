@@ -250,7 +250,8 @@ $("linkedin-export").onchange = async event => {
   if (!files.length) return;
   const version = ++importVersion;
   $("save").disabled = true;
-  $("file-info").textContent = "Reading LinkedIn export…";
+  for (const field of ["member-name", "title", "location"]) $(field).value = "";
+  $("file-info").textContent = "Reading LinkedIn profile…";
   try {
     const {fullName, title, location} = await readLinkedInFiles(files);
     if (version !== importVersion) return;
