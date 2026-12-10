@@ -93,3 +93,8 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 
 #notion-form input { box-sizing: border-box; width: 100%; padding: 7px; }
 #notion-form button, #notion-disconnect { margin-top: 8px; padding: 6px 10px; }
+
+#profile-source { margin: 10px 0; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
+#profile-source label { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }
+#profile-source input { accent-color: var(--green); }
+#linkedin-url { width: 100%; padding: 7px; box-sizing: border-box; }

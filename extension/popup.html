@@ -40,6 +40,20 @@
       <div id="composer">
         <button id="add" aria-expanded="false" aria-controls="form"><span aria-hidden="true">+</span> Add profile</button>
         <form id="form" hidden>
+          <fieldset id="profile-source">
+            <legend>Profile source</legend>
+            <label><input type="radio" name="source" value="resume" checked> Résumé upload</label>
+            <label><input type="radio" name="source" value="linkedin" id="use-linkedin"> LinkedIn profile link</label>
+          </fieldset>
+          <div id="linkedin-fields" hidden>
+            <label class="field" for="linkedin-url">Your LinkedIn profile link</label>
+            <input type="url" id="linkedin-url" placeholder="https://www.linkedin.com/in/your-name">
+            <label class="field" for="linkedin-export">Your LinkedIn data export</label>
+            <input id="linkedin-export" type="file" accept=".zip,.csv" multiple>
+            <p>Choose the ZIP or select Profile.csv and Positions.csv together.</p>
+            <label class="field" for="member-name">Full name</label>
+            <input type="text" id="member-name" maxlength="120">
+          </div>
           <label class="drop" id="drop">
             <strong>Choose or drop a résumé</strong>
             <span>PDF, DOCX or TXT · up to 5 MB</span>
