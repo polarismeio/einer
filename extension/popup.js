@@ -1,7 +1,7 @@
 import { backendConnection, requireAccess, signIn, signOut, saveJob } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
-import { deleteProfile, renameProfile, listProfiles, saveProfile } from "./store.js";
+import { deleteProfile, renameProfile, listProfiles, saveProfile, updateProfile } from "./store.js";
 
 // The connection closes automatically when Chrome closes the popup.
 let popupConnection;
@@ -21,10 +21,12 @@ let importVersion = 0;
 let saving = false;
 let importing = false;
 let importedDetails = {};
+let editingProfileId = null;
 let authenticated = false;
 let authCheck = false;
 
 function lockWorkspace() {
+  resetEditor();
   authenticated = false;
   importVersion++;
   importedDetails = {};
@@ -207,7 +209,30 @@ async function refreshProfiles() {
     remove.onblur = () => { remove.textContent = "×"; remove.setAttribute("aria-label", remove.title); };
     const heading = document.createElement("div");
     heading.className = "profile-heading";
-    heading.append(title, action, remove);
+    const edit = document.createElement("button");
+    edit.className = "profile-edit";
+    edit.type = "button";
+    edit.title = "Edit " + name;
+    edit.setAttribute("aria-label", edit.title);
+    edit.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z M13 6l5 5"/></svg>';
+    edit.onclick = () => {
+      if (!authenticated || saving) return;
+      resetEditor();
+      editingProfileId = profile.id;
+      importedDetails = structuredClone(profile);
+      $("name").value = name;
+      $("title").value = profile.title || "";
+      $("location").value = profile.location || "";
+      $("phone").value = profile.phone || "";
+      for (const entry of profile.education || []) addEducation(entry);
+      $("pdf-drop").hidden = true;
+      $("linkedin-limit").hidden = true;
+      $("save").textContent = "Save changes";
+      setExpanded(true);
+      $("add").innerHTML = '<span aria-hidden="true">−</span> Edit profile';
+      $("name").focus();
+    };
+    heading.append(title, action, edit, remove);
     rename.onclick = () => {
       const editor = document.createElement("form");
       editor.className = "rename-form";
@@ -276,7 +301,31 @@ function setExpanded(open) {
   $("list-area").hidden = open;
   if (open) $("composer").scrollTop = 0;
 }
-$("add").onclick = () => { if (authenticated) setExpanded($("form").hidden); };
+function resetEditor() {
+  editingProfileId = null;
+  importedDetails = {};
+  importVersion++;
+  $("form").reset();
+  $("education-fields").replaceChildren();
+  $("file-info").textContent = "";
+  $("pdf-drop").hidden = false;
+  $("linkedin-limit").hidden = false;
+  $("save").textContent = "Save profile";
+  $("add").innerHTML = '<span aria-hidden="true">+</span> Add profile';
+}
+function cancelEditor() {
+  if (saving) return;
+  resetEditor();
+  setImporting(false);
+  setExpanded(false);
+  $("add").focus();
+}
+$("cancel-profile").onclick = cancelEditor;
+$("add").onclick = () => {
+  if (!authenticated || saving) return;
+  if (!$("form").hidden) cancelEditor();
+  else { resetEditor(); setExpanded(true); }
+};
 
 function addEducation(entry = {}) {
   const group = document.createElement("fieldset");
@@ -344,7 +393,7 @@ $("linkedin-export").onchange = event => {
 };
 
 async function importProfile(file) {
-  if (!authenticated || !file || saving || importing) return;
+  if (!authenticated || editingProfileId || !file || saving || importing) return;
   setImporting(true);
   const version = ++importVersion;
   importedDetails = {};
@@ -376,10 +425,14 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
+  const details = {...importedDetails, phone: $("phone").value.trim(), education: educationValues()};
   saving = true;
-  $("save").disabled = true;
+  setImporting(true);
+  $("add").disabled = true;
   try {
-    await saveProfile(title, location, name, {...importedDetails, phone: $("phone").value.trim(), education: educationValues()});
+    if (editingProfileId) await updateProfile(editingProfileId, title, location, name, details);
+    else await saveProfile(title, location, name, details);
+    resetEditor();
     $("form").reset();
     importedDetails = {};
     $("education-fields").replaceChildren();
@@ -389,7 +442,7 @@ $("form").onsubmit = async e => {
     notify();
     await refreshProfiles();
   } catch (error) { notify(error.message || "Could not save or display this profile. Check browser storage."); }
-  finally { saving = false; $("save").disabled = false; }
+  finally { saving = false; setImporting(false); $("add").disabled = false; }
 };
 
 initTabControls().catch(() => notify("Tab controls are unavailable."));
