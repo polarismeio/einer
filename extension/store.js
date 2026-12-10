@@ -74,12 +74,3 @@ export async function rememberJob(job) {
     };
   });
 }
-
-export async function listJobs() {
-  const db = await database;
-  return new Promise((resolve, reject) => {
-    const request = db.transaction("jobs").objectStore("jobs").getAll();
-    request.onsuccess = () => resolve(request.result.sort((a, b) => b.date.localeCompare(a.date)));
-    request.onerror = () => reject(request.error);
-  });
-}
