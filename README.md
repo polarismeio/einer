@@ -4,9 +4,9 @@ A Chrome / Chromium Manifest V3 extension for keeping job application profiles i
 
 ## Screenshots
 
-| Saved profiles | Résumé import | Settings |
+| Saved profiles | LinkedIn PDF import | Settings |
 | --- | --- | --- |
-| ![Profile list showing two sample job titles and locations, with Attach and Add profile buttons](docs/screenshots/profiles.png) | ![Expanded Add profile form with title and location filled from a sample résumé](docs/screenshots/resume-import.png) | ![Settings tab with résumé prefilling enabled and the Remove button visible](docs/screenshots/settings.png) |
+| ![Profile list showing two sample job titles and locations, with Attach and Add profile buttons](docs/screenshots/profiles.png) | ![LinkedIn PDF import with extracted profile details](docs/screenshots/linkedin-import.png) | ![Settings tab showing the Einer server connection](docs/screenshots/settings.png) |
 
 ## Load the extension
 
@@ -51,11 +51,9 @@ In **Settings → Einer server**, enter the server token and choose **Connect se
 
 - The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to save the current URL to the connected Notion job tracker. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
 - **Attach / Remove**, below the header, associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. This scaffold does not read page content or submit applications.
-- Under **Profile**, expand **Add profile**. Give the profile a name, enter its headline and location, or choose or drop a PDF, DOCX or TXT résumé of up to 5 MB. Review the fields and save. You can create multiple profiles.
-- Choose **LinkedIn profile** to import your details. Select your downloaded LinkedIn profile PDF (up to 5 MB), archive ZIP, or English-language Profile.csv and Positions.csv files. A text-based PDF suggests the name, headline and location from its first page. Review the suggested Headline before saving. CSV imports use the profile headline when available and fall back to the most recently started ongoing position. Missing fields can be entered manually. Einer saves the reviewed Name, Headline and Location in this browser.
+- Under **Profile → Add profile**, choose your LinkedIn profile PDF (up to 5 MB). Review the suggested Name, Headline and Location, fill in any missing details, and save.
 - Profiles can share a job title and have different names. Click a profile name to rename it. Older profiles display their saved job title until renamed.
 - Choose **Attach** beside a saved profile to use it on the current tab. Select **Attached** to clear that selection. Hover over a profile or focus its controls to reveal **×** on the right, then confirm **Delete?** to remove the profile and its résumé.
-- **Settings** controls résumé prefilling. The importer recognizes explicit labels such as `Job title: Designer` and `Location: Berlin`. For PDFs it reads up to three pages of embedded text. The filename provides a fallback title. Scanned PDFs can be attached and completed manually.
-- Profile details and original documents are stored in IndexedDB for this extension. Résumé and ZIP/CSV imports run locally. LinkedIn PDF processing follows the server setting. Removing the extension clears its data.
+- Profile details and original documents are stored in IndexedDB for this extension. LinkedIn PDF processing follows the server setting. Removing the extension clears its data.
 
 Popup dimensions are controlled by `--popup-width` and `--popup-height` in `extension/popup.css`. The initial size is 360 × 440 CSS pixels.
