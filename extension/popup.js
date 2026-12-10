@@ -240,12 +240,13 @@ $("profile-source").onchange = () => {
 $("linkedin-export").onchange = async event => {
   const files = [...event.target.files];
   if (!files.length) return;
+  event.target.value = "";
   const version = ++importVersion;
   $("save").disabled = true;
   for (const field of ["name", "title", "location"]) $(field).value = "";
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
-    const {fullName, title, location} = await readLinkedInFiles(files);
+    const {fullName, title, location} = await readLinkedInFiles(files, $("analyze-pdf").checked);
     if (version !== importVersion) return;
     $("name").value = fullName.slice(0,120);
     $("title").value = title.slice(0, $("title").maxLength);

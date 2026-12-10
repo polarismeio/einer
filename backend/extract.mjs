@@ -10,7 +10,13 @@ const task = getDocument({
 try {
   const page = await (await task.promise).getPage(1);
   const { items } = await page.getTextContent();
-  process.send(profileHeader(items));
+  if (process.argv.includes("--text")) {
+    const text = items.map(item => (item.str || "") + (item.hasEOL ? "\n" : " ")).join("").trim().slice(0, 12000);
+    if (!text) throw new Error("Empty page");
+    process.send(text);
+  } else {
+    process.send(profileHeader(items));
+  }
 } catch {
   process.exitCode = 1;
 } finally {
