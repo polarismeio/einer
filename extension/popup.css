@@ -83,7 +83,7 @@ input[type="checkbox"] { accent-color: var(--green); width: 18px; height: 18px; 
 
 
 
-#linkedin-export { display: block; max-width: 100%; font: inherit; }
+#linkedin-export { margin-top: 12px; display: block; max-width: 100%; font: inherit; }
 #linkedin-export::file-selector-button {
   padding: 6px 12px;
   margin-right: 8px;
