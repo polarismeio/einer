@@ -46,7 +46,7 @@ async function docxText(file) {
 
 export async function profileSuggestions(file, type) {
   const text = type === "pdf" ? await pdfText(file) : type === "docx" ? await docxText(file) : await file.text();
-  const title = text.match(/^\s*(?:profile title|job title|title|role)[ \t]*:[ \t]*([^\r\n]+)/im)?.[1]?.trim();
+  const title = text.match(/^\s*(?:headline|profile title|job title|title|role)[ \t]*:[ \t]*([^\r\n]+)/im)?.[1]?.trim();
   const location = text.match(/^\s*(?:location|city|based in)[ \t]*:[ \t]*([^\r\n]+)/im)?.[1]?.trim();
   return { title, location };
 }

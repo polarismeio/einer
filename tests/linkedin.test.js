@@ -12,3 +12,8 @@ test("canonical member link and rejected non-profile URLs", () => {
   assert.equal(memberLink("https://www.linkedin.com/in/jane/?trk=test"),"https://www.linkedin.com/in/jane/");
   for (const url of ["https://linkedin.com.evil.test/in/jane","https://linkedin.com/jobs/1","http://linkedin.com/in/a"]) assert.throws(()=>memberLink(url));
 });
+
+test("prefer the member headline over a current position", () => {
+  const profile = "First Name,Headline\nJane,Building accessible products";
+  assert.equal(fromExport(profile, "Title,Finished On\nEngineer,").title, "Building accessible products");
+});
