@@ -35,7 +35,7 @@ In **Settings → Einer server**, enter your existing server token. For this pri
 ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@your-server
 ```
 
-Uploaded PDFs and analysis results are stored by the Astra backend. Google Drive upload and removal of server copies remain pending authorization and implementation. Reviewed profile edits are saved in the extension.
+Astra stores extracted profile fields and uploads PDFs to the connected Google Drive. After verification, it clears the server PDF bytes and retains the Drive file ID. Reviewed profile edits are saved in the extension.
 
 ## Using Einer
 
