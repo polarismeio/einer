@@ -38,12 +38,6 @@
         <p id="form-status" role="status"></p>
         <button id="enable-form" type="button" hidden>Enable embedded Greenhouse form</button>
         <div id="verification-controls" hidden><h3>Security code</h3><button type="button" id="verification-fill" disabled>Fill code from Gmail</button><p id="verification-status" role="status"></p></div>
-        <div id="resume-controls">
-          <h3>Resume / CV</h3>
-          <p id="resume-file">Choose a resume from your connected Drive.</p>
-          <div class="google-actions"><button type="button" id="resume-choose">Choose from Google Drive</button><button type="button" id="resume-download" disabled>Download resume</button><button type="button" id="resume-attach" disabled>Attach resume</button></div>
-          <p id="resume-status" role="status"></p>
-        </div>
         <div id="form-fields"></div>
         <small class="form-note">Escape to stop · Review uploads and submit manually.</small>
       </div>
@@ -118,6 +112,12 @@
         <div class="google-actions"><button type="button" id="google-gmail-connect">Connect Gmail</button><button type="button" id="google-gmail-disconnect" hidden>Disconnect</button></div>
       </div>
       <p id="google-feedback" role="status" hidden></p>
+        <div id="resume-controls">
+          <h3>Resume / CV</h3>
+          <p id="resume-file">Choose a resume from your connected Drive.</p>
+          <div class="google-actions"><button type="button" id="resume-choose">Choose from Google Drive</button><button type="button" id="resume-download" disabled>Download resume</button><button type="button" id="resume-attach" disabled>Attach resume</button></div>
+          <p id="resume-status" role="status"></p>
+        </div>
       <h3>Notion job tracker</h3>
       <p>Attach or click + to save the date and job link to Remote Engineering Jobs through your server.</p>
       <p class="privacy">Reviewed profiles stay in this browser.</p>

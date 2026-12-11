@@ -228,6 +228,7 @@ function showTab(id,remember=true) {
   }
   if(remember&&(authenticated||preview)){viewState.tab=id;persistView();}
   if(id==='settings'||(id==='profile'&&($('profiles').childElementCount||!$('empty').hidden))||(id==='application'&&$('form-fields').childElementCount))restoreScroll(id);
+  if(id==='settings'&&authenticated){void formUI.refresh();void resumeUI.refresh();}
   notify();
 }
 for (const id of tabNames) {
