@@ -1,9 +1,16 @@
 // Runs in the extension's isolated world. No page messages, submissions or uploads.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'progressive-input-v3') return;
+  if (globalThis.einerGreenhouse?.version === 'browser-input-v4') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
-  let operation = 0;
+  let operation = 0, browserToken='';
+  document.addEventListener('keydown',event=>{
+    if(event.isTrusted&&event.key==='Escape'&&browserToken){
+      operation++;
+      chrome.runtime.sendMessage({type:'einer-input-stop',token:browserToken}).catch(()=>{});
+      browserToken='';
+    }
+  },true);
   globalThis.chrome?.runtime?.onMessage.addListener(message=>{if(message?.type==='einer-history-reset')operation++;});
   function reset() {
     if (pageUrl === location.href) return;
@@ -143,6 +150,71 @@
     const list=control?.split(/\s+/).map(id=>document.getElementById(id)).find(Boolean) || document.getElementById('react-select-'+el.id+'-listbox') || shell(el);
     return [...list?.querySelectorAll('[role="option"]')||[]].filter(option=>visible(option)&&option.getAttribute('aria-disabled')!=='true');
   }
+  async function browserInput(request,version,action,details={}) {
+    if(!validRequest(request,version))throw Error('Filling cancelled.');
+    browserToken=request.inputToken;
+    const response=await chrome.runtime.sendMessage({type:'einer-input',token:request.inputToken,action,...details});
+    if(!response?.ok)throw Error(response?.error||'Browser input stopped.');
+    if(!validRequest(request,version))throw Error('Filling cancelled.');
+  }
+  function targetPoint(el) {
+    const r=el.getBoundingClientRect();
+    let left=Math.max(0,r.left),top=Math.max(0,r.top),right=Math.min(innerWidth,r.right),bottom=Math.min(innerHeight,r.bottom);
+    for(let parent=el.parentElement;parent;parent=parent.parentElement) {
+      const css=getComputedStyle(parent),rect=parent.getBoundingClientRect();
+      if(/auto|scroll|hidden|clip/.test(css.overflowY)){top=Math.max(top,rect.top);bottom=Math.min(bottom,rect.bottom);}
+      if(/auto|scroll|hidden|clip/.test(css.overflowX)){left=Math.max(left,rect.left);right=Math.min(right,rect.right);}
+    }
+    if(right-left<2||bottom-top<2)return null;
+    const x=(left+right)/2,y=(top+bottom)/2,hit=document.elementFromPoint(x,y);
+    return hit&&(el===hit||el.contains(hit))?{x,y}:null;
+  }
+  async function reveal(el,request,version) {
+    // Wheel steps, not scrollIntoView: let the browser choose the scroll owner.
+    let stalled=0,previous='';
+    for(let i=0;i<70;i++) {
+      if(!el.isConnected)return false;
+      const point=targetPoint(el);if(point)return true;
+      const r=el.getBoundingClientRect();let area={left:0,top:0,right:innerWidth,bottom:innerHeight};
+      for(let parent=el.parentElement;parent;parent=parent.parentElement) {
+        if(/auto|scroll/.test(getComputedStyle(parent).overflowY)&&parent.scrollHeight>parent.clientHeight+2) {
+          const box=parent.getBoundingClientRect();
+          if(box.bottom>20&&box.top<innerHeight-20){area={left:Math.max(0,box.left),right:Math.min(innerWidth,box.right),top:Math.max(0,box.top),bottom:Math.min(innerHeight,box.bottom)};break;}
+        }
+      }
+      const position=[r.top,r.bottom,area.top,area.bottom].join(':');stalled=position===previous?stalled+1:0;previous=position;
+      if(stalled>3||area.bottom-area.top<2)return false;
+      const delta=r.top<area.top?Math.max(-360,r.top-area.top-40):Math.min(360,r.bottom-area.bottom+40);
+      if(Math.abs(delta)<1)return false;
+      await browserInput(request,version,'wheel',{x:(area.left+area.right)/2,y:(area.top+area.bottom)/2,deltaY:delta});
+      await pause(80);
+    }
+    return false;
+  }
+  async function clickControl(el,request,version) {
+    if(!await reveal(el,request,version))return false;
+    const point=targetPoint(el);if(!point)return false;
+    await browserInput(request,version,'move',point);
+    // Recheck after the approach: layout and hover menus can move the target.
+    const current=targetPoint(el);
+    if(!current||Math.abs(current.x-point.x)>2||Math.abs(current.y-point.y)>2)return false;
+    await browserInput(request,version,'click',current);return true;
+  }
+  async function typeBrowser(el,value,request,version) {
+    const comparable=text=>el.type==='tel'?(/^[+0-9\s().-]*$/.test(text)?text.replace(/[^0-9+]/g,''):text):el.type==='number'?text.replace(/\.$/,''):text;
+    const retained=expected=>comparable(el.value)===comparable(expected);
+    if(document.activeElement!==el)return false;
+    await browserInput(request,version,'key',{key:'SelectAll'});
+    await browserInput(request,version,'key',{key:'Backspace'});
+    if(el.value!=='')return false;
+    let expected='';
+    for(const text of value) {
+      if(document.activeElement!==el||!retained(expected)){operation++;return false;}
+      await browserInput(request,version,'character',{text});expected+=text;
+      if(!retained(expected))return false;
+    }
+    return document.activeElement===el&&retained(value);
+  }
   // Follow the normal editable-combobox sequence; desktop XTest input is not
   // available to an extension. These events remain ordinary synthetic events.
   async function typeQuery(el,query,request,version) {
@@ -190,33 +262,56 @@
     if(el.tagName==='SELECT') {
       const hits=matching([...el.options].filter(o=>o.value&&!o.disabled),item,key);
       if(hits.length!==1)return 'No unique matching option. Update Profile or choose on the page.';
-      setText(el,hits[0].value);return '';
+      if(request.inputToken) {
+        if(!await clickControl(el,request,version))return 'The dropdown is not reachable.';
+        await browserInput(request,version,'key',{key:'Home'});
+        const enabled=[...el.options].filter(option=>!option.disabled&&!option.hidden);
+        const index=enabled.indexOf(hits[0]);
+        if(index<0||index>200)return 'Choose this option on the page.';
+        for(let i=0;i<index;i++)await browserInput(request,version,'key',{key:'ArrowDown'});
+        await browserInput(request,version,'key',{key:'Tab'});
+      } else setText(el,hits[0].value);
+      return '';
     }
     const oldQuery=el.value, candidates=candidatesFor(item.value,key);
     const query=key==='phoneCountry'?new Intl.DisplayNames(['en'],{type:'region'}).of(item.country):key==='institution'&&candidates.length>1?'Berkeley':candidates.at(-1);
-    el.scrollIntoView({block:'center',behavior:'instant'});
-    await pause(200);
-    if(!validRequest(request,version))return 'Filling cancelled.';
-    el.focus({preventScroll:true});
-    const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
-    if(el.getAttribute('aria-expanded')!=='true') {
-      if(toggle)toggle.click();
-      else el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+    if(request.inputToken) {
+      // Selected controls may hide the search input; click its visible shell first.
+      const focusTarget=getComputedStyle(el).opacity==='0'?shell(el):el;
+      if(!await clickControl(focusTarget,request,version))return 'The field is covered or cannot be reached.';
+      if(document.activeElement!==el)return 'The field did not receive keyboard focus.';
+      if(!await typeBrowser(el,query,request,version))return 'The page did not retain the search query.';
+      await browserInput(request,version,'key',{key:'ArrowDown'});
+    } else {
+      el.scrollIntoView({block:'center',behavior:'instant'});
+      await pause(200);
+      if(!validRequest(request,version))return 'Filling cancelled.';
+      el.focus({preventScroll:true});
+      const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
+      if(el.getAttribute('aria-expanded')!=='true') {
+        if(toggle)toggle.click();
+        else el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+      }
+      await pause(100);
+      if(!validRequest(request,version))return 'Filling cancelled.';
+      if(!await typeQuery(el,query,request,version))return 'Search interrupted. Review the field and try again.';
+      el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+      el.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
     }
-    await pause(100);
-    if(!validRequest(request,version))return 'Filling cancelled.';
-    if(!await typeQuery(el,query,request,version))return 'Search interrupted. Review the field and try again.';
-    el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
-    el.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
     await pause(300);
     const deadline=Date.now()+6500;
     while(Date.now()<deadline && validRequest(request,version) && el.isConnected) {
       if(document.activeElement!==el||el.value!==query){operation++;return 'Search interrupted. Review the field and try again.';}
       const hits=matching(optionsFor(el),item,key);
+      if(hits.length===1&&request.inputToken) {
+        if(!await clickControl(hits[0],request,version))return 'The matching option could not be reached.';
+        await pause(250);return '';
+      }
       if(hits.length===1) {hits[0].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));hits[0].click();el.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',code:'Escape',bubbles:true}));await pause(250);return '';}
       if(hits.length>1)break;
       await pause(150);
     }
+    if(request.inputToken)return 'No unique matching option. Review the field.';
     if(el.isConnected && validRequest(request,version)) {
       setText(el,oldQuery,false);el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));el.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',code:'Escape',bubbles:true}));el.blur();
     }
@@ -233,7 +328,9 @@
       const container=schools[0]?.closest('.education--container');
       const button=container?.querySelector('button.add-another-button');
       if(!button||button.type!=='button'||!visible(button)||button.disabled)break;
-      const before=schools.length;button.click();await pause(250);
+      const before=schools.length;
+      if(request.inputToken){if(!await clickControl(button,request,version))break;}else button.click();
+      await pause(250);
       if(controls().filter(el=>kind(el,label(el))==='institution').length<=before)break;
     }
     return scan();
@@ -266,7 +363,13 @@
       }
       let error='';
       if(isCombo(el)||el.tagName==='SELECT')error=await choose(el,item,key,request,version);
-      else {if(el.maxLength>=0&&item.value.length>el.maxLength)continue;setText(el,item.value);}
+      else {
+        if(el.maxLength>=0&&item.value.length>el.maxLength)continue;
+        if(request.inputToken) {
+          if(!await clickControl(el,request,version)||!await typeBrowser(el,item.value,request,version))error='The page did not retain the typed value.';
+          else await browserInput(request,version,'key',{key:'Tab'});
+        } else setText(el,item.value);
+      }
       if(!validRequest(request,version))break;
       await pause(250);
       const actual=selected(el);
@@ -277,5 +380,5 @@
     }
     await pause(300);return scan();
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'progressive-input-v3'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'browser-input-v4'};
 })();

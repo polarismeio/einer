@@ -1,3 +1,4 @@
+import {stopBrowserInputs} from './browser-input.js';
 import { saveJob, searchApplications } from "./backend.js";
 import { connection } from "./connection.js";
 
@@ -21,6 +22,7 @@ chrome.runtime.onConnect.addListener(port => {
   void updateLauncherVisibility();
   port.onDisconnect.addListener(() => {
     popupPorts.delete(port);
+    if(!popupPorts.size)stopBrowserInputs();
     void updateLauncherVisibility();
   });
 });

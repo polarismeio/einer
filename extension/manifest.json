@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Manage application profiles and attach Einer to a browser tab.",
   "permissions": ["storage", "activeTab", "scripting"],
+  "optional_permissions": ["debugger"],
   "host_permissions": ["http://127.0.0.1/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "action": { "default_title": "Einer", "default_popup": "popup.html" },

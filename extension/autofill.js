@@ -98,29 +98,40 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
   };
   $('fill-fields').onclick=async()=>{
     if(filling||scanning||!hasAccess()||!selected())return;
+    const browserInput=$('browser-input').checked;
+    let inputToken='',inputTab=getTabId();
     filling=true;const version=generation, owner=selected().id, url=currentUrl;
     updateButton();$('fill-profile').disabled=true;render(true);
     try{
+      if(browserInput) {
+        if(snapshots.length!==1||snapshots[0].frameId!==0)throw Error('Open the application directly on Greenhouse to use browser mouse and keyboard.');
+        if(!await chrome.permissions.contains({permissions:['debugger']})&&!await chrome.permissions.request({permissions:['debugger']}))throw Error('Browser input permission was not granted.');
+      }
       await requireAccess();
       if(version!==generation||!hasAccess())return;
       if((await chrome.tabs.get(getTabId())).url!==url)throw new Error('The page changed. Scan the new application before filling.');
+      if(browserInput) {
+        const result=await chrome.runtime.sendMessage({type:'einer-input-start',tabId:inputTab,documentId:snapshots[0].documentId,url});
+        if(!result?.ok)throw Error(result?.error||'Could not start browser input.');
+        inputToken=result.token;
+      }
       for(const snapshot of snapshots){
         if(version!==generation||!hasAccess())return;
         const [prepared]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[snapshot.documentId]},
-          func:request=>globalThis.einerGreenhouse?.prepareEducation(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,count:selected().education?.length||0}]});
+          func:request=>globalThis.einerGreenhouse?.prepareEducation(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,count:selected().education?.length||0,inputToken}]});
         if(version!==generation||!hasAccess())return;
         if(!prepared?.result)throw new Error('The form changed. Scan again.');
         snapshot.result=prepared.result;
         const fields=rows().filter(f=>f.snapshot===snapshot&&f.automatic).map(f=>({id:f.id,...fieldValue(selected(),f)}));
         const [result]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[snapshot.documentId]},
-          func:request=>globalThis.einerGreenhouse?.fill(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,fields}]});
+          func:request=>globalThis.einerGreenhouse?.fill(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,fields,inputToken}]});
         if(version!==generation||!hasAccess())return;
         if(!result?.result)throw new Error('The form changed. Scan its fields again.');
         snapshot.result=result.result;
       }
       $('form-status').textContent='Filled available fields. Review the application and complete manual fields on the page.';
     }catch(error){if(version===generation)$('form-status').textContent=error.message||'Could not fill the form. Scan and retry.';}
-    finally{filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
+    finally{if(inputToken)await chrome.runtime.sendMessage({type:'einer-input-stop',tabId:inputTab,token:inputToken}).catch(()=>{});filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
   };
   setInterval(()=>{if(hasAccess()&&!$('application').hidden)void scan();},2000);
   return {reset,refresh:()=>scan({reloadProfiles:true})};
