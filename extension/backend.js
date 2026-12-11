@@ -1,4 +1,4 @@
-import { connection } from "./connection.js";
+import { connection, browserIdentity } from "./connection.js";
 
 export async function backendConnection(value) {
   const result = await connection(value, "astra-session");
@@ -43,12 +43,13 @@ export async function requireAccess() {
   }
 }
 
-async function request(config, path, file, contentType = "application/pdf") {
+async function request(config, path, file, contentType = "application/pdf", scoped = true) {
+  const browser = !scoped || path.startsWith("/api/auth/") ? null : await browserIdentity();
   let response;
   try {
     response = await fetch("http://127.0.0.1:8765" + path, {
       method: file ? "POST" : "GET",
-      headers: { ...(config && { Authorization: "Bearer " + config.token }), "X-Astra-Request": "1", ...(file && { "Content-Type": contentType }) },
+      headers: { ...(browser && {"X-Einer-Browser": browser}), ...(config && { Authorization: "Bearer " + config.token }), "X-Astra-Request": "1", ...(file && { "Content-Type": contentType }) },
       body: file, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(180000),
     });
   } catch { throw new Error("Could not reach the Einer server. Check your SSH tunnel."); }
@@ -71,6 +72,10 @@ async function request(config, path, file, contentType = "application/pdf") {
   if ((response.status === 409 || response.status === 422) && path.startsWith("/profiles/")) {
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update this profile. Please retry.");
+  }
+  if (!response.ok && path.startsWith("/google/")) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.detail || "Could not update the Google connection. Try again.");
   }
   if (response.status === 422) throw new Error("Text unavailable. Enter the details manually.");
   if (response.status === 501 && path === "/linkedin-pdfs/openai") return request(config, "/linkedin-pdfs", file);
@@ -98,7 +103,7 @@ export async function saveRemoteProfile(profile) {
     fullName: profile.name, title: profile.title, location: profile.location,
     phone: profile.phone || "", phoneCountry: profile.phoneCountry || "", phoneCountryCode: profile.phoneCountryCode || "", email: profile.email || "", linkedinUrl: profile.linkedinUrl || "", workHistory: profile.workHistory || [],
     education: (profile.education || []).map(entry => ({...entry, gpa: entry.gpa || ""})),
-  }), "application/json");
+  }), "application/json", profile.browserScoped === true);
 }
 
 export async function removeRemoteProfile(profile) {
@@ -106,7 +111,7 @@ export async function removeRemoteProfile(profile) {
   if (!config) throw new Error("Sign in to Astra to remove your profile.");
   return request(config, "/profiles/remove", JSON.stringify({id: profile.id,
     ...(profile.legacyIdentity || {fullName: profile.name || profile.linkedin?.fullName || "", title: profile.title, location: profile.location}),
-  }), "application/json");
+  }), "application/json", profile.browserScoped === true);
 }
 
 export async function saveJob(url) {
@@ -123,5 +128,25 @@ export async function searchApplications(context, refresh = false) {
     url: context.url, company: context.company || "", companyUrl: context.companyUrl || "", refresh,
   }), "application/json");
   if ((await backendConnection())?.token !== config.token) throw new Error("Your session changed. Sign in again.");
+  return result;
+}
+
+export async function googleConnections() {
+  const config = await backendConnection();
+  if (!config) throw new Error("Sign in to Astra first.");
+  return request(config, "/google/connections");
+}
+
+export async function googleConnectionAction(service, action) {
+  if (!["drive", "gmail"].includes(service) || !["connect", "disconnect"].includes(action)) throw new Error("Invalid Google connection action.");
+  const config = await backendConnection();
+  if (!config) throw new Error("Sign in to Astra first.");
+  const result = await request(config, "/google/" + action, JSON.stringify({service}), "application/json");
+  if ((await backendConnection())?.token !== config.token) throw new Error("Your Astra session changed. Try again.");
+  if (action === "connect") {
+    const url = new URL(result.url);
+    if (url.origin !== "https://accounts.google.com" || url.pathname !== "/o/oauth2/v2/auth") throw new Error("Unexpected Google authorization URL.");
+    await chrome.tabs.create({url: url.href});
+  }
   return result;
 }

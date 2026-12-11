@@ -30,7 +30,7 @@ export async function saveProfile(title, location, name, details = {}) {
   await requireAccess();
   const db = await database;
   const profile = {
-    id: crypto.randomUUID(), name, title, location, createdAt: Date.now(),
+    id: crypto.randomUUID(), name, title, location, createdAt: Date.now(), browserScoped: true,
     phone: details.phone || "", phoneCountry: details.phoneCountry || "", phoneCountryCode: details.phoneCountryCode || "", email: details.email || "", linkedinUrl: details.linkedinUrl || "", sourceDigest: details.sourceDigest || null, serverSaved: true,
     workHistory: details.workHistory || [], education: details.education || [],
   };

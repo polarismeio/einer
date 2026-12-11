@@ -1,7 +1,7 @@
 import {readView,saveView} from './popup-view.js';
 import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
 import {setupAutofill} from "./autofill.js";
-import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications } from "./backend.js";
+import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications, googleConnections, googleConnectionAction } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, saveProfile, updateProfile } from "./store.js";
@@ -619,7 +619,8 @@ async function showBackend() {
       $("account-features").hidden = false;
       $("settings-heading").textContent = "Settings";
       $("attach").disabled = !attachmentKey;
-      $("backend-status").textContent = `Signed in as ${identity.email}. Your server analyzes PDFs and saves them in Google Drive.`;
+      $("backend-status").textContent = `Signed in as ${identity.email}.`;
+      void refreshGoogleConnections();
       if (newlySignedIn) {
         showTab(await initialTab());
         document.body.removeAttribute('data-starting');
@@ -659,3 +660,51 @@ $("backend-disconnect").onclick = async () => {
 showBackend().catch(() => notify("Could not load Astra sign-in settings."));
 
 setInterval(() => showBackend().catch(() => lockWorkspace()), 30000);
+
+let googleBusy = false;
+async function refreshGoogleConnections() {
+  if (!authenticated || googleBusy) return;
+  googleBusy = true;
+  try {
+    const state = await googleConnections();
+    if (!authenticated) return;
+    for (const service of ["drive", "gmail"]) {
+      const account = state[service];
+      $("google-" + service + "-status").textContent = account.connected ? account.email : account.pending ? "Waiting for Google authorization…" : "Not connected";
+      const connect = $("google-" + service + "-connect");
+      connect.textContent = account.connected ? "Reconnect" : service === "drive" ? "Connect Google Drive" : "Connect Gmail";
+      connect.disabled = !state.configured;
+      $("google-" + service + "-disconnect").hidden = !account.connected && !account.pending;
+    }
+    if (!state.configured) {
+      $("google-feedback").hidden = false;
+      $("google-feedback").textContent = "Google authentication needs server configuration.";
+    }
+  } catch (error) {
+    $("google-feedback").hidden = false;
+    $("google-feedback").textContent = error.message;
+  } finally { googleBusy = false; }
+}
+for (const service of ["drive", "gmail"]) {
+  for (const action of ["connect", "disconnect"]) {
+    $("google-" + service + "-" + action).onclick = async () => {
+      if (googleBusy) return;
+      googleBusy = true;
+      const buttons = document.querySelectorAll(".google-actions button");
+      buttons.forEach(button => button.disabled = true);
+      $("google-feedback").hidden = false;
+      $("google-feedback").textContent = action === "connect" ? "Opening Google…" : "Disconnecting…";
+      try {
+        await googleConnectionAction(service, action);
+        $("google-feedback").textContent = action === "connect" ? "Choose your Google account, then return here." : "Disconnected from this Chrome profile. Drive files are retained.";
+      } catch (error) { $("google-feedback").textContent = error.message; }
+      finally {
+        googleBusy = false;
+        buttons.forEach(button => button.disabled = false);
+        await refreshGoogleConnections();
+      }
+    };
+  }
+}
+window.addEventListener("focus", () => { if (authenticated) void refreshGoogleConnections(); });
+setInterval(() => { if (authenticated && document.querySelector('#settings-tab[aria-selected="true"]')) void refreshGoogleConnections(); }, 5000);

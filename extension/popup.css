@@ -144,3 +144,10 @@ input[type="text"]:disabled { background: #eef2e9; color: var(--muted); cursor: 
 
 body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-row { visibility: hidden; }
 #form-status:empty { display: none; }
+
+.google-connection { margin: 12px 0; padding: 12px; border: 1px solid var(--border, #c9d4ce); border-radius: 8px; }
+.google-connection p { margin: 6px 0; overflow-wrap: anywhere; }
+.google-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.google-actions button { margin: 0; }
+.google-actions button { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: white; color: var(--green); font-weight: 600; }
+.google-actions button:first-child { background: var(--green); color: white; border-color: var(--green); }

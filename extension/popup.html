@@ -96,6 +96,21 @@
       </form>
       <button type="button" id="backend-disconnect" hidden>Sign out</button>
       <div id="account-features" hidden>
+      <h3>Google accounts</h3>
+      <p class="privacy">Accounts for this Chrome profile.</p>
+      <div class="google-connection">
+        <strong>Google Drive</strong>
+        <p id="google-drive-status" role="status">Checking connection…</p>
+        <p class="privacy">Stores new profile PDFs.</p>
+        <div class="google-actions"><button type="button" id="google-drive-connect">Connect Google Drive</button><button type="button" id="google-drive-disconnect" hidden>Disconnect</button></div>
+      </div>
+      <div class="google-connection">
+        <strong>Gmail</strong>
+        <p id="google-gmail-status" role="status">Checking connection…</p>
+        <p class="privacy">Read-only access to application emails.</p>
+        <div class="google-actions"><button type="button" id="google-gmail-connect">Connect Gmail</button><button type="button" id="google-gmail-disconnect" hidden>Disconnect</button></div>
+      </div>
+      <p id="google-feedback" role="status" hidden></p>
       <h3>Notion job tracker</h3>
       <p>Attach or click + to save the date and job link to Remote Engineering Jobs through your server.</p>
       <p class="privacy">Reviewed profiles stay in this browser.</p>
