@@ -29,14 +29,14 @@ try {
  const error=await p.evaluate(async()=>{try{await (await import('./store.js')).saveProfile('Engineer','Berlin','Unsigned');return null;}catch(e){return e.message;}});assert.match(error,/Sign in/);
  if (process.env.EINER_UPDATE_SCREENSHOT) await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/sign-in.png'});
  async function login(){await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();}
- await login();await p.locator('#profile').waitFor();assert(await p.locator('nav').isVisible());
+ await login();await p.locator('#profile-tab').click();await p.locator('#profile').waitFor();assert(await p.locator('nav').isVisible());
  await p.locator('#add').click();await p.locator('#linkedin-export').setInputFiles(fixture);await p.waitForFunction(()=>document.querySelector('#name').value==='Jane Doe');
  await p.locator('#save').click();await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
  // Revocation during an open popup must block local mutation and hide saved data.
  valid=false;
  const denied=await p.evaluate(async()=>{try{await (await import('./store.js')).renameProfile('missing','Blocked');return false;}catch{return true;}});assert(denied);
  await p.locator('#backend-form').waitFor();await locked();assert.equal(await p.locator('#profiles').textContent(),'');
- await login();await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
+ await login();await p.locator('#profile-tab').click();await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
  // An import that completes after sign-out cannot restore its fields or access.
  await p.locator('#add').click();hold=true;await p.locator('#linkedin-export').setInputFiles(fixture);while(!release)await new Promise(r=>setTimeout(r,20));
  await p.locator('#settings-tab').click();await p.locator('#backend-disconnect').click();await p.locator('#backend-form').waitFor();release();await locked();

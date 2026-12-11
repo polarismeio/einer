@@ -22,7 +22,7 @@ try{
   if(path==='/profiles/save'){saves.push(r.request().postDataJSON());return r.fulfill({json:{ok:true,sourceDigest:null}})}
   throw Error(path);
  });await ui.goto('chrome-extension://'+id+'/popup.html');
- await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'james',name:'James Han',title:'Engineer',location:'Toronto',email:'james@example.test',phone:'+1 416 555 0198',createdAt:1,education:[{institution:'Example University',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8',startDate:'2018',endDate:'2022',description:''},{institution:'Second University',degree:'MSc',fieldOfStudy:'Physics',gpa:'4.0',startDate:'2022',endDate:'2024',description:''}],workHistory:[]});tx.oncomplete=resolve});db.close()});
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'james',name:'James Han',title:'Engineer',location:'Toronto',email:'james@example.test',linkedinUrl:'https://www.linkedin.com/in/einer-fixture',phone:'+1 416 555 0198',createdAt:1,education:[{institution:'Example University',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8',startDate:'2018',endDate:'2022',description:''},{institution:'Second University',degree:'MSc',fieldOfStudy:'Physics',gpa:'4.0',startDate:'2022',endDate:'2024',description:''}],workHistory:[]});tx.oncomplete=resolve});db.close()});
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();await ui.locator('.form-field').first().waitFor();
  await job.bringToFront();await worker.evaluate(()=>chrome.action.openPopup());
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#fill-fields')?.disabled===false);
@@ -31,14 +31,16 @@ try{
  let outcome;
  for(let attempt=0;attempt<150;attempt++) {
   outcome=await ui.evaluate(async tabId=>(await chrome.storage.session.get('input-result:'+tabId))['input-result:'+tabId],tabId);
-  if(outcome&&!outcome.message.startsWith('Browser input is running.'))break;
+  if(outcome&&outcome.status!=='running')break;
   await new Promise(resolve=>setTimeout(resolve,1000));
  }
- assert.match(outcome?.message||'',/^Filled available/);
+ assert.equal(outcome?.status,'complete');assert.equal(outcome.message,'');
  assert.equal(await job.locator('#phone').inputValue(),'4165550198');
+ assert.equal(await job.locator('#linkedin').inputValue(),'https://www.linkedin.com/in/einer-fixture');
+ assert.equal((await worker.evaluate(()=>chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']}))).length,0);
  const [result]=await ui.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>einerGreenhouse.scan()}),tabId);
- assert.equal(result.result.fields.filter(f=>f.status==='filled').length,13);
+ assert.equal(result.result.fields.filter(f=>f.status==='filled').length,14);
  await worker.evaluate(()=>chrome.action.openPopup());
- await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelectorAll('.success').length===13);
- console.log('PASS: background completes all 13 fields after Chrome closes the real toolbar popup; reopening shows verified results.');
+ await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelectorAll('.success').length===14);
+ console.log('PASS: background completes all 14 fields after Chrome closes the real toolbar popup; reopening shows verified results.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true})}

@@ -1,3 +1,4 @@
+import {readView,saveView} from './popup-view.js';
 import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
 import {setupAutofill} from "./autofill.js";
 import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications } from "./backend.js";
@@ -43,7 +44,9 @@ let importVersion = 0;
 let saving = false;
 let importing = false;
 let importedDetails = {};
-const expandedProfiles = new Set();
+const viewState=readView();
+const expandedProfiles = new Set(viewState.expanded);
+const restoredScroll=new Set();
 let editingProfileId = null;
 let authenticated = false;
 let authCheck = false;
@@ -51,10 +54,10 @@ let historyVersion = 0;
 let historyUrl = "";
 let historyTimer;
 const tabNames = ["application", "profile", "settings"];
-const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment});
+const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onRender:()=>restoreScroll('application')});
 
 function lockWorkspace() {
-  formUI.reset();
+  restoredScroll.clear();formUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
   historyVersion++;
@@ -77,7 +80,7 @@ function lockWorkspace() {
   $("account-features").hidden = true;
   $("settings-heading").textContent = "Sign in to Einer";
   $("attach").disabled = true;
-  showTab("settings");
+  showTab("settings",false);
 }
 window.addEventListener("astra-access-lost", () => {
   lockWorkspace();
@@ -145,7 +148,7 @@ async function initTabControls() {
   attachmentKey = `attached:${tab.id}`;
   paintAttach((await chrome.storage.session.get(attachmentKey))[attachmentKey]);
   $("attach").disabled = !authenticated;
-  if (authenticated) void loadApplications(false, true);
+  if (authenticated) void loadApplications();
 }
 
 $("attach").onclick = async () => {
@@ -167,7 +170,32 @@ $("attach").onclick = async () => {
   finally { button.disabled = !authenticated; }
 };
 
-function showTab(id) {
+function persistView(){viewState.expanded=[...expandedProfiles];saveView(viewState);}
+function restoreScroll(id) {
+ if(!authenticated||$(id).hidden||restoredScroll.has(id))return;
+ const target=$(id==='profile'?'list-area':id);
+ requestAnimationFrame(()=>{
+  if($(id).hidden)return;
+  target.scrollTop=viewState.scroll[id]||0;restoredScroll.add(id);
+ });
+}
+for(const id of tabNames) {
+ const target=$(id==='profile'?'list-area':id);
+ target.addEventListener('scroll',()=>{
+  if(!authenticated||$(id).hidden||!restoredScroll.has(id))return;
+  viewState.scroll[id]=target.scrollTop;persistView();
+ },{passive:true});
+}
+async function initialTab() {
+ if(viewState.tab)return viewState.tab;
+ try {
+  await tabReady;
+  await chrome.scripting.executeScript({target:{tabId:activeTabId},files:['job-context.js']});
+  const [result]=await chrome.scripting.executeScript({target:{tabId:activeTabId},func:()=>globalThis.einerJobContext?.()});
+  return viewState.tab||(result?.result?.isJob?'application':'profile');
+ }catch{return 'profile';}
+}
+function showTab(id,remember=true) {
   if (!authenticated && id !== "settings") return;
   for (const name of tabNames) {
     const selected = name === id;
@@ -175,6 +203,8 @@ function showTab(id) {
     $(name + "-tab").setAttribute("aria-selected", String(selected));
     $(name + "-tab").tabIndex = selected ? 0 : -1;
   }
+  if(remember&&authenticated){viewState.tab=id;persistView();}
+  if(id==='settings'||(id==='profile'&&($('profiles').childElementCount||!$('empty').hidden))||(id==='application'&&$('form-fields').childElementCount))restoreScroll(id);
   notify();
 }
 for (const id of tabNames) {
@@ -189,7 +219,7 @@ for (const id of tabNames) {
   };
 }
 
-async function loadApplications(refresh = false, activate = false) {
+async function loadApplications(refresh = false) {
   if (!authenticated || !Number.isInteger(activeTabId)) return;
   void formUI.refresh();
   const version = ++historyVersion;
@@ -210,7 +240,6 @@ async function loadApplications(refresh = false, activate = false) {
     } catch { /* Exact saved URLs can still identify the company without page access. */ }
     if (version !== historyVersion || !authenticated) return;
     historyUrl = tab.url;
-    if (activate && context.isJob) showTab("application");
     const data = await searchApplications(context, refresh);
     if (version !== historyVersion || !authenticated) return;
     if ((await chrome.tabs.get(activeTabId)).url !== historyUrl) { void loadApplications(); return; }
@@ -398,6 +427,7 @@ async function refreshProfiles() {
       summary.textContent = disclosure.open ? "Hide details" : "Show details";
       if (disclosure.open) expandedProfiles.add(profile.id);
       else expandedProfiles.delete(profile.id);
+      persistView();
     };
     updateDisclosure();
     disclosure.addEventListener("toggle", updateDisclosure);
@@ -408,6 +438,7 @@ async function refreshProfiles() {
   $("profiles").replaceChildren(...cards);
   paintAttach(attachment);
   $("empty").hidden = profiles.length > 0;
+  restoreScroll("profile");
 }
 
 function setExpanded(open) {
@@ -565,7 +596,7 @@ $("form").onsubmit = async e => {
   finally { saving = false; setImporting(false); $("add").disabled = false; }
 };
 
-initTabControls().catch(() => notify("Tab controls are unavailable."));
+const tabReady=initTabControls().catch(() => notify("Tab controls are unavailable."));
 
 async function showBackend() {
   if (authCheck) return;
@@ -579,7 +610,6 @@ async function showBackend() {
       $("backend-status").textContent = "Sign in with your Astra administrator account. Pin/Unpin is available without signing in.";
       return;
     }
-    if (!authenticated) $("backend-status").textContent = "Checking your Astra session…";
     try {
       const identity = await requireAccess();
       const newlySignedIn = !authenticated;
@@ -590,7 +620,11 @@ async function showBackend() {
       $("settings-heading").textContent = "Settings";
       $("attach").disabled = !attachmentKey;
       $("backend-status").textContent = `Signed in as ${identity.email}. Your server analyzes PDFs and saves them in Google Drive.`;
-      if (newlySignedIn) { await refreshProfiles(); showTab("profile"); void loadApplications(false, true); }
+      if (newlySignedIn) {
+        showTab(await initialTab());
+        document.body.removeAttribute('data-starting');
+        await refreshProfiles();void loadApplications();
+      }
     } catch (error) {
       lockWorkspace();
       if (error.status === 401 || error.status === 403) {
@@ -600,7 +634,7 @@ async function showBackend() {
       }
       $("backend-status").textContent = error.message;
     }
-  } finally { authCheck = false; }
+  } finally { authCheck = false;document.body.removeAttribute("data-starting"); }
 }
 $("backend-form").onsubmit = async event => {
   event.preventDefault();

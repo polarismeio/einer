@@ -1,0 +1,40 @@
+const {chromium}=await import(process.env.EINER_PLAYWRIGHT_MODULE||'playwright');
+import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const temp=await mkdtemp('/tmp/einer-phone-education-'),ext=temp+'/extension';
+await cp(process.cwd()+'/dist',ext,{recursive:true});const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));assert(manifest.permissions.includes('debugger'),'The shipped manifest must declare debugger as required');assert(!manifest.optional_permissions?.includes('debugger'));manifest.host_permissions.push('https://job-boards.greenhouse.io/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
+await writeFile(ext+'/browser-input.js',(await readFile(ext+'/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';","const requireAccess=async()=>({email:'fixture'});"));
+await writeFile(ext+'/popup.js',`const originalQuery=chrome.tabs.query.bind(chrome.tabs);chrome.tabs.query=async q=>q.active&&q.currentWindow?originalQuery({url:'https://job-boards.greenhouse.io/*'}):originalQuery(q);\n`+await readFile(ext+'/popup.js','utf8'));
+const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
+try{
+ const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker'),id=new URL(worker.url()).host;
+ await c.route('https://job-boards.greenhouse.io/**',async r=>r.fulfill({contentType:'text/html',body:await readFile('qa/fixtures/greenhouse-selects.html','utf8')}));
+ const job=await c.newPage();await job.goto('https://job-boards.greenhouse.io/example/jobs/1');
+ await job.addStyleTag({content:'.education--container{margin-top:1600px}'});
+ await job.evaluate(()=>{window.events={mouse:0,wheel:0,key:0};for(const [event,key] of [['mousemove','mouse'],['wheel','wheel'],['keydown','key']])document.addEventListener(event,e=>{if(e.isTrusted)window.events[key]++},{passive:true})});
+ const saves=[];const ui=await c.newPage();await ui.route('http://127.0.0.1:8765/**',r=>{const path=new URL(r.request().url()).pathname;
+  if(path==='/api/auth/login')return r.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
+  if(path==='/api/auth/session')return r.fulfill({json:{email:'winter@astra.ai'}});
+  if(path==='/health'||path==='/api/auth/logout')return r.fulfill({json:{ok:true}});
+  if(path==='/applications/search')return r.fulfill({json:{state:'ready',company:'Example',since:'2026-09-11',results:[]}});
+  if(path==='/profiles/save'){saves.push(r.request().postDataJSON());return r.fulfill({json:{ok:true,sourceDigest:null}})}
+  throw Error(path);
+ });await ui.goto('chrome-extension://'+id+'/popup.html');
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'james',name:'James Han',title:'Engineer',location:'Toronto',email:'james@example.test',linkedinUrl:'https://www.linkedin.com/in/einer-fixture',phone:'+1 416 555 0198',createdAt:1,education:[{institution:'Example University',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8',startDate:'2018',endDate:'2022',description:''},{institution:'Second University',degree:'MSc',fieldOfStudy:'Physics',gpa:'4.0',startDate:'2022',endDate:'2024',description:''}],workHistory:[]});tx.oncomplete=resolve});db.close()});
+ await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();await ui.locator('.form-field').first().waitFor();
+ assert.equal(await ui.locator('#browser-input').count(),0);
+ await ui.locator('#profile-tab').click();await ui.locator('.profile-disclosure summary').click();
+ await ui.locator('#list-area').evaluate(el=>el.scrollTop=80);await new Promise(r=>setTimeout(r,150));
+ const scroll=await ui.locator('#list-area').evaluate(el=>el.scrollTop);assert(scroll>0);
+ await ui.addInitScript(()=>{window.visibleTabs=[];new MutationObserver(()=>{if(!document.body||document.body.hasAttribute('data-starting'))return;const tab=[...document.querySelectorAll('section[role=tabpanel]')].find(el=>!el.hidden)?.id;if(tab&&window.visibleTabs.at(-1)!==tab)window.visibleTabs.push(tab)}).observe(document,{subtree:true,attributes:true,childList:true})});
+ await ui.reload();await ui.locator('#profile').waitFor();await ui.locator('.profile-disclosure[open]').waitFor();
+ await ui.waitForFunction(expected=>Math.abs(document.querySelector('#list-area').scrollTop-expected)<2,scroll);
+ await new Promise(r=>setTimeout(r,800));assert.deepEqual(await ui.evaluate(()=>window.visibleTabs),['profile']);
+ await ui.locator('#settings-tab').click();await ui.reload();await ui.locator('#backend-disconnect').waitFor();
+ await new Promise(r=>setTimeout(r,800));assert.deepEqual(await ui.evaluate(()=>window.visibleTabs),['settings']);
+ await ui.locator('#application-tab').click();await ui.locator('.form-field').first().waitFor();await ui.reload();await ui.locator('.form-field').first().waitFor();
+ assert.deepEqual(await ui.evaluate(()=>window.visibleTabs),['application']);
+ assert.equal(await ui.locator('#fill-profile').inputValue(),'james');
+ assert(!await ui.locator('body').innerText().then(text=>text.includes('Checking your Astra session')||text.includes('Filled available fields.')));
+ console.log('PASS: last tab, expanded profile and scroll survive reload; no Settings/Profile/Application startup jumps; selected application profile retained and clutter removed.');
+}finally{await c.close();await rm(temp,{recursive:true,force:true})}

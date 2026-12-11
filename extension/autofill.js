@@ -15,7 +15,7 @@ export function fieldValue(profile = {}, field) {
   return {value:values[field.kind] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
 }
 
-export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
+export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{}}) {
   const $ = id => document.getElementById(id);
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='';
@@ -45,7 +45,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
       if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
       return card;
     }));
-    updateButton();
+    updateButton();onRender();
   }
   function updateButton(){ $('fill-fields').disabled=filling||scanning||!hasAccess()||!selected()||!rows().some(f=>f.automatic&&f.status!=='existing'&&fieldValue(selected(),f).value.trim()); }
   async function scan({reloadProfiles=false}={}) {
@@ -85,9 +85,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
-      $('form-status').textContent=rows().length ? (profiles.length?'To change these values, edit your Profile.':'Add a profile in the Profile tab to fill these fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open the application form on Greenhouse, then scan again.';
+      $('form-status').textContent=rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open the application form on Greenhouse, then scan again.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
-      if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.message;
+      if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
       render();
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
@@ -100,7 +100,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
   };
   $('fill-fields').onclick=async()=>{
     if(filling||scanning||!hasAccess()||!selected())return;
-    const browserInput=$('browser-input').checked;
+    const browserInput=snapshots.length===1&&snapshots[0].frameId===0;
     const inputTab=getTabId();
     filling=true;const version=generation, owner=selected().id, url=currentUrl;
     updateButton();$('fill-profile').disabled=true;render(true);
@@ -123,7 +123,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
         if(!result?.ok)throw Error(result?.error||'Browser input stopped.');
         if(version!==generation||!hasAccess())return;
         snapshot.result=result.result;
-        $('form-status').textContent='Filled available fields. Review the application and complete manual fields on the page.';
+        $('form-status').textContent='';
         return;
       }
       for(const snapshot of snapshots){
@@ -140,7 +140,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
         if(!result?.result)throw new Error('The form changed. Scan its fields again.');
         snapshot.result=result.result;
       }
-      $('form-status').textContent='Filled available fields. Review the application and complete manual fields on the page.';
+      $('form-status').textContent='';
     }catch(error){if(version===generation)$('form-status').textContent=error.message||'Could not fill the form. Scan and retry.';}
     finally{filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
   };
