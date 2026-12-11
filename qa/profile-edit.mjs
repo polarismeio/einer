@@ -14,7 +14,7 @@ try {
   if(path==='/api/auth/login')return route.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
   if(path==='/health')return route.fulfill({json:{ok:true}});
-  if(path==='/linkedin-pdfs/openai')return route.fulfill({json:{fullName:'Jane Doe',title:'Engineer',location:'Berlin',phone:'123',workHistory,education:[education]}});
+  if(path==='/linkedin-pdfs/openai')return route.fulfill({json:{fullName:'Jane Doe',title:'Engineer',location:'Berlin',phone:'123',email:'jane@example.test',linkedinUrl:'https://www.linkedin.com/in/jane-example',workHistory,education:[education]}});
   if(path==='/profiles/save'){
    if(fail)return route.fulfill({status:503,json:{detail:'Server unavailable; retry.'}});
    const data=route.request().postDataJSON();saves.push(data);return route.fulfill({json:{ok:true,sourceDigest:data.sourceDigest||'c'.repeat(64)}});
@@ -24,18 +24,26 @@ try {
  await p.goto(new URL('popup.html',w.url()).href);await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
  await p.locator('#add').click();await p.locator('#linkedin-export').setInputFiles(temp+'/profile.pdf');await p.waitForFunction(()=>document.querySelector('#name').value==='Jane Doe');await p.locator('#save').click();await p.locator('.profile-edit').waitFor();
  const original=structuredClone(saves[0]);
+ assert(await p.locator('.profile-details').isHidden());
+ await p.locator('.profile-disclosure summary').focus();await p.keyboard.press('Enter');
+ assert(await p.locator('.profile-details').isVisible());
+ assert.match(await p.locator('.profile-details').textContent(),/jane@example.test/);
+ await p.locator('.profile-disclosure summary').click();assert(await p.locator('.profile-details').isHidden());
  assert(await p.locator('.profile-edit').evaluate(el=>el.nextElementSibling.classList.contains('profile-delete')));
- await p.locator('.profile-edit').click();assert(await p.locator('#pdf-drop').isHidden());assert.equal(await p.locator('#phone').inputValue(),'123');
+ await p.locator('.profile-edit').click();assert(await p.locator('#pdf-drop').isHidden());assert.equal(await p.locator('#phone').inputValue(),'123');assert.equal(await p.locator('#email').inputValue(),'jane@example.test');assert.equal(await p.locator('#linkedin-url').inputValue(),'https://www.linkedin.com/in/jane-example');
  await p.locator('#name').fill('Canceled');await p.locator('#cancel-profile').click();assert.equal(saves.length,1);await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
- await p.locator('.profile-edit').click();await p.locator('#name').fill('Jane Updated');await p.locator('#title').fill('Senior Engineer');await p.locator('#location').fill('London');await p.locator('#phone').fill('456');await p.locator('[data-education=gpa]').fill('3.9');
+ await p.locator('.profile-edit').click();await p.locator('#name').fill('Jane Updated');await p.locator('#title').fill('Senior Engineer');await p.locator('#location').fill('London');await p.locator('#phone').fill('456');await p.locator('#email').fill('updated@example.test');await p.locator('#linkedin-url').fill('https://www.linkedin.com/in/updated-example');await p.locator('[data-education=gpa]').fill('3.9');
  fail=true;await p.locator('#save').click();await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Server unavailable'));assert.equal(await p.locator('#name').inputValue(),'Jane Updated');assert.equal(saves.length,1);
  fail=false;await p.locator('#save').click();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();
- assert.equal(saves[1].id,original.id);assert.equal(saves[1].sourceDigest,original.sourceDigest);assert.deepEqual(saves[1].workHistory,workHistory);assert.equal(saves[1].education[0].description,'Honors');assert.equal(saves[1].education[0].gpa,'3.9');
+ assert.equal(saves[1].email,'updated@example.test');assert.equal(saves[1].linkedinUrl,'https://www.linkedin.com/in/updated-example');assert.equal(saves[1].id,original.id);assert.equal(saves[1].sourceDigest,original.sourceDigest);assert.deepEqual(saves[1].workHistory,workHistory);assert.equal(saves[1].education[0].description,'Honors');assert.equal(saves[1].education[0].gpa,'3.9');
  await p.reload();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();assert.equal(await p.locator('.profile-card').count(),1);assert.match(await p.locator('.profile-card').textContent(),/456/);
  if(process.env.EINER_UPDATE_SCREENSHOT){await p.locator('.profile-card').hover();await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});}
  // Simulate a pre-server browser record and confirm editing passes its original identity.
  await p.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');const store=tx.objectStore('profiles');const r=store.getAll();r.onsuccess=()=>{const profile=r.result[0];delete profile.sourceDigest;delete profile.serverSaved;store.put(profile)};tx.oncomplete=resolve});db.close()});
  await p.reload();await p.locator('.profile-edit').click();await p.locator('#name').fill('Legacy Updated');await p.locator('#save').click();await p.getByRole('heading',{name:'Legacy Updated'}).waitFor();assert.equal(saves[2].legacyIdentity.fullName,'Jane Updated');
  const records=await p.evaluate(async()=>{return (await import('./store.js')).listProfiles()});assert.equal(records[0].sourceDigest,'c'.repeat(64));assert.equal(records[0].serverSaved,true);
- console.log('PASS: edit icon placement, prefilled fields, cancel, failed-save recovery, same ID/PDF/work history, persisted edits, legacy source linkage.');
+ await p.locator('#add').click();await p.locator('#name').fill('Second Profile');await p.locator('#title').fill('Engineer');await p.locator('#location').fill('Paris');await p.locator('#save').click();await p.getByRole('heading',{name:'Second Profile'}).waitFor();
+ assert.equal(await p.locator('.profile-disclosure').count(),2);
+ await p.locator('.profile-disclosure summary').first().click();assert(await p.locator('.profile-details').first().isVisible());assert(await p.locator('.profile-details').nth(1).isHidden());
+ console.log('PASS: email/LinkedIn extraction and editing, collapsed defaults, keyboard toggle, independent cards; edit icon placement, prefilled fields, cancel, failed-save recovery, same ID/PDF/work history, persisted edits, legacy source linkage.');
 } finally {await c.close();await rm(temp,{recursive:true,force:true});}
