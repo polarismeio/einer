@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages, submissions or uploads.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'phone-education-v1') return;
+  if (globalThis.einerGreenhouse?.version === 'education-aliases-v2') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0;
@@ -113,9 +113,20 @@
     if (/^(bsc|bs|ba|beng|be|btech|bba)$/.test(key)||key.startsWith('bachelor'))names.push("Bachelor's Degree");
     if (/^(msc|ms|ma|meng|mtech)$/.test(key)||/^masterof(?:science|arts|engineering)/.test(key))names.push("Master's Degree");
     if(key==='mba'||key.startsWith('masterofbusinessadministration'))names.push('Master of Business Administration (M.B.A.)');
-    if(key==='phd'||key==='doctorofphilosophy'||key==='doctorate')names.push('Doctor of Philosophy (Ph.D.)');
+    if(key==='phd'||key==='doctorofphilosophy'||key==='dphil')names.push('Doctor of Philosophy (Ph.D.)');
     if(/^(aa|as|aas)$/.test(key)||key.startsWith('associate'))names.push("Associate's Degree");
+    if(key==='md'||key==='doctorofmedicine')names.push('Doctor of Medicine (M.D.)');
+    if(key==='jd'||key==='jurisdoctor')names.push('Juris Doctor (J.D.)');
+    if(key==='engineersdegree')names.push("Engineer's Degree");
+    if(key==='highschool'||key==='highschooldiploma')names.push('High School');
     return names;
+  }
+  const berkeleyNames=['UC Berkeley','University of California - Berkeley','University of California, Berkeley','University of California at Berkeley'];
+  function institutionNames(value) {
+    return berkeleyNames.some(name=>normalize(name)===normalize(value))?berkeleyNames:[value];
+  }
+  function candidatesFor(value,key) {
+    return key==='degree'?degreeNames(value):key==='institution'?institutionNames(value):[value];
   }
   function matching(options,item,key) {
     if(key==='phoneCountry') {
@@ -124,11 +135,8 @@
       return options.filter(option=>option.value?.toLowerCase()===iso || option.dataset.countryCode===iso || option.querySelector('.iti__'+iso) ||
         normalize(option.textContent)===normalize(new Intl.DisplayNames(['en'],{type:'region'}).of(item.country)+item.code));
     }
-    for(const name of key==='degree'?degreeNames(item.value):[item.value]) {
-      const hits=options.filter(option=>normalize(option.textContent)===normalize(name));
-      if(hits.length)return hits;
-    }
-    return [];
+    const names=new Set(candidatesFor(item.value,key).map(normalize));
+    return options.filter(option=>names.has(normalize(option.textContent)));
   }
   function optionsFor(el) {
     const control=el.getAttribute('aria-controls')||el.getAttribute('aria-owns');
@@ -142,8 +150,8 @@
       if(hits.length!==1)return 'No unique matching option. Update Profile or choose on the page.';
       setText(el,hits[0].value);return '';
     }
-    const oldQuery=el.value, candidates=key==='degree'?degreeNames(item.value):[item.value];
-    const query=key==='phoneCountry'?new Intl.DisplayNames(['en'],{type:'region'}).of(item.country):candidates.at(-1);
+    const oldQuery=el.value, candidates=candidatesFor(item.value,key);
+    const query=key==='phoneCountry'?new Intl.DisplayNames(['en'],{type:'region'}).of(item.country):key==='institution'&&candidates.length>1?'Berkeley':candidates.at(-1);
     el.scrollIntoView({block:'center',behavior:'instant'});
     await pause(200);
     if(!validRequest(request,version))return 'Filling cancelled.';
@@ -200,7 +208,7 @@
       if(current.token && (!own?.token||current.token!==own.token))continue;
       if(educationKinds.has(key)&&key!=='institution') {
         const school=controls().find(e=>kind(e,label(e))==='institution'&&indexOfEducation(e,'institution')===description.educationIndex);
-        if(school&&selected(school).text&&normalize(selected(school).text)!==normalize(item.institution||'')) {
+        if(school&&selected(school).text&&!institutionNames(item.institution||'').some(name=>normalize(name)===normalize(selected(school).text))) {
           filled.set(el,{error:'The selected school differs from Profile. Review this education entry.'});continue;
         }
       }
@@ -225,5 +233,5 @@
     }
     await pause(300);return scan();
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'phone-education-v1'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'education-aliases-v2'};
 })();
