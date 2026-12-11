@@ -1,6 +1,7 @@
 // Narrow browser input transport. Only the authenticated popup starts a session;
 // only its exact top-level Greenhouse document can issue input operations.
 import {requireAccess} from './backend.js';
+import {InputRhythm,keyDescriptor} from './input-rhythm.js';
 const sessions=new Map();
 let authEpoch=0,watchingDetach=false;
 function watchDetach(){
@@ -30,6 +31,8 @@ async function stop(tabId) {
  const session=sessions.get(tabId);if(!session)return;
  sessions.delete(tabId);clearTimeout(session.timer);
  if(session.key)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',...session.key}).catch(()=>{});
+ if(session.shift)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',key:'Shift',code:'ShiftLeft',windowsVirtualKeyCode:16,modifiers:0}).catch(()=>{});
+ if(session.control)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',key:'Control',code:'ControlLeft',windowsVirtualKeyCode:17,modifiers:0}).catch(()=>{});
  if(session.mouse)await chrome.debugger.sendCommand({tabId},'Input.dispatchMouseEvent',{type:'mouseReleased',...session.mouse}).catch(()=>{});
  await chrome.debugger.detach({tabId}).catch(()=>{});
 }
@@ -46,7 +49,7 @@ async function start(message,sender) {
  watchDetach();
  await chrome.debugger.attach({tabId:tab.id},'1.3');
  if(epoch!==authEpoch){await chrome.debugger.detach({tabId:tab.id}).catch(()=>{});throw Error('Your session changed.');}
- const session={token:crypto.randomUUID(),url:tab.url,documentId:document.documentId,busy:false,x:0,y:0};
+ const session={token:crypto.randomUUID(),url:tab.url,documentId:document.documentId,busy:false,x:0,y:0,rhythm:new InputRhythm(),mode:null,lastKeyAt:0,lastKeyUp:0};
  sessions.set(tab.id,session);session.timer=setTimeout(()=>void stop(tab.id),180000);
  return {token:session.token};
 }
@@ -63,47 +66,94 @@ async function input(message,sender) {
   await check();
   return chrome.debugger.sendCommand({tabId},method,params);
  };
+ const controlChord=async params=>{
+  try {
+   session.control=true;
+   await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Control',code:'ControlLeft',windowsVirtualKeyCode:17,modifiers:2});
+   await delay(session.rhythm.delay(25));session.key=params;
+   await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
+   await delay(session.rhythm.lognormal(65,0.3,30,150));
+  }finally{
+   if(sessions.get(tabId)===session){
+    if(session.key)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',...session.key});
+    session.key=null;
+    await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',key:'Control',code:'ControlLeft',windowsVirtualKeyCode:17,modifiers:0});
+    session.control=false;
+   }
+  }
+ };
  try {
   const {action}=message;
   if(['move','click','wheel'].includes(action)) {
    const {x,y}=message;
    if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>20000||y>20000)throw Error('Invalid input position.');
-   const dx=x-session.x,dy=y-session.y,steps=Math.max(2,Math.min(24,Math.ceil(Math.hypot(dx,dy)/35)));
-   for(let i=1;i<=steps;i++) {
-    const t=i/steps,u=t*t*(3-2*t);
-    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:session.x+dx*u,y:session.y+dy*u});await delay(8);
+   const width=Number.isFinite(message.width)?Math.max(2,Math.min(message.width,20000)):30;
+   const bounds=message.viewport&&Number.isFinite(message.viewport.width)&&Number.isFinite(message.viewport.height)?message.viewport:{width:20000,height:20000};
+   if(bounds.width<1||bounds.height<1||bounds.width>20000||bounds.height>20000||x>bounds.width-1||y>bounds.height-1)throw Error('Invalid viewport position.');
+   const obstacles=Array.isArray(message.obstacles)?message.obstacles.slice(0,40).filter(r=>['left','right','top','bottom'].every(k=>Number.isFinite(r[k]))):[];
+   if(session.mode==='keyboard')await delay(session.rhythm.lognormal(550,0.45,150,1200));
+   session.mode='mouse';
+   const distance=Math.hypot(x-session.x,y-session.y);
+   const correction=action==='move'&&width>=12&&distance>20?session.rhythm.uniform(0.5,Math.min(3,width/14)):0;
+   const landing=correction?{x:Math.max(0,Math.min(bounds.width-1,x-(x-session.x)/distance*correction)),y:Math.max(0,Math.min(bounds.height-1,y-(y-session.y)/distance*correction))}:{x,y};
+   const began=performance.now();
+   for(const point of session.rhythm.path(session,landing,width,bounds,obstacles)) {
+    await delay(Math.max(0,began+point.at-performance.now()));
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y});
+    session.x=point.x;session.y=point.y;
    }
+   if(correction){await delay(session.rhythm.lognormal(170,0.3,120,300));await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});}
    session.x=x;session.y=y;
+   if(action==='move')await delay(session.rhythm.lognormal(90,0.45,30,400));
    if(action==='wheel') {
     if(!Number.isFinite(message.deltaY)||Math.abs(message.deltaY)>480)throw Error('Invalid scroll step.');
-    await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:message.deltaY});await delay(90);
+    for(const tick of session.rhythm.wheel(message.deltaY)){await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:tick.delta});await delay(tick.gap);}
+    await delay(session.rhythm.delay(180));
    }
    if(action==='click') {
     session.mouse={x,y,button:'left',clickCount:1};
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...session.mouse});
-    try {await delay(60);} finally {await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});session.mouse=null;}
+    try {await delay(session.rhythm.lognormal(85,0.3,50,200));} finally {await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});session.mouse=null;}
    }
+  } else if(action==='aim') {
+   if(!['x','y','width','height'].every(k=>Number.isFinite(message[k]))||message.width<2||message.height<2||message.width>20000||message.height>20000)throw Error('Invalid target bounds.');
+   return session.rhythm.aim(message);
   } else if(action==='key') {
    const key=message.key;
    const keys={Tab:9,Backspace:8,ArrowDown:40,ArrowUp:38,Home:36};
    if(!(key in keys)&&key!=='SelectAll')throw Error('Unsupported input key.');
    const params=key==='SelectAll'?{key:'a',code:'KeyA',windowsVirtualKeyCode:65,modifiers:2}:{key,code:key,windowsVirtualKeyCode:keys[key]};
-   session.key=params;
-   await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
-   try{await delay(35);}finally{await send('Input.dispatchKeyEvent',{type:'keyUp',...params});session.key=null;}
+   if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
+   session.mode='keyboard';
+   if(key==='SelectAll')await controlChord(params);
+   else {session.key=params;await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
+    try{await delay(session.rhythm.lognormal(65,0.3,30,150));}finally{await send('Input.dispatchKeyEvent',{type:'keyUp',...params});session.key=null;}}
   } else if(action==='pasteLinkedIn') {
    if(typeof message.text!=='string')throw Error('Invalid LinkedIn URL.');
    await check();await copyLinkedIn(message.text,check);
    const params={key:'v',code:'KeyV',windowsVirtualKeyCode:86,modifiers:2};
-   session.key=params;
-   await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
-   try{await delay(50);}finally{await send('Input.dispatchKeyEvent',{type:'keyUp',...params});session.key=null;}
+   if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
+   session.mode='keyboard';await controlChord(params);
   } else if(action==='character') {
    if(typeof message.text!=='string'||[...message.text].length!==1||/[\x00-\x1f\x7f]/.test(message.text))throw Error('Invalid character.');
-   const key=message.text;
-   session.key={key};
-   await send('Input.dispatchKeyEvent',{type:'keyDown',key,text:key,unmodifiedText:key});
-   try{await delay(40);}finally{await send('Input.dispatchKeyEvent',{type:'keyUp',key});session.key=null;}
+   const key=message.text,timing=session.rhythm.keyTiming(),descriptor=keyDescriptor(key),capital=descriptor.shift;
+   const physical={key,code:descriptor.code,windowsVirtualKeyCode:descriptor.windowsVirtualKeyCode};
+   if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
+   session.mode='keyboard';
+   await delay(Math.max(0,session.lastKeyAt+timing.interval-performance.now(),session.lastKeyUp+15-performance.now()));
+   const modifiers=capital?8:0;
+   try {
+    if(capital){session.shift=true;await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Shift',code:'ShiftLeft',windowsVirtualKeyCode:16,modifiers:8});await delay(timing.shiftLead);}
+    session.key={...physical,modifiers};session.lastKeyAt=performance.now();
+    await send('Input.dispatchKeyEvent',{type:'keyDown',...physical,text:key,unmodifiedText:descriptor.base,modifiers});
+    await delay(timing.hold);
+   } finally {
+    if(sessions.get(tabId)===session){
+     if(session.key)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',...session.key});
+     session.key=null;session.lastKeyUp=performance.now();
+     if(session.shift){await delay(timing.shiftTail);await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',key:'Shift',code:'ShiftLeft',windowsVirtualKeyCode:16,modifiers:0});session.shift=false;session.lastKeyUp=performance.now();}
+    }
+   }
   } else throw Error('Unsupported browser input action.');
   return {};
  } finally {session.busy=false;}
