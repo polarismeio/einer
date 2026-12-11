@@ -1,3 +1,4 @@
+import {setupSavedJob} from './saved-job-ui.js';
 import {setupVerification} from './verification-ui.js';
 import {readView,saveView} from './popup-view.js';
 import {sessionStatus} from './connection.js';
@@ -63,7 +64,8 @@ let historyTimer;
 const tabNames = ["application", "profile", "settings"];
 const verificationUI = setupVerification({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
 const resumeUI = setupResume({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
-const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
+const savedJobUI = setupSavedJob({hasAccess:()=>authenticated,getTabId:()=>activeTabId,notify,onChanged:()=>void loadApplications(true)});
+const formUI = setupAutofill({onApply:()=>showTab("application"),getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
 
 function lockWorkspace() {
   uiEpoch++;
@@ -78,7 +80,7 @@ function lockWorkspace() {
   }
   $("google-feedback").hidden = true;
   setPendingAccess(false);
-  restoredScroll.clear();formUI.reset();resumeUI.reset();verificationUI.reset();
+  restoredScroll.clear();formUI.reset();resumeUI.reset();verificationUI.reset();savedJobUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
   historyVersion++;
@@ -100,7 +102,7 @@ function lockWorkspace() {
   document.querySelector("nav").hidden = true;
   $("account-features").hidden = true;
   $("settings-heading").textContent = "Sign in to Einer";
-  $("attach").disabled = true;
+  $("attach").hidden = true;
   showTab("settings",false);
 }
 window.addEventListener("astra-access-lost", () => {
@@ -124,15 +126,12 @@ function paintAttach(value) {
     action.setAttribute("aria-pressed", String(selected));
     action.disabled = !attachmentKey || !authenticated;
   }
-  const button = $("attach");
-  button.setAttribute("aria-pressed", String(Boolean(value)));
-  button.setAttribute("aria-label", value ? "Remove Einer from this tab" : "Attach Einer to this tab");
-  button.querySelector("b").textContent = value ? "Remove" : "Attach";
-  button.querySelector("span").textContent = value ? "−" : "+";
+
 }
 
 async function captureJob() {
-  return saveJob(jobFromTab(await chrome.tabs.get(activeTabId)).jobLink);
+  const message=await saveJob(jobFromTab(await chrome.tabs.get(activeTabId)).jobLink);
+  void savedJobUI.refresh();return message;
 }
 
 function paintPin(pinned) {
@@ -170,28 +169,10 @@ async function initTabControls() {
   $("pin").disabled = false;
   attachmentKey = `attached:${tab.id}`;
   paintAttach((await chrome.storage.session.get(attachmentKey))[attachmentKey]);
-  $("attach").disabled = !authenticated;
+  savedJobUI.setPending(!authenticated);
   if (authenticated) void loadApplications();
 }
 
-$("attach").onclick = async () => {
-  if (!authenticated) return;
-  const button = $("attach");
-  button.disabled = true;
-  try {
-    await requireAccess();
-    const attached = button.getAttribute("aria-pressed") === "true";
-    let message = "";
-    if (attached) await chrome.storage.session.remove(attachmentKey);
-    else {
-      message = await captureJob();
-      await chrome.storage.session.set({ [attachmentKey]: true });
-    }
-    paintAttach(!attached);
-    notify(message);
-  } catch (error) { notify(error.message || "Could not update the tab attachment."); }
-  finally { button.disabled = !authenticated; }
-};
 
 function persistView(){viewState.expanded=[...expandedProfiles];saveView(viewState);}
 function restoreScroll(id) {
@@ -247,10 +228,6 @@ function paintHistory(data) {
   $("application-results").replaceChildren();
   $("history-error").hidden = true;
     $("history-section").hidden = !data.results?.length;
-    if (data.state === "unresolved") {
-      $("history-error").textContent = data.message || "Could not identify the company for application history.";
-      $("history-error").hidden = false;
-    }
     $("application-status").textContent = data.results?.length
       ? `${data.company} · ${data.results.length} applied position${data.results.length===1?"":"s"}`
       : data.message || "No matching applied jobs found.";
@@ -298,14 +275,14 @@ async function restoreApplication(cache,epoch) {
       const value=document.createElement('p');value.className='field-value';value.textContent=field.value;
       heading.append(label,state);card.append(heading,value);return card;
     }));
-    $("fill-fields").disabled=true;
+    $("apply").disabled=true;
     restoreScroll('application');
   }
 }
 
 async function loadApplications(refresh = false) {
   if (!authenticated || !Number.isInteger(activeTabId)) return;
-  void formUI.refresh();
+  void formUI.refresh();void savedJobUI.refresh();
   const version = ++historyVersion;
   $("history-error").hidden = true;
   $("refresh-applications").disabled = true;
@@ -336,7 +313,7 @@ $("refresh-applications").onclick = () => void loadApplications(true);
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (tabId !== activeTabId || !change.url || (!authenticated && !preview)) return;
   historyVersion++;
-  formUI.reset();resumeUI.reset();verificationUI.reset();
+  formUI.reset();resumeUI.reset();verificationUI.reset();savedJobUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
   $("application-results").replaceChildren();
@@ -666,10 +643,12 @@ const tabReady=initTabControls().catch(() => notify("Tab controls are unavailabl
 function setPendingAccess(pending) {
   document.querySelector("main").setAttribute("aria-busy",String(pending));
   for (const id of ["account-features","composer","profiles","application"]) $(id).inert = pending;
-  $("attach").disabled = pending || !attachmentKey;
+  savedJobUI.setPending(pending);
+  if(pending)$("apply").disabled=true;
 }
 function showWorkspace(identity) {
   document.querySelector(".attach-row").hidden = false;
+  $("attach").hidden = false;
   document.querySelector("nav").hidden = false;
   $("account-features").hidden = false;
   $("settings-heading").textContent = "Settings";
@@ -714,7 +693,7 @@ async function showBackend() {
       showWorkspace(identity);
       setPendingAccess(false);
       await sessionStatus(config,{identity:{email:identity.email}}).catch(()=>{});
-      void refreshGoogleConnections();void resumeUI.refresh();
+      void refreshGoogleConnections();void resumeUI.refresh();void savedJobUI.refresh();
       if (newlySignedIn) {
         if (!hadPreview) showTab(await initialTab());
         document.body.removeAttribute('data-starting');
@@ -826,3 +805,16 @@ for (const service of ["drive", "gmail"]) {
 }
 window.addEventListener("focus", () => { if (authenticated) void refreshGoogleConnections(); });
 setInterval(() => { if (authenticated && document.querySelector('#settings-tab[aria-selected="true"]')) void refreshGoogleConnections(); }, 5000);
+
+async function refreshJobPageAccess(){
+ const allowed=await chrome.permissions.contains({origins:pageOrigins});
+ $('enable-job-pages').hidden=allowed;
+ $('job-page-access-status').textContent=allowed?'Opens automatically on job and career pages.':'Allow website access to open Einer automatically on job pages.';
+}
+$('enable-job-pages').onclick=async()=>{
+ try{if(await chrome.permissions.request({origins:pageOrigins}))await chrome.runtime.sendMessage({type:'einer-enable-auto-open'});await refreshJobPageAccess();}
+ catch{notify('Could not enable job-page access. Try again.');}
+};
+void refreshJobPageAccess();
+chrome.permissions.onAdded.addListener(()=>void refreshJobPageAccess());
+chrome.permissions.onRemoved.addListener(()=>void refreshJobPageAccess());

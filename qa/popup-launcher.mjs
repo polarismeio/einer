@@ -6,6 +6,7 @@ const ext=process.cwd()+'/dist';
 const c=await chromium.launchPersistentContext(temporary,{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
 try {
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const id=new URL(worker.url()).host;
+ await worker.evaluate(()=>{chrome.action.openPopup=async()=>{};});
  await c.route('https://*.test/**',route=>route.fulfill({body:'<h1>Job</h1>',contentType:'text/html'}));
  const job=await c.newPage();await job.goto('https://jobs.test/role');
  const admin=await c.newPage();await admin.goto('chrome://extensions');

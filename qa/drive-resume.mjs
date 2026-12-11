@@ -11,6 +11,7 @@ await writeFile(ext+'/backend.js',backend.replace('  let response;',`
   if(path==='/api/auth/session')return {email:'winter@astra.ai'};
   if(path==='/health'||path==='/api/auth/logout')return {ok:true};
   if(path==='/google/connections')return {configured:true,drive:{connected:true,email:'fixture@example.test'},gmail:{connected:false}};
+  if(path==='/jobs/status')return {saved:false};
   if(path==='/drive/resume')return {connected:true,file:${JSON.stringify(file)}};
   if(path==='/drive/resume/download'){globalThis.resumeStarted=true;await new Promise(resolve=>setTimeout(resolve,2500));globalThis.resumeDownloads=(globalThis.resumeDownloads||0)+1;return ${JSON.stringify(file)};}
   if(path==='/applications/search')return {state:'ready',results:[]};
@@ -65,18 +66,18 @@ try{
  const before=await worker.evaluate(()=>globalThis.resumeDownloads);assert.equal(before,1);
  const snapshot=await job.evaluate(()=>globalThis.einerGreenhouse); // Isolated-world state is not exposed to the page.
  assert.equal(snapshot,undefined);
- await p.evaluate(()=>document.querySelector('#scan-fields').click());await p.waitForTimeout(300);
+ await p.evaluate(()=>document.querySelector('#application-tab').click());await p.waitForTimeout(300);
  assert(await p.locator('#resume-attach').isDisabled());assert.equal(await worker.evaluate(()=>globalThis.resumeDownloads),before);
  // Another application reuses the local copy without contacting Drive.
  await job.reload();await job.bringToFront();
- await p.evaluate(()=>document.querySelector('#scan-fields').click());
+ await p.evaluate(()=>document.querySelector('#application-tab').click());
  await p.waitForFunction(()=>!document.querySelector('#resume-attach').disabled);
  await p.evaluate(()=>document.querySelector('#resume-attach').click());
  await job.waitForFunction(()=>window.received==='Resume.pdf');
  assert.equal(await worker.evaluate(()=>globalThis.resumeDownloads),1);
  // A text-only application must not receive a file, nor can a cover-letter-only form qualify.
  await job.evaluate(()=>document.querySelector('#resume').remove());
- await p.evaluate(()=>document.querySelector('#scan-fields').click());await p.waitForTimeout(300);
+ await p.evaluate(()=>document.querySelector('#application-tab').click());await p.waitForTimeout(300);
  assert(await p.locator('#resume-attach').isDisabled());
  console.log('PASS: one local download, popup reload, owner isolation, repeat attachment without Drive download; explicitly selected Drive PDF reaches only the Resume/CV field; no overwrite, cover-letter attachment or submission.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true})}

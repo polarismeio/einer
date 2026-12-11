@@ -27,6 +27,7 @@ try{
   if(path==='/applications/search')return r.fulfill({json:{state:'ready',company:'Example',since:'2026-09-11',results:[]}});
   if(path==='/profiles/save'){saves.push(r.request().postDataJSON());return r.fulfill({json:{ok:true,sourceDigest:null}})}
   if(path==='/google/connections')return r.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
+  if(path==='/jobs/status')return r.fulfill({json:{saved:false}});
   if(path==='/drive/resume')return r.fulfill({json:{connected:false,file:null}});
   throw Error(path);
  });await ui.goto('chrome-extension://'+id+'/popup.html');
@@ -36,7 +37,7 @@ try{
  const field=name=>ui.locator('.form-field').filter({has:ui.locator('.form-field-name').filter({hasText:name})});
  assert.match(await field(/^Country/).locator('.field-value').textContent(),/Canada.*\+1/);assert.equal(await field(/^Phone/).locator('.field-value').textContent(),'4165550198');
  await job.evaluate(()=>document.querySelector('#linkedin').addEventListener('paste',event=>{window.linkedinPaste={trusted:event.isTrusted,text:event.clipboardData.getData('text/plain')}}));
- await job.bringToFront();await ui.evaluate(()=>document.querySelector('#fill-fields').click());await ui.waitForFunction(()=>!document.querySelector('#fill-profile').disabled);
+ await job.bringToFront();await ui.evaluate(()=>document.querySelector('#apply').click());await ui.waitForFunction(()=>!document.querySelector('#fill-profile').disabled);
  assert.equal(await ui.locator('#form-status').textContent(),'');
  assert.equal(await job.locator('#phone').inputValue(),'4165550198');assert.equal(await job.locator('#country').inputValue(),'');assert.match(await job.locator('#country-holder .select__single-value').textContent(),/Canada/);
  assert.equal(await job.locator('.education--form').count(),2);assert.equal(await job.locator('.education--form').nth(0).locator('.select__single-value').allTextContents().then(a=>a.join('|')),"Example University|Bachelor's Degree|Computer Science");
@@ -52,9 +53,9 @@ try{
  const events=await job.evaluate(()=>window.events);assert(events.mouse>10);assert(events.wheel>0);assert(events.key>10);console.log(events);
  const assertDetached=()=>ui.evaluate(async()=>{const [tab]=await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'});await chrome.debugger.attach({tabId:tab.id},'1.3');await chrome.debugger.detach({tabId:tab.id});});
  await assertDetached();
- await job.reload();await ui.evaluate(()=>document.querySelector('#scan-fields').click());
- await ui.waitForFunction(()=>!document.querySelector('#fill-fields').disabled);
- await job.bringToFront();await ui.evaluate(()=>document.querySelector('#fill-fields').click());
+ await job.reload();await ui.evaluate(()=>document.querySelector('#application-tab').click());
+ await ui.waitForFunction(()=>!document.querySelector('#apply').disabled);
+ await job.bringToFront();await ui.evaluate(()=>document.querySelector('#apply').click());
  await job.waitForFunction(()=>document.querySelector('#country').value.length>0);
  await job.keyboard.press('Escape');await ui.waitForFunction(()=>!document.querySelector('#fill-profile').disabled);
  assert.equal(await job.locator('#first_name').inputValue(),'');assert.equal(await job.locator('#phone').inputValue(),'');

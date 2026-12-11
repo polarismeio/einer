@@ -23,6 +23,7 @@ try {
    return r.fulfill({json:{configured:true,drive:{connected:true,email},gmail:{connected:false}}});
   }
   if(path==='/applications/search')return r.fulfill({json:{state:'ready',results:[]}});
+  if(path==='/jobs/status')return r.fulfill({json:{saved:false}});
   if(path==='/drive/resume')return r.fulfill({json:{connected:false,file:null}});
   throw Error(path);
  });

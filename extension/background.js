@@ -1,3 +1,4 @@
+import './auto-open-worker.js';
 import './verification-worker.js';
 import './browser-input.js';
 import './resume-worker.js';
@@ -46,7 +47,7 @@ async function setPagePin(enabled) {
     ? { target: { tabId: tab.id }, files: ["job-context.js", "launcher.js"] }
     : { target: { tabId: tab.id }, func: () => { globalThis.einerLauncherCleanup?.(); document.getElementById("einer-page-launcher-" + chrome.runtime.id)?.remove(); } }
   )));
-  if (!enabled) await chrome.permissions.remove({ origins });
+  // Website access also powers automatic opening on job pages when the floating button is unpinned.
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {

@@ -18,6 +18,7 @@ try {
   if(path==='/health')return r.fulfill({json:{ok:true}});
   if(path==='/applications/search')return r.fulfill({json:{state:'ready',company:'Example',since:'2026-09-11',results:[]}});
   if(path==='/google/connections')return r.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
+  if(path==='/jobs/status')return r.fulfill({json:{saved:false}});
   if(path==='/drive/resume')return r.fulfill({json:{connected:false,file:null}});
   throw Error(path);
  });

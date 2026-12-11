@@ -20,12 +20,13 @@ try{
   if(path==='/applications/search')return r.fulfill({json:{state:'ready',company:'Example',since:'2026-09-11',results:[]}});
   if(path==='/profiles/save'){saves.push(r.request().postDataJSON());return r.fulfill({json:{ok:true,sourceDigest:null}})}
   if(path==='/google/connections')return r.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
+  if(path==='/jobs/status')return r.fulfill({json:{saved:false}});
   if(path==='/drive/resume')return r.fulfill({json:{connected:false,file:null}});
   throw Error(path);
  });await ui.goto('chrome-extension://'+id+'/popup.html');
  await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'james',name:'James Han',title:'Engineer',location:'Toronto',email:'james@example.test',phone:'+1 416 555 0198',createdAt:1,education:[{institution:'UC Berkeley',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8',startDate:'2018',endDate:'2022',description:''}],workHistory:[]});tx.oncomplete=resolve});db.close()});
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();await ui.locator('.form-field').first().waitFor();
- await job.bringToFront();await ui.evaluate(()=>document.querySelector('#fill-fields').click());await ui.waitForFunction(()=>!document.querySelector('#fill-profile').disabled);
+ await job.bringToFront();await ui.evaluate(()=>document.querySelector('#apply').click());await ui.waitForFunction(()=>!document.querySelector('#fill-profile').disabled);
  console.log(await ui.locator('#form-status').textContent(),await ui.locator('#form-fields').innerText());
  assert.equal((await job.locator('#phone').inputValue()).replace(/[^0-9]/g,''),'4165550198');
  for(const label of ['Country','School','Degree'])assert.equal(await ui.locator('.form-field').filter({has:ui.locator('.form-field-name').filter({hasText:new RegExp('^'+label)})}).locator('.success').count(),1,label);
