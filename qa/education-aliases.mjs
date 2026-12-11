@@ -18,7 +18,9 @@ try {
   return page.evaluate(values=>{const s=einerGreenhouse.scan();return einerGreenhouse.fill({...s,owner:'test',fields:s.fields.filter(f=>f.kind in values).map(f=>({id:f.id,value:values[f.kind],institution:'UC Berkeley'}))})},values);
  }
  await setup();
+ await page.evaluate(()=>{window.schoolInputs=[];document.querySelector('#school--0').addEventListener('input',e=>window.schoolInputs.push(e.target.value))});
  let result=await fill({institution:'UC Berkeley',degree:'BEng',discipline:'Computer Science'});
+ assert.deepEqual(await page.evaluate(()=>window.schoolInputs),['','B','Be','Ber','Berk','Berke','Berkel','Berkele','Berkeley']);
  for(const kind of ['institution','degree','discipline'])assert.equal(result.fields.find(f=>f.kind===kind).status,'filled',kind);
  assert.equal(await page.locator('#school--0').evaluate(el=>el.closest('.select-shell').querySelector('.select__single-value').textContent),'University of California - Berkeley');
  for(const [value,expected] of [['A.S.',degrees[0]],['B.Sc.',degrees[1]],['M.D.',degrees[2]],['Ph.D.',degrees[3]],["Engineer's Degree",degrees[4]],['High school diploma',degrees[5]],['J.D.',degrees[6]],['MBA',degrees[7]],['M.Sc.',degrees[8]],['Other','Other']]) {
@@ -30,6 +32,19 @@ try {
  await setup(['UC Berkeley','University of California - Berkeley']);
  result=await fill({institution:'UC Berkeley'});assert.notEqual(result.fields.find(f=>f.kind==='institution').status,'filled');
  await setup();result=await fill({degree:'Doctorate'});assert.notEqual(result.fields.find(f=>f.kind==='degree').status,'filled');
+ await setup();
+ await page.evaluate(()=>document.querySelector('#school--0').addEventListener('beforeinput',event=>{if(event.data==='B')event.preventDefault()}));
+ result=await fill({institution:'UC Berkeley'});assert.notEqual(result.fields.find(f=>f.kind==='institution').status,'filled');
+ assert.equal(await page.locator('#school--0').inputValue(),'');
+ await setup();
+ await page.evaluate(()=>document.querySelector('#school--0').addEventListener('keydown',event=>{if(event.key==='B')event.preventDefault()}));
+ result=await fill({institution:'UC Berkeley'});assert.notEqual(result.fields.find(f=>f.kind==='institution').status,'filled');
+ assert.equal(await page.locator('#school--0').inputValue(),'');
+ await setup();
+ await page.evaluate(()=>document.querySelector('#school--0').addEventListener('input',event=>{if(event.target.value==='Be')document.querySelector('#first_name').focus()}));
+ result=await fill({institution:'UC Berkeley',degree:'BSc'});assert.notEqual(result.fields.find(f=>f.kind==='institution').status,'filled');
+ assert.notEqual(result.fields.find(f=>f.kind==='degree').status,'filled');
+ assert.equal(await page.locator('#school--0').inputValue(),'Be');
  assert.equal(await page.evaluate(()=>Boolean(window.submitted)),false);
- console.log('PASS: Berkeley alias commits school and dependent education, ten degree categories, wrong-campus/ambiguous-option rejection, ambiguous doctorate review, no submission.');
+ console.log('PASS: Berkeley alias commits school and dependent education, ten degree categories, wrong-campus/ambiguous-option rejection, ambiguous doctorate review, progressive input, cancelled input and focus interruption, no submission.');
 } finally {await browser.close()}
