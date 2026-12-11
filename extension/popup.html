@@ -37,8 +37,14 @@
         <div class="fill-controls"><select id="fill-profile" aria-label="Profile for autofill"></select><button id="fill-fields" type="button" disabled>Fill fields</button></div>
         <p id="form-status" role="status"></p>
         <button id="enable-form" type="button" hidden>Enable embedded Greenhouse form</button>
+        <div id="resume-controls">
+          <h3>Resume / CV</h3>
+          <p id="resume-file">Choose a resume from your connected Drive.</p>
+          <div class="google-actions"><button type="button" id="resume-choose">Choose from Google Drive</button><button type="button" id="resume-attach" disabled>Attach resume</button></div>
+          <p id="resume-status" role="status"></p>
+        </div>
         <div id="form-fields"></div>
-        <small class="form-note">Escape to stop · Upload CV and submit manually.</small>
+        <small class="form-note">Escape to stop · Review uploads and submit manually.</small>
       </div>
     </section>
     <section id="profile" hidden role="tabpanel" aria-labelledby="profile-tab">

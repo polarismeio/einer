@@ -1,6 +1,6 @@
-// Runs in the extension's isolated world. No page messages, submissions or uploads.
+// Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'input-rhythm-v7') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v8') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0, browserToken='';
@@ -400,5 +400,41 @@
     });
     return fill({...request,fields});
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,version:'input-rhythm-v7'};
+
+  function resumeInputs() {
+    return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
+      const name=clean(label(el)+' '+el.name+' '+el.id).toLowerCase();
+      return /resume|résumé|\bcv\b|curriculum vitae/.test(name) && !/cover|portfolio|photo/.test(name) &&
+        !el.disabled && !el.closest('fieldset[disabled]') &&
+        (visible(el)||[...el.labels||[]].some(visible)||visible(el.parentElement));
+    });
+  }
+  function resumeScan() {
+    reset();
+    return {url:pageUrl,documentKey,fields:resumeInputs().map(el=>{
+      let id=ids.get(el);if(!id){id=String(++sequence);ids.set(el,id);elements.set(id,el);}
+      return {id,label:label(el),accept:el.accept,filename:el.files?.[0]?.name||''};
+    })};
+  }
+  async function attachResume(request) {
+    reset();
+    const el=elements.get(request.id),file=request.file;
+    if(request.url!==pageUrl||request.documentKey!==documentKey||!el||!resumeInputs().includes(el))throw Error('The resume field changed. Scan the page again.');
+    if(el.files?.length)throw Error('A file is already selected. Remove it on the page before attaching another.');
+    const types=['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+    if(!file||!types.includes(file.mimeType)||typeof file.name!=='string'||!file.name||file.name.length>160||/[\\/\x00-\x1f]/.test(file.name)||typeof file.base64!=='string'||file.base64.length>7*1024*1024)throw Error('Invalid resume file.');
+    const accept=el.accept.toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
+    if(accept.length&&!accept.some(value=>value==='*/*'||value===file.mimeType||value.endsWith('/*')&&file.mimeType.startsWith(value.slice(0,-1))||value.startsWith('.')&&file.name.toLowerCase().endsWith(value)))throw Error('This application does not accept the selected file type.');
+    const raw=atob(file.base64);if(!raw.length||raw.length>5*1024*1024||raw.length!==file.size)throw Error('Invalid resume size.');
+    const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),transfer=new DataTransfer();
+    transfer.items.add(new File([bytes],file.name,{type:file.mimeType}));
+    el.files=transfer.files;
+    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+    await pause(350);
+    if(location.href!==request.url||!el.isConnected)throw Error('The page changed after file selection. Review the application.');
+    if(el.getAttribute('aria-invalid')==='true'||!el.checkValidity())throw Error('The page rejected the resume. Review its upload message.');
+    if(el.files?.[0]?.name!==file.name||el.files[0].size!==file.size)throw Error('Check the page to confirm whether its upload completed.');
+    return {name:file.name,size:file.size,status:'selected'};
+  }
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,version:'drive-resume-v8'};
 })();

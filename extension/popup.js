@@ -1,6 +1,7 @@
 import {readView,saveView} from './popup-view.js';
 import {sessionStatus} from './connection.js';
 import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
+import {setupResume} from "./resume-ui.js";
 import {setupAutofill} from "./autofill.js";
 import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications, googleConnections, googleConnectionAction } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
@@ -59,7 +60,8 @@ let historyVersion = 0;
 let historyUrl = "";
 let historyTimer;
 const tabNames = ["application", "profile", "settings"];
-const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
+const resumeUI = setupResume({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
+const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>void resumeUI.scan(snapshots),onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
 
 function lockWorkspace() {
   uiEpoch++;
@@ -74,7 +76,7 @@ function lockWorkspace() {
   }
   $("google-feedback").hidden = true;
   setPendingAccess(false);
-  restoredScroll.clear();formUI.reset();
+  restoredScroll.clear();formUI.reset();resumeUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
   historyVersion++;
@@ -331,7 +333,7 @@ $("refresh-applications").onclick = () => void loadApplications(true);
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (tabId !== activeTabId || !change.url || (!authenticated && !preview)) return;
   historyVersion++;
-  formUI.reset();
+  formUI.reset();resumeUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
   $("application-results").replaceChildren();
@@ -709,7 +711,7 @@ async function showBackend() {
       showWorkspace(identity);
       setPendingAccess(false);
       await sessionStatus(config,{identity:{email:identity.email}}).catch(()=>{});
-      void refreshGoogleConnections();
+      void refreshGoogleConnections();void resumeUI.refresh();
       if (newlySignedIn) {
         if (!hadPreview) showTab(await initialTab());
         document.body.removeAttribute('data-starting');

@@ -75,7 +75,7 @@ async function request(config, path, file, contentType = "application/pdf", scop
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update this profile. Please retry.");
   }
-  if (!response.ok && path.startsWith("/google/")) {
+  if (!response.ok && (path.startsWith("/google/") || path.startsWith("/drive/"))) {
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update the Google connection. Try again.");
   }
@@ -150,5 +150,14 @@ export async function googleConnectionAction(service, action) {
     if (url.origin !== "https://accounts.google.com" || url.pathname !== "/o/oauth2/v2/auth") throw new Error("Unexpected Google authorization URL.");
     await chrome.tabs.create({url: url.href});
   }
+  return result;
+}
+
+export async function resumeRequest(action = "", payload) {
+  const config = await backendConnection();
+  if (!config) throw new Error("Sign in to Astra first.");
+  if (!["","/choose","/download"].includes(action)) throw new Error("Invalid resume action.");
+  const result = await request(config,"/drive/resume"+action,action ? JSON.stringify(payload || {}) : undefined,"application/json");
+  if ((await backendConnection())?.token !== config.token) throw new Error("Your session changed. Try again.");
   return result;
 }
