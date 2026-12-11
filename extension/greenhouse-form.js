@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages, submissions or uploads.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'education-aliases-v2') return;
+  if (globalThis.einerGreenhouse?.version === 'progressive-input-v3') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0;
@@ -143,6 +143,48 @@
     const list=control?.split(/\s+/).map(id=>document.getElementById(id)).find(Boolean) || document.getElementById('react-select-'+el.id+'-listbox') || shell(el);
     return [...list?.querySelectorAll('[role="option"]')||[]].filter(option=>visible(option)&&option.getAttribute('aria-disabled')!=='true');
   }
+  // Follow the normal editable-combobox sequence; desktop XTest input is not
+  // available to an extension. These events remain ordinary synthetic events.
+  async function typeQuery(el,query,request,version) {
+    let interrupted=false;
+    const stop=event=>{if(event.isTrusted){interrupted=true;operation++;}};
+    const events=['keydown','pointerdown','input'];
+    for(const event of events)document.addEventListener(event,stop,true);
+    const active=()=>{
+      if(document.activeElement!==el&&validRequest(request,version))operation++;
+      return !interrupted&&el.isConnected&&document.activeElement===el&&validRequest(request,version);
+    };
+    const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    function edit(value,data,inputType) {
+      if(!el.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,data,inputType})))return false;
+      if(!active())return false;
+      setter.call(el,value);
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,data,inputType}));
+      return el.value===value;
+    }
+    try {
+      if(!active())return false;
+      el.select();
+      if(!edit('',null,'deleteContentBackward'))return false;
+      let value='';
+      for(const character of query) {
+        if(!active()||el.value!==value)return false;
+        // Incremental input lets debounced search widgets receive each update.
+        const keyAccepted=el.dispatchEvent(new KeyboardEvent('keydown',{key:character,bubbles:true,cancelable:true}));
+        if(!keyAccepted){el.dispatchEvent(new KeyboardEvent('keyup',{key:character,bubbles:true}));return false;}
+        value+=character;
+        const accepted=edit(value,character,'insertText');
+        el.dispatchEvent(new KeyboardEvent('keyup',{key:character,bubbles:true}));
+        if(!accepted)return false;
+        await pause(45);
+      }
+      if(!active()||el.value!==query)return false;
+      el.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    } finally {
+      for(const event of events)document.removeEventListener(event,stop,true);
+    }
+  }
   async function choose(el,item,key,request,version) {
     if(key==='phoneCountry'&&!item.country)return 'Choose the phone country in Profile.';
     if(el.tagName==='SELECT') {
@@ -163,11 +205,13 @@
     }
     await pause(100);
     if(!validRequest(request,version))return 'Filling cancelled.';
-    setText(el,query,false);
+    if(!await typeQuery(el,query,request,version))return 'Search interrupted. Review the field and try again.';
     el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
     el.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+    await pause(300);
     const deadline=Date.now()+6500;
     while(Date.now()<deadline && validRequest(request,version) && el.isConnected) {
+      if(document.activeElement!==el||el.value!==query){operation++;return 'Search interrupted. Review the field and try again.';}
       const hits=matching(optionsFor(el),item,key);
       if(hits.length===1) {hits[0].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));hits[0].click();el.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',code:'Escape',bubbles:true}));await pause(250);return '';}
       if(hits.length>1)break;
@@ -233,5 +277,5 @@
     }
     await pause(300);return scan();
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'education-aliases-v2'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'progressive-input-v3'};
 })();
