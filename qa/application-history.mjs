@@ -37,8 +37,8 @@ try {
  assert.equal(calls.at(-1).company,'Acme');
  await ui.locator('#application-tab').focus();await ui.keyboard.press('ArrowRight');assert(await ui.locator('#profile').isVisible());await ui.keyboard.press('Home');assert(await ui.locator('#application').isVisible());
  await ui.locator('#refresh-applications:enabled').click();await ui.locator('#refresh-applications:enabled').waitFor();assert.equal(calls.at(-1).refresh,true);
- fail=true;await ui.locator('#refresh-applications').click();await ui.waitForFunction(()=>document.querySelector('#application-status').textContent.includes('Notion unavailable'));assert.equal(await ui.locator('.application-card').count(),0);
- fail=false;await ui.locator('#refresh-applications').click();await ui.locator('.application-card').nth(1).waitFor();
+ fail=true;await ui.locator('#refresh-applications').click();await ui.waitForFunction(()=>document.querySelector('#history-error').textContent.includes('Notion unavailable'));assert.equal(await ui.locator('.application-card').count(),0);
+ fail=false;await ui.locator('#application-tab').click();await ui.locator('.application-card').nth(1).waitFor();
  await ui.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/applications.png'});
  await ui.locator('#pin:enabled').check();const host=job.locator('#einer-page-launcher-'+id);await host.waitFor({state:'attached'});assert(await host.isHidden());
  await ui.close();await job.bringToFront();await host.waitFor({state:'visible'});await job.locator('.history').waitFor();

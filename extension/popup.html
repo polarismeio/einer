@@ -24,10 +24,22 @@
   </nav>
   <main>
     <section id="application" hidden role="tabpanel" aria-labelledby="application-tab">
-      <div class="application-heading"><h2>Application history</h2><button id="refresh-applications" type="button">Refresh</button></div>
-      <p id="application-status" role="status">Open a job page to check previous applications.</p>
-      <small id="application-period"></small>
-      <div id="application-results"></div>
+      <div id="history-section" hidden>
+        <div class="application-heading"><h2>Application history</h2><button id="refresh-applications" type="button">Refresh</button></div>
+        <p id="application-status" role="status"></p>
+        <small id="application-period"></small>
+        <div id="application-results"></div>
+      </div>
+      <p id="history-error" role="status" hidden></p>
+      <div id="application-form-fields">
+        <div class="application-heading"><h2>Application fields</h2><button id="scan-fields" type="button">Scan fields</button></div>
+        <label class="field" for="fill-profile">Use profile</label>
+        <div class="fill-controls"><select id="fill-profile" aria-label="Profile for autofill"></select><button id="fill-fields" type="button" disabled>Fill fields</button></div>
+        <p id="form-status" role="status"></p>
+        <button id="enable-form" type="button" hidden>Enable embedded Greenhouse form</button>
+        <div id="form-fields"></div>
+        <small class="form-note">Review before submitting. CV uploads stay manual.</small>
+      </div>
     </section>
     <section id="profile" hidden role="tabpanel" aria-labelledby="profile-tab">
       <div id="list-area">

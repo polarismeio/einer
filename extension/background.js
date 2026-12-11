@@ -2,7 +2,7 @@ import { saveJob, searchApplications } from "./backend.js";
 import { connection } from "./connection.js";
 
 chrome.tabs.onRemoved.addListener(tabId => {
-  chrome.storage.session.remove(`attached:${tabId}`);
+  chrome.storage.session.remove([`attached:${tabId}`, `fill-profile:${tabId}`]);
 });
 
 const origins = ["http://*/*", "https://*/*"];

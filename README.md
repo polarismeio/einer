@@ -65,6 +65,8 @@ Run `node qa/profile-edit.mjs` with the same Playwright setup to check edit/canc
 
 Open a job page while signed in. **Application**, to the left of Profile, shows matching Notion positions and the profile used to apply. A **non-empty Profile** marks a row as applied; the Applied checkbox is ignored. The search covers the last three calendar months using **Date** in Notion (the date the job was added, not a separately recorded application date). Blank Profile rows are excluded.
 
+The Application history heading, description, and Refresh button appear only when matching past applications exist. History errors remain visible separately.
+
 When pinned, the floating + smoothly widens when matches are found and shows the same results below. It remains draggable and still saves the current link. The panel clears when the company changes or you sign out, and hides while the extension popup is open. **Refresh** bypasses the server's 60-second history cache.
 
 Company identification uses the saved job URL, supported recruiting-platform tenant URLs, the company website in **Company Name** (a hyperlink or a `[https://…]` text suffix), or JobPosting structured metadata. Shared job-board domains are not treated as company identities. Unidentified or conflicting companies and service failures display an explicit status. Only the current URL and structured company name/site are sent to Astra; page text is not uploaded. This search does not modify Notion records or fill Profile automatically.
@@ -74,3 +76,19 @@ Company identification uses the saved job URL, supported recruiting-platform ten
 ![Expanded floating button with sample application history](docs/screenshots/application-launcher.png)
 
 Run `node qa/application-history.mjs` with the Playwright setup above to verify the Application tab, profile attribution, refresh/errors, company navigation, stale responses, floating expansion, and sign-out. The test uses fixture records and does not write to Notion.
+
+## Greenhouse autofill baseline
+
+On a Greenhouse application, open **Application**. Below any past applications, **Application fields** lists the visible fields and marks required ones with `*`. Choose a saved profile, review the proposed values, and click **Fill fields**. The attached profile is preferred when there is no previous selection; a single saved profile is selected automatically. A green circular check beside a field means Einer filled it and verified that the page retained the value without a native/ARIA validation error. Changing or clearing the value removes that success state on the next scan.
+
+The baseline supports first name, last name, full name, email, phone, LinkedIn, GitHub, website/portfolio, and plain-text location fields when present. First/last names are suggested by splitting the saved Name at its first space: review and edit those suggestions, especially for compound names. GitHub/website values not saved in a profile can be entered in the preview. These per-application edits are temporary; they do not rewrite the saved profile.
+
+Custom questions, consent controls, selects and autocomplete widgets (including Greenhouse's city, country and education dropdowns) are listed as **Manual**. Existing page answers are preserved. CV/other file uploads and application submission remain manual. Filling fields does not mark the application as applied in Notion.
+
+Hosted modern and legacy Greenhouse forms and accessible embedded forms are supported. Embedded forms may show **Enable embedded Greenhouse form**, requesting access only to their Greenhouse origin. Other platforms and custom API-built forms on employer domains remain unsupported. Newly revealed fields are scanned while Application is open; **Scan fields** also reloads profiles. The extension sends only the reviewed field values to the selected application document; no form content is uploaded to Astra or OpenAI.
+
+![Greenhouse field previews and verified success indicators](docs/screenshots/greenhouse-autofill.png)
+
+Run `node qa/greenhouse-autofill.mjs` and `node qa/greenhouse-permissions.mjs` with the Playwright setup above. Tests cover field discovery, profile switching, input events, retained values, invalid/rejected values, preservation of existing answers, dynamic fields, hidden/unrelated frames, legacy markup, iframe permissions, and signing out during pending authorization. Fixtures are local; the public Greenhouse page was inspected read-only to verify its field structure.
+
+Reference: [Greenhouse career-site integration options](https://support.greenhouse.io/hc/en-us/articles/200721644-Choose-a-careers-page-integration-option) and [Job Board API field model](https://docs.greenhouse.io/job-board.html).
