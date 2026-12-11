@@ -136,3 +136,11 @@ Enable [Google Picker API in the Polaris project](https://console.cloud.google.c
 Attachment is explicit and independent of **Fill fields**. Einer targets only an unambiguous Resume/CV file input on an accessible Greenhouse form. It preserves an already selected file, rejects incompatible types, and stops if the active tab/document/session changes. A successful selection means the file reached the page's input and its change handler; review the site's own upload status before submitting. Einer never submits the application. Cover-letter attachments and other applicant-tracking systems are not included.
 
 `qa/drive-resume.mjs` tests the extension/background/page path with a synthetic PDF and mocked backend, including file preservation, cover-letter exclusion and no submission. Google Picker consent itself must be completed interactively by the user.
+
+### Fill a Greenhouse email verification code
+
+Connect **Gmail** in Settings for this Chrome profile. When the job page displays its security-code prompt, open **Application → Security code → Fill code from Gmail**. Einer reads the newest matching message and fills the code; you review and click Submit yourself. It supports a single input or eight one-character inputs on the supported Greenhouse job-board hosts. No additional Gmail scope is needed beyond the existing read-only connection.
+
+Matching requires the application email on the page, the company from Greenhouse's page title, the exact application-code subject, an approved Greenhouse sender with Gmail's passing DKIM result, and a recent message (within ten minutes and no earlier than one minute before the prompt was first observed). Other mail, spam/trash, older codes, ambiguous codes and populated code fields are left alone. Codes and email bodies are not persisted or logged. Missing metadata, changed templates, or unsupported prompts require manual entry. An expired or revoked Google grant requires reconnection in Settings.
+
+`qa/gmail-code.mjs` exercises single and split inputs, matching context, no-match status, active-tab checks, user-entry races and no submission in Chrome with a synthetic Gmail response. Astra's `test_einer_verification.py` covers server-side matching, isolation and connection changes. A live email and application are not exercised by these tests.

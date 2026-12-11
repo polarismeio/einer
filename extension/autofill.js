@@ -69,7 +69,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(version!==generation||!hasAccess())return;
       if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];}
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
-      await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['greenhouse-form.js']});
+      await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
@@ -88,7 +88,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       $('form-status').textContent=rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open the application form on Greenhouse, then scan again.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
-      onScan(snapshots);render();
+      onScan([...reachable]);render();
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
   }
