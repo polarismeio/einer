@@ -23,7 +23,8 @@ try {
    if(path==='/google/connect'){connected[req.postDataJSON().service]=true;return r.fulfill({json:{url:'https://accounts.google.com/o/oauth2/v2/auth?state=fixture'}})}
    if(path==='/google/disconnect'){connected[req.postDataJSON().service]=false;return r.fulfill({json:{ok:true}})}
    if(path==='/applications/search')return r.fulfill({json:{state:'ready',results:[]}});
-   throw Error(path);
+   if(path==='/drive/resume')return r.fulfill({json:{connected:false,file:null}});
+  throw Error(path);
   });
   await p.goto(new URL('popup.html',worker.url()).href);
   assert(await p.locator('#account-features').isHidden());

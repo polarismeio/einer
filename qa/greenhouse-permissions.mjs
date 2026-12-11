@@ -18,6 +18,7 @@ try {
   if(path==='/health')return r.fulfill({json:{ok:true}});
   if(path==='/applications/search')return r.fulfill({json:{state:'ready',company:'Example',since:'2026-09-11',results:[]}});
   if(path==='/google/connections')return r.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
+  if(path==='/drive/resume')return r.fulfill({json:{connected:false,file:null}});
   throw Error(path);
  });
  await ui.goto('chrome-extension://'+id+'/popup.html');await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();

@@ -16,6 +16,7 @@ try {
   if(path==='/profiles/save'){saved=route.request().postDataJSON();return route.fulfill({json:{ok:true}});}
   if(path==='/profiles/remove'){removes++;assert.equal(route.request().postDataJSON().id,saved.id);return route.fulfill(failRemove?{status:502,json:{detail:'Drive rename failed; retry.'}}:{json:{ok:true}});}
   if(path==='/google/connections')return route.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
+  if(path==='/drive/resume')return route.fulfill({json:{connected:false,file:null}});
   throw Error(path);
  });
  await p.goto(new URL('popup.html',w.url()).href);await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();

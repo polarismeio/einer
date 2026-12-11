@@ -15,7 +15,7 @@ export function fieldValue(profile = {}, field) {
   return {value:values[field.kind] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
 }
 
-export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{}}) {
+export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{}}) {
   const $ = id => document.getElementById(id);
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='';
@@ -88,7 +88,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       $('form-status').textContent=rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open the application form on Greenhouse, then scan again.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
-      render();
+      onScan(snapshots);render();
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
   }

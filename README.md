@@ -126,3 +126,13 @@ Validation: `node --test tests/*.test.js`, `npm run build`, and `qa/google-conne
 Reopening Einer restores the last selected tab, account and Google connection statuses, local profiles, and the last application display for the same browser tab and URL. Session validation and live status checks run in the background, updating the existing view when they finish. Cached data is display-only: protected controls wait for session validation, and filling still rescans/verifies the live page. A temporary network failure preserves the saved view; an expired/revoked session or sign-out clears it. Status is stored locally in extension-origin IndexedDB, bound to the current Astra session, and never synchronized across Chrome profiles.
 
 Browser regression checks: `qa/popup-cache.mjs` holds network responses to verify immediate rendering, background updates, offline display, expiry clearing and rejection of stale writes after session replacement. `qa/popup-state.mjs` verifies tab, expansion and scroll restoration.
+
+### Attach a resume from Google Drive
+
+On a Greenhouse application, open **Application → Resume / CV → Choose from Google Drive**. Select one PDF, DOC, DOCX or Google document from the Drive account connected in this Chrome profile. Return to the job page, reopen Einer, review the selected filename and click **Attach resume**. Google documents are exported as PDF. Files are limited to 5 MB, downloaded through Astra in memory, and never retained as server files by this workflow.
+
+Enable [Google Picker API in the Polaris project](https://console.cloud.google.com/apis/library/picker.googleapis.com?project=794737705956) before using the chooser. This uses Google's native Picker OAuth flow and the existing `drive.file` permission; it does not request access to all Drive files or require a browser API key. The existing OAuth callback tunnel must remain open.
+
+Attachment is explicit and independent of **Fill fields**. Einer targets only an unambiguous Resume/CV file input on an accessible Greenhouse form. It preserves an already selected file, rejects incompatible types, and stops if the active tab/document/session changes. A successful selection means the file reached the page's input and its change handler; review the site's own upload status before submitting. Einer never submits the application. Cover-letter attachments and other applicant-tracking systems are not included.
+
+`qa/drive-resume.mjs` tests the extension/background/page path with a synthetic PDF and mocked backend, including file preservation, cover-letter exclusion and no submission. Google Picker consent itself must be completed interactively by the user.

@@ -1,4 +1,5 @@
 import './browser-input.js';
+import './resume-worker.js';
 import { saveJob, searchApplications } from "./backend.js";
 import { connection } from "./connection.js";
 
