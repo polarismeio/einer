@@ -107,7 +107,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
     try{
       if(browserInput) {
         if(snapshots.length!==1||snapshots[0].frameId!==0)throw Error('Open the application directly on Greenhouse to use browser mouse and keyboard.');
-        if(!await chrome.permissions.contains({permissions:['debugger']})&&!await chrome.permissions.request({permissions:['debugger']}))throw Error('Browser input permission was not granted.');
+        if(!chrome.runtime.getManifest().permissions?.includes('debugger')||!await chrome.permissions.contains({permissions:['debugger']}))throw Error('Reload Einer in chrome://extensions to load its updated browser-input permission, then reopen the job page.');
       }
       await requireAccess();
       const running=await chrome.runtime.sendMessage({type:'einer-input-status',tabId:inputTab});
