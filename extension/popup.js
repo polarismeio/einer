@@ -1,3 +1,4 @@
+import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
 import {setupAutofill} from "./autofill.js";
 import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
@@ -15,6 +16,26 @@ function connectPopup() {
 connectPopup();
 
 const $ = id => document.getElementById(id);
+const countryOptions = phoneCountries();
+function showPhone(profile = {}) {
+  const parts = phoneParts(profile);
+  const blank = document.createElement("option"); blank.value = ""; blank.textContent = "Choose country code";
+  $("phone-country").replaceChildren(blank, ...countryOptions.map(item => {
+    const option = document.createElement("option"); option.value = item.country; option.textContent = `${item.name} (${item.code})`; return option;
+  }));
+  if (!parts.phoneCountry && parts.phoneCountryCode) {
+    const option = document.createElement("option"); option.value = "code:" + parts.phoneCountryCode;
+    option.textContent = parts.phoneCountryCode + " — choose country"; $("phone-country").append(option);
+  }
+  $("phone-country").value = parts.phoneCountry || (parts.phoneCountryCode ? "code:" + parts.phoneCountryCode : "");
+  $("phone").value = parts.phone;
+}
+function phoneValues() {
+  const value = $("phone-country").value;
+  return phoneParts({phone:$("phone").value.trim(), phoneCountry:value.startsWith("code:") ? "" : value,
+    phoneCountryCode:value.startsWith("code:") ? value.slice(5) : ""});
+}
+showPhone();
 let activeTabId;
 let attachmentKey;
 let attachment;
@@ -303,7 +324,7 @@ async function refreshProfiles() {
       $("name").value = name;
       $("title").value = profile.title || "";
       $("location").value = profile.location || "";
-      $("phone").value = profile.phone || "";
+      showPhone(profile);
       $("email").value = profile.email || "";
       $("linkedin-url").value = profile.linkedinUrl || "";
       for (const entry of profile.education || []) addEducation(entry);
@@ -359,7 +380,7 @@ async function refreshProfiles() {
       description.textContent = value || "Not provided";
       details.append(term, description);
     };
-    detail("Phone", profile.phone);
+    detail("Phone", displayPhone(profile));
     detail("Email", profile.email);
     detail("LinkedIn", profile.linkedinUrl);
     const education = profile.education?.length ? profile.education : [{}];
@@ -398,6 +419,7 @@ function setExpanded(open) {
   if (open) $("composer").scrollTop = 0;
 }
 function resetEditor() {
+  showPhone();
   editingProfileId = null;
   importedDetails = {};
   importVersion++;
@@ -461,7 +483,7 @@ function educationValues() {
 function setImporting(busy) {
   importing = busy;
   $("form").setAttribute("aria-busy", String(busy));
-  for (const field of $("form").querySelectorAll("input, button")) field.disabled = busy;
+  for (const field of $("form").querySelectorAll("input, select, button")) field.disabled = busy;
 }
 
 $("pdf-drop").onclick = () => $("linkedin-export").click();
@@ -505,7 +527,7 @@ async function importProfile(file) {
     $("name").value = fullName.slice(0,120);
     $("title").value = title.slice(0, $("title").maxLength);
     $("location").value = location.slice(0,120);
-    $("phone").value = (details.phone || "").slice(0,80);
+    showPhone(details);
     $("email").value = (details.email || "").slice(0,254);
     $("linkedin-url").value = (details.linkedinUrl || "").slice(0,2048);
     for (const entry of details.education || []) addEducation(entry);
@@ -523,7 +545,7 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, phone: $("phone").value.trim(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
+  const details = {...importedDetails, ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;

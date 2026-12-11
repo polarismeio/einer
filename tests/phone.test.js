@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import * as library from 'libphonenumber-js/min';
+import {phoneParts,displayPhone} from '../extension/phone.js';
+globalThis.libphonenumber=library;
+assert.deepEqual(phoneParts({phone:'+44 20 7946 0018'}),{phone:'2079460018',phoneCountry:'GB',phoneCountryCode:'+44'});
+assert.equal(phoneParts({phone:'+1 416 555 0198'}).phoneCountry,'CA');
+assert.equal(phoneParts({phone:'+1 213 373 4253'}).phoneCountry,'US');
+assert.equal(phoneParts({phone:'020 7946 0018',phoneCountry:'GB'}).phone,'2079460018');
+assert.equal(phoneParts({phone:'+39 02 36618 300'}).phone,'0236618300');
+assert.equal(phoneParts({phone:'020 7946 0018'}).phoneCountry,'');
+assert.equal(phoneParts({phone:'020 7946 0018'}).phone,'020 7946 0018');
+assert.equal(phoneParts({phone:'+1 5550100'}).phoneCountry,'');
+assert.equal(displayPhone({phone:'2079460018',phoneCountry:'GB',phoneCountryCode:'+44'}),'+44 2079460018');

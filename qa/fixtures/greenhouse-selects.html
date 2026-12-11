@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Greenhouse fixture</title></head><body>
+<script type="application/ld+json">{"@type":"JobPosting","hiringOrganization":{"name":"Example"}}</script>
+<form id="application-form" onsubmit="event.preventDefault();window.submitted=true">
+<label for="first_name">First Name*</label><input id="first_name">
+<label for="last_name">Last Name*</label><input id="last_name">
+<label for="email">Email*</label><input id="email" type="email">
+<div id="country-holder"></div><label for="phone">Phone*</label><input id="phone" type="tel">
+<div class="education--container"><button class="add-another-button" type="button">Add another</button></div>
+<label for="custom">Salary expectations</label><input id="custom">
+<input type="file" id="resume"><button type="submit">Submit application</button></form>
+<script>
+function dropdown(id,title,options){
+ const wrap=document.createElement('div');wrap.className='select';wrap.innerHTML=`<label for="${id}">${title}</label><div class="select-shell"><div class="select__control"><div class="select__value-container"><input id="${id}" role="combobox" aria-expanded="false" aria-controls="react-select-${id}-listbox" aria-autocomplete="list"></div></div></div>`;
+ const input=wrap.querySelector('input'),shell=wrap.querySelector('.select-shell');let timer,opened=false;
+ function close(){shell.querySelector('[role=listbox]')?.remove();input.setAttribute('aria-expanded','false')}
+ function show(){if(!opened)return;input.setAttribute('aria-expanded','true');input.style.opacity='1';clearTimeout(timer);timer=setTimeout(()=>{if(document.activeElement!==input)return;close();input.setAttribute('aria-expanded','true');const list=document.createElement('div');list.id='react-select-'+id+'-listbox';list.setAttribute('role','listbox');
+  for(const [i,o] of options.filter(o=>o.text.toLowerCase().includes(input.value.toLowerCase())).entries()){
+   const option=document.createElement('div');option.id='react-select-'+id+'-option-'+i;option.setAttribute('role','option');option.textContent=o.text;
+   if(o.country){const flag=document.createElement('span');flag.className='iti__flag iti__'+o.country;option.prepend(flag);}
+   option.onclick=()=>{let selected=shell.querySelector('.select__single-value');if(!selected){selected=document.createElement('div');selected.className='select__single-value';shell.querySelector('.select__value-container').prepend(selected)}selected.replaceChildren(...[...option.childNodes].map(n=>n.cloneNode(true)));input.value='';opened=false;input.style.opacity='0';input.setAttribute('aria-invalid','false');close();};list.append(option);
+  }shell.append(list);
+ },window.optionDelay||200)}
+ input.addEventListener('keyup',e=>{opened=e.code!=='Escape'&&e.code!=='Tab';if(opened)show();else close()});input.addEventListener('input',show);input.addEventListener('keydown',e=>{if(e.key==='Escape')close()});return wrap;
+}
+const countries=[{text:'United States +1',country:'us'},{text:'Canada +1',country:'ca'},{text:'United Kingdom +44',country:'gb'}];
+document.querySelector('#country-holder').append(dropdown('country','Country*',countries));
+let count=0;function add(){const i=count++,group=document.createElement('div');group.className='education--form';
+ group.append(dropdown('school--'+i,'School',[{text:'Example University'},{text:'Second University'}]),dropdown('degree--'+i,'Degree',[{text:"Bachelor's Degree"},{text:"Master's Degree"}]),dropdown('discipline--'+i,'Discipline',[{text:'Computer Science'},{text:'Physics'}]));
+ const label=document.createElement('label');label.htmlFor='gpa--'+i;label.textContent='GPA';const gpa=document.createElement('input');gpa.id='gpa--'+i;group.append(label,gpa);document.querySelector('.education--container').insertBefore(group,document.querySelector('.add-another-button'));
+}document.querySelector('.add-another-button').onclick=add;add();
+</script></body></html>

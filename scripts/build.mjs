@@ -12,6 +12,8 @@ try {
     "pdfjs-dist/build/pdf.min.mjs": "pdf.mjs",
     "pdfjs-dist/build/pdf.worker.min.mjs": "pdf.worker.mjs",
     "pdfjs-dist/LICENSE": "PDFJS-LICENSE",
+    "libphonenumber-js/bundle/libphonenumber-min.js": "phone.js",
+    "libphonenumber-js/LICENSE": "PHONE-LICENSE",
   };
   for (const [source, name] of Object.entries(assets)) {
     await cp(path.join(root, "node_modules", source), path.join(vendor, name));
