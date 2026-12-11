@@ -67,7 +67,9 @@
           <input id="title" type="text" required maxlength="220" placeholder="e.g. Product designer">
           <label class="field" for="location">Location</label>
           <input id="location" type="text" required maxlength="120" placeholder="e.g. Berlin, Germany">
-          <label class="field" for="phone">Phone number</label>
+          <label class="field" for="phone-country">Phone country code</label>
+          <select id="phone-country" aria-label="Phone country code"></select>
+          <label class="field" for="phone">Phone number (without country code)</label>
           <input id="phone" type="tel" maxlength="80" autocomplete="tel">
           <label class="field" for="email">Email</label>
           <input id="email" type="email" maxlength="254" autocomplete="email">
@@ -101,6 +103,7 @@
     </section>
   </main>
   <p id="notice" role="status" hidden></p>
+  <script src="vendor/phone.js"></script>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

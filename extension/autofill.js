@@ -1,55 +1,53 @@
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
-export function profileValues(profile = {}) {
-  const fullName = (profile.name || profile.linkedin?.fullName || '').trim();
-  const parts = fullName.split(/\s+/);
-  return {fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '),
-    email:profile.email || '', phone:profile.phone || '', linkedinUrl:profile.linkedinUrl || '',
-    location:profile.location || '', website:profile.website || '', github:profile.github || ''};
+import {phoneParts, displayPhone} from './phone.js';
+
+export function fieldValue(profile = {}, field) {
+  const fullName = (profile.name || profile.linkedin?.fullName || '').trim(), parts = fullName.split(/\s+/), phone = phoneParts(profile);
+  const entry = (profile.education || [])[field.educationIndex || 0] || {};
+  const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
+  const values = {fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
+    phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
+    phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,
+    linkedinUrl:profile.linkedinUrl || '', location:profile.location || '', website:profile.website || '', github:profile.github || '',
+    institution:entry.institution || '', degree:entry.degree || '', discipline:entry.fieldOfStudy || '', gpa:entry.gpa || ''};
+  return {value:values[field.kind] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
 }
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
   const $ = id => document.getElementById(id);
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
-  let drafts=new Map(), permissions=[], signature='';
+  let permissions=[], signature='';
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   function reset() {
-    generation++; profiles=[]; snapshots=[]; drafts.clear(); currentUrl=''; signature=''; loaded=false; permissions=[];
+    generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('fill-fields').disabled=true;
     $('enable-form').hidden=true; $('form-status').textContent='';
   }
   function rows() { return snapshots.flatMap(s=>s.result.fields.map(field=>({...field, snapshot:s, key:s.documentId+':'+s.result.documentKey+':'+field.id}))); }
   function render(force=false) {
-    const fields=rows(), profile=selected(), values=profileValues(profile);
-    const next=JSON.stringify([profile?.id,fields.map(f=>[f.key,f.label,f.required,f.automatic,f.status,f.owner,f.filledValue])]);
+    const fields=rows(), profile=selected();
+    const next=JSON.stringify([profile,fields.map(f=>[f.key,f.label,f.required,f.automatic,f.status,f.owner,f.filledValue,f.message])]);
     if (!force && signature===next) return;
     signature=next;
-    const active=document.activeElement, focusKey=active?.dataset.fillKey, selection=active?.selectionStart;
-    const cards=fields.map(field=>{
-      if (!drafts.has(field.key)) drafts.set(field.key,values[field.kind] || '');
+    $('form-fields').replaceChildren(...fields.map(field=>{
+      const value=fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
-      const title=document.createElement('label');title.textContent=field.label+(field.required?' *':'');
+      const title=document.createElement('span');title.className='form-field-name';title.textContent=field.label+(field.required?' *':'');
       const status=document.createElement('span');status.className='field-state';
-      const success=field.status==='filled' && field.owner===profile?.id && drafts.get(field.key)===field.filledValue;
-      status.textContent=success?'✓':field.status==='failed'?'Check value':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic?'Manual':'Pending';
-      if(success){status.classList.add('success');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
+      const success=field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
+      status.textContent=success?'✓':field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic?'Manual':!value?'Missing':'Pending';
+      if(success){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
-      if(field.automatic && field.status!=='existing') {
-        const input=document.createElement('input');input.type=field.kind==='email'?'email':'text';input.value=drafts.get(field.key);input.dataset.fillKey=field.key;
-        input.id='preview-'+field.snapshot.frameId+'-'+field.id;title.htmlFor=input.id;input.maxLength=2048;input.disabled=!profile||filling;
-        input.placeholder=profile?'Enter a value or update your profile':'Choose a profile';
-        input.oninput=()=>{drafts.set(field.key,input.value);signature='';if(status.classList.contains('success')){status.classList.remove('success');status.removeAttribute('aria-label');status.textContent='Pending';}updateButton();};
-        card.append(input);
-      } else {const detail=document.createElement('small');detail.textContent=field.message || 'Complete on the job page';card.append(detail);}
+      const text=document.createElement('p');text.className='field-value';text.textContent=value||(!field.automatic?'Complete on the job page':'Not set in Profile');card.append(text);
+      if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
       return card;
-    });
-    $('form-fields').replaceChildren(...cards);
-    if(focusKey){const input=[...$('form-fields').querySelectorAll('input')].find(el=>el.dataset.fillKey===focusKey);if(input){input.focus();try{input.setSelectionRange(selection,selection)}catch{}}}
+    }));
     updateButton();
   }
-  function updateButton(){ $('fill-fields').disabled=filling||scanning||!hasAccess()||!selected()||!rows().some(f=>f.automatic&&f.status!=='existing'&&drafts.get(f.key)?.trim()); }
+  function updateButton(){ $('fill-fields').disabled=filling||scanning||!hasAccess()||!selected()||!rows().some(f=>f.automatic&&f.status!=='existing'&&fieldValue(selected(),f).value.trim()); }
   async function scan({reloadProfiles=false}={}) {
     if(!hasAccess()||!Number.isInteger(getTabId())||scanning||filling)return;
     scanning=true;updateButton();const version=generation;
@@ -66,10 +64,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
         const saved=(await chrome.storage.session.get('fill-profile:'+getTabId()))['fill-profile:'+getTabId()];
         const choice=[prior,saved,getAttachedProfile(),profiles.length===1?profiles[0].id:''].find(id=>profiles.some(p=>p.id===id));
         $('fill-profile').value=choice||'';
-        if(choice!==prior||previous!==JSON.stringify(selected())){drafts.clear();signature='';}
+        if(choice!==prior||previous!==JSON.stringify(selected())){signature='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){currentUrl=tab.url;drafts.clear();signature='';snapshots=[];}
+      if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];}
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['greenhouse-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
@@ -87,12 +85,12 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
-      $('form-status').textContent=rows().length ? (profiles.length?'Review values and split names before filling.':'Add a profile in the Profile tab to fill these fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open the application form on Greenhouse, then scan again.';
+      $('form-status').textContent=rows().length ? (profiles.length?'To change these values, edit your Profile.':'Add a profile in the Profile tab to fill these fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open the application form on Greenhouse, then scan again.';
       render();
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
   }
-  $('fill-profile').onchange=()=>{generation++;drafts.clear();signature='';render(true);chrome.storage.session.set({['fill-profile:'+getTabId()]:$('fill-profile').value}).catch(()=>{});};
+  $('fill-profile').onchange=()=>{generation++;signature='';render(true);chrome.storage.session.set({['fill-profile:'+getTabId()]:$('fill-profile').value}).catch(()=>{});};
   $('scan-fields').onclick=()=>scan({reloadProfiles:true});
   $('enable-form').onclick=async()=>{
     try {if(permissions.length&&await chrome.permissions.request({origins:permissions}))await scan();}
@@ -108,7 +106,12 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile}) {
       if((await chrome.tabs.get(getTabId())).url!==url)throw new Error('The page changed. Scan the new application before filling.');
       for(const snapshot of snapshots){
         if(version!==generation||!hasAccess())return;
-        const fields=rows().filter(f=>f.snapshot===snapshot&&f.automatic&&f.status!=='existing').map(f=>({id:f.id,value:drafts.get(f.key)||''}));
+        const [prepared]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[snapshot.documentId]},
+          func:request=>globalThis.einerGreenhouse?.prepareEducation(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,count:selected().education?.length||0}]});
+        if(version!==generation||!hasAccess())return;
+        if(!prepared?.result)throw new Error('The form changed. Scan again.');
+        snapshot.result=prepared.result;
+        const fields=rows().filter(f=>f.snapshot===snapshot&&f.automatic).map(f=>({id:f.id,...fieldValue(selected(),f)}));
         const [result]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[snapshot.documentId]},
           func:request=>globalThis.einerGreenhouse?.fill(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,fields}]});
         if(version!==generation||!hasAccess())return;

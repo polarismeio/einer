@@ -1,11 +1,13 @@
 // Runs in the extension's isolated world. No page messages, submissions or uploads.
 (() => {
-  if (globalThis.einerGreenhouse) return;
+  if (globalThis.einerGreenhouse?.version === 'phone-education-v1') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
+  let operation = 0;
+  globalThis.chrome?.runtime?.onMessage.addListener(message=>{if(message?.type==='einer-history-reset')operation++;});
   function reset() {
     if (pageUrl === location.href) return;
-    pageUrl = location.href; documentKey = crypto.randomUUID(); sequence = 0;
+    operation++; pageUrl = location.href; documentKey = crypto.randomUUID(); sequence = 0;
     elements = new Map(); ids = new WeakMap(); filled = new WeakMap();
   }
   function visible(el) {
@@ -28,6 +30,11 @@
       'website':'website','portfolio':'website','website or portfolio link':'website','website url':'website','github':'github','github url':'github',
       'location':'location','current location':'location','location (city)':'location',
     };
+    if (/^(?:country|country code|phone country code|dial code)$/.test(normalized) &&
+        (el.id === 'country' || /phone|dial|country_code/.test(el.id+' '+el.name) || el.closest('.phone-input,.phone-field'))) return 'phoneCountry';
+    const education = {'school':'institution','university':'institution','school / university':'institution','institution':'institution',
+      'degree':'degree','discipline':'discipline','field of study':'discipline','major':'discipline','gpa':'gpa'};
+    if (education[normalized]) return education[normalized];
     if (names[normalized]) return names[normalized];
     // Legacy Greenhouse controls sometimes omit labels but retain standard identifiers.
     if (!el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) {
@@ -44,56 +51,179 @@
   }
   function controls() {
     return [...new Set(roots().flatMap(form => [...form.querySelectorAll('input,textarea,select,[role="combobox"]')]))].filter(el =>
-      !['hidden','file','password','submit','reset','button','image'].includes(el.type) && visible(el) &&
+      !['hidden','file','password','submit','reset','button','image'].includes(el.type) && (el.getAttribute('role')==='combobox' ? visible(shell(el)) : visible(el)) &&
       // React-select uses an unlabelled proxy input to implement native required validation.
       !(!el.id && !el.name && !el.labels?.length && el.closest('[class*="select-shell"]') && el.getAttribute('role') !== 'combobox') &&
       !(el.getAttribute('role') === 'combobox' && el.querySelector('input[role="combobox"]')));
   }
+  const educationKinds = new Set(['institution','degree','discipline','gpa']);
+  const comboKinds = new Set(['phoneCountry','institution','degree','discipline']);
+  const normalize = value => clean(value).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  function indexOfEducation(el,key) {
+    const explicit=(el.id+' '+el.name).match(/--(\d+)|educations?\]\[(\d+)\]|educations?_(\d+)_/);
+    return explicit ? Number(explicit[1]||explicit[2]||explicit[3]||0) : Math.max(0,controls().filter(e=>kind(e,label(e))===key).indexOf(el));
+  }
+  const shell = el => el.closest('.select-shell') || el.closest('.select__container') || el.parentElement;
+  const isCombo = el => el.getAttribute('role') === 'combobox';
+  function selected(el) {
+    if(el.tagName==='SELECT')return el.value ? {text:clean(el.selectedOptions[0]?.textContent),token:el.value} : {text:'',token:''};
+    if(isCombo(el)) {
+      const option=shell(el)?.querySelector('.select__single-value,[class*="-singleValue"]');
+      const flag=[...option?.querySelector('.iti__flag')?.classList||[]].find(c=>/^iti__[a-z]{2}$/.test(c));
+      const country=flag?.slice(5)||'';
+      return {text:clean(option?.textContent),token:(country?country+':':'')+clean(option?.textContent),country};
+    }
+    return {text:el.value||'',token:el.type==='tel'?(/^[+0-9\s().-]+$/.test(el.value||'')?(el.value||'').replace(/[^0-9+]/g,''):(el.value||'')):el.value||''};
+  }
   function describe(el) {
     let id = ids.get(el); if (!id) { id = String(++sequence); ids.set(el,id); elements.set(id,el); }
-    const title = label(el), key = kind(el,title);
-    const automatic = Boolean(key && el.tagName === 'INPUT' && ['text','email','tel','url'].includes(el.type) && el.getAttribute('role') !== 'combobox' && !el.getAttribute('aria-autocomplete'));
-    const unavailable = el.disabled || el.readOnly;
-    const own = filled.get(el);
-    const valid = (!el.validity || el.validity.valid) && el.getAttribute('aria-invalid') !== 'true';
-    const success = Boolean(own && el.value === own.value && valid);
-    const occupied = el.type === 'checkbox' || el.type === 'radio' ? el.checked : Boolean(el.value);
-    return {id,label:title.replace(/\*+\s*$/,''),kind:key,required:el.required || el.getAttribute('aria-required') === 'true' || /\*/.test(title),
-      automatic:automatic && !unavailable,status:success?'filled':unavailable?'unavailable':!automatic?'manual':own && el.value===own.value?'failed':occupied?'existing':'empty',
+    const title=label(el), key=kind(el,title), choice=isCombo(el)||el.tagName==='SELECT';
+    const automatic=Boolean(key && (choice ? comboKinds.has(key) : el.tagName==='INPUT' && ['text','email','tel','url','number'].includes(el.type) && !el.getAttribute('aria-autocomplete')));
+    const unavailable=el.disabled||el.readOnly, own=filled.get(el), current=selected(el);
+    const valid=(!el.validity||el.validity.valid) && el.getAttribute('aria-invalid')!=='true';
+    const success=Boolean(own?.token && current.token===own.token && valid);
+    const occupied=el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
+    return {id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
+      required:el.required||el.getAttribute('aria-required')==='true'||/\*/.test(title),automatic:automatic&&!unavailable,
+      status:success?'filled':unavailable?'unavailable':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
-      message:unavailable?'Unavailable on this page':!automatic?'Complete on the job page':occupied&&!success?'Existing value preserved':''};
+      message:own?.error || (own?.token===current.token&&!valid?'The page reports a validation error. Update Profile.':'') || (unavailable?'Unavailable on this page':!automatic?'Complete on the job page':occupied&&!success?'Existing value preserved':'')};
   }
   function scan() {
     reset();
     const fields = controls().map(describe);
+    const splitPhone=fields.some(field=>field.kind==='phoneCountry');
+    fields.forEach(field=>{field.splitPhone=splitPhone;});
     const children = [...document.querySelectorAll('iframe[src]')].filter(visible).flatMap(frame => {
       try { const url = new URL(frame.src); return ['http:','https:'].includes(url.protocol) ? [url.href] : []; } catch {return [];}
     });
     const frames = children.filter(url => { const parsed = new URL(url); return parsed.protocol === 'https:' && hosts.has(parsed.hostname); });
     return {documentKey,url:pageUrl,supported:hosts.has(location.hostname),fields,frames,children};
   }
-  async function fill(request) {
-    reset();
-    if (request.documentKey !== documentKey || request.url !== pageUrl) throw new Error('The application changed. Scan its fields again.');
-    const available = new Set(controls());
-    for (const item of request.fields || []) {
-      if (location.href !== pageUrl) break;
-      const el = elements.get(item.id);
-      if (!el || !available.has(el) || !visible(el) || !describe(el).automatic || typeof item.value !== 'string' || !item.value.trim() || item.value.length > 2048) continue;
-      const own = filled.get(el);
-      if (el.value && (!own || el.value !== own.value)) continue;
-      if (el.maxLength >= 0 && item.value.length > el.maxLength) continue;
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-      setter.call(el,item.value);
-      filled.set(el,{value:item.value,owner:request.owner});
-      el.dispatchEvent(new Event('input',{bubbles:true}));
-      el.dispatchEvent(new Event('change',{bubbles:true}));
-      el.dispatchEvent(new FocusEvent('blur',{bubbles:false}));
-      el.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));
+  const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
+  function validRequest(request,version) {return location.href===request.url && documentKey===request.documentKey && operation===version;}
+  function setText(el,value,blur=true) {
+    const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);
+    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+    if(blur){el.dispatchEvent(new FocusEvent('blur',{bubbles:false}));el.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));}
+  }
+  function degreeNames(value) {
+    const key=normalize(value), names=[value];
+    if (/^(bsc|bs|ba|beng|be|btech|bba)$/.test(key)||key.startsWith('bachelor'))names.push("Bachelor's Degree");
+    if (/^(msc|ms|ma|meng|mtech)$/.test(key)||/^masterof(?:science|arts|engineering)/.test(key))names.push("Master's Degree");
+    if(key==='mba'||key.startsWith('masterofbusinessadministration'))names.push('Master of Business Administration (M.B.A.)');
+    if(key==='phd'||key==='doctorofphilosophy'||key==='doctorate')names.push('Doctor of Philosophy (Ph.D.)');
+    if(/^(aa|as|aas)$/.test(key)||key.startsWith('associate'))names.push("Associate's Degree");
+    return names;
+  }
+  function matching(options,item,key) {
+    if(key==='phoneCountry') {
+      if(!item.country)return [];
+      const iso=item.country.toLowerCase();
+      return options.filter(option=>option.value?.toLowerCase()===iso || option.dataset.countryCode===iso || option.querySelector('.iti__'+iso) ||
+        normalize(option.textContent)===normalize(new Intl.DisplayNames(['en'],{type:'region'}).of(item.country)+item.code));
     }
-    // React and native validation must retain the entered value before reporting success.
-    await new Promise(resolve => setTimeout(resolve,500));
+    for(const name of key==='degree'?degreeNames(item.value):[item.value]) {
+      const hits=options.filter(option=>normalize(option.textContent)===normalize(name));
+      if(hits.length)return hits;
+    }
+    return [];
+  }
+  function optionsFor(el) {
+    const control=el.getAttribute('aria-controls')||el.getAttribute('aria-owns');
+    const list=control?.split(/\s+/).map(id=>document.getElementById(id)).find(Boolean) || document.getElementById('react-select-'+el.id+'-listbox') || shell(el);
+    return [...list?.querySelectorAll('[role="option"]')||[]].filter(option=>visible(option)&&option.getAttribute('aria-disabled')!=='true');
+  }
+  async function choose(el,item,key,request,version) {
+    if(key==='phoneCountry'&&!item.country)return 'Choose the phone country in Profile.';
+    if(el.tagName==='SELECT') {
+      const hits=matching([...el.options].filter(o=>o.value&&!o.disabled),item,key);
+      if(hits.length!==1)return 'No unique matching option. Update Profile or choose on the page.';
+      setText(el,hits[0].value);return '';
+    }
+    const oldQuery=el.value, candidates=key==='degree'?degreeNames(item.value):[item.value];
+    const query=key==='phoneCountry'?new Intl.DisplayNames(['en'],{type:'region'}).of(item.country):candidates.at(-1);
+    el.scrollIntoView({block:'center',behavior:'instant'});
+    await pause(200);
+    if(!validRequest(request,version))return 'Filling cancelled.';
+    el.focus({preventScroll:true});
+    const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
+    if(el.getAttribute('aria-expanded')!=='true') {
+      if(toggle)toggle.click();
+      else el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+    }
+    await pause(100);
+    if(!validRequest(request,version))return 'Filling cancelled.';
+    setText(el,query,false);
+    el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+    el.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+    const deadline=Date.now()+6500;
+    while(Date.now()<deadline && validRequest(request,version) && el.isConnected) {
+      const hits=matching(optionsFor(el),item,key);
+      if(hits.length===1) {hits[0].dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));hits[0].click();el.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',code:'Escape',bubbles:true}));await pause(250);return '';}
+      if(hits.length>1)break;
+      await pause(150);
+    }
+    if(el.isConnected && validRequest(request,version)) {
+      setText(el,oldQuery,false);el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));el.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',code:'Escape',bubbles:true}));el.blur();
+    }
+    return 'No unique matching option. Update Profile or choose on the page.';
+  }
+  async function prepareEducation(request) {
+    reset();const version=operation;
+    if(!validRequest(request,version))throw new Error('The application changed. Scan again.');
+    const count=Math.min(Math.max(0,request.count||0),20);
+    for(let i=0;i<count;i++) {
+      if(!validRequest(request,version))break;
+      const schools=controls().filter(el=>kind(el,label(el))==='institution');
+      if(schools.length>=count)break;
+      const container=schools[0]?.closest('.education--container');
+      const button=container?.querySelector('button.add-another-button');
+      if(!button||button.type!=='button'||!visible(button)||button.disabled)break;
+      const before=schools.length;button.click();await pause(250);
+      if(controls().filter(el=>kind(el,label(el))==='institution').length<=before)break;
+    }
     return scan();
   }
-  globalThis.einerGreenhouse = {scan,fill};
+  async function fill(request) {
+    reset();const version=operation;
+    if(!validRequest(request,version))throw new Error('The application changed. Scan its fields again.');
+    const items=[...request.fields||[]];
+    // Country is filled before the separate phone input, regardless of DOM order.
+    items.sort((a,b)=>(elements.get(a.id)&&kind(elements.get(a.id),label(elements.get(a.id)))==='phoneCountry'?0:1)-(elements.get(b.id)&&kind(elements.get(b.id),label(elements.get(b.id)))==='phoneCountry'?0:1));
+    for(const item of items) {
+      if(!validRequest(request,version))break;
+      const el=elements.get(item.id);
+      if(!el||!controls().includes(el)||!describe(el).automatic||typeof item.value!=='string'||!item.value.trim()||item.value.length>2048)continue;
+      const own=filled.get(el), current=selected(el), description=describe(el), key=description.kind;
+      if(current.token && (!own?.token||current.token!==own.token))continue;
+      if(educationKinds.has(key)&&key!=='institution') {
+        const school=controls().find(e=>kind(e,label(e))==='institution'&&indexOfEducation(e,'institution')===description.educationIndex);
+        if(school&&selected(school).text&&normalize(selected(school).text)!==normalize(item.institution||'')) {
+          filled.set(el,{error:'The selected school differs from Profile. Review this education entry.'});continue;
+        }
+      }
+      if(key==='phone') {
+        const country=controls().find(e=>kind(e,label(e))==='phoneCountry');
+        if(country) {
+          const entry=items.find(x=>elements.get(x.id)===country), actual=selected(country);
+          const countryOK=entry && actual.token && matching([{textContent:actual.text,value:country.tagName==='SELECT'?country.value:'',dataset:{countryCode:actual.country},querySelector:()=>null}],entry,'phoneCountry').length===1;
+          if(!countryOK){filled.set(el,{error:'Select the matching phone country before filling the number.'});continue;}
+        }
+      }
+      let error='';
+      if(isCombo(el)||el.tagName==='SELECT')error=await choose(el,item,key,request,version);
+      else {if(el.maxLength>=0&&item.value.length>el.maxLength)continue;setText(el,item.value);}
+      if(!validRequest(request,version))break;
+      await pause(250);
+      const actual=selected(el);
+      const retained=isCombo(el)||el.tagName==='SELECT'?Boolean(actual.token)&&matching([{textContent:actual.text,value:el.tagName==='SELECT'?el.value:'',dataset:{countryCode:actual.country},querySelector:()=>null}],item,key).length===1:
+        (el.type==='tel'?actual.token===item.value.replace(/[^0-9+]/g,''):actual.token===item.value);
+      if(!retained&&!error)error='The page did not retain this value. Review the field.';
+      filled.set(el,{value:item.value,token:retained&&!error?actual.token:'',owner:request.owner,error});
+    }
+    await pause(300);return scan();
+  }
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'phone-education-v1'};
 })();

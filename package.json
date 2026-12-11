@@ -7,6 +7,7 @@
     "build": "node scripts/build.mjs"
   },
   "dependencies": {
+    "libphonenumber-js": "1.13.18",
     "pdfjs-dist": "6.5.438"
   }
 }
