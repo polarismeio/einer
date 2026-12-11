@@ -16,9 +16,10 @@ await writeFile(ext+'/backend.js',backend.replace('  let response;',`
   if(path==='/applications/search')return {state:'ready',results:[]};
  }
  let response;`));
-const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.host_permissions.push('https://job-boards.greenhouse.io/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
+const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));assert(manifest.optional_permissions.includes('downloads'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://job-boards.greenhouse.io/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/popup.js',`const originalQuery=chrome.tabs.query.bind(chrome.tabs);chrome.tabs.query=async q=>q.active&&q.currentWindow?originalQuery({url:'https://job-boards.greenhouse.io/*'}):originalQuery(q);\n`+await readFile(ext+'/popup.js','utf8'));
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
+const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,acceptDownloads:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
+c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
@@ -26,28 +27,54 @@ try{
  await job.goto('https://job-boards.greenhouse.io/fixture/jobs/1');
  const p=await c.newPage();await p.goto(new URL('popup.html',worker.url()).href);
  await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
- await p.locator('#application-tab').click();await p.waitForFunction(()=>!document.querySelector('#resume-attach').disabled);
+ await p.locator('#application-tab').click();await p.waitForFunction(()=>!document.querySelector('#resume-download').disabled);
+ assert(await p.locator('#resume-attach').isDisabled());
+ await p.evaluate(()=>{globalThis.originalRequest=chrome.permissions.request;chrome.permissions.request=async()=>false;});
+ await p.locator('#resume-download').click();
+ await p.waitForFunction(()=>document.querySelector('#resume-status').textContent.includes('Allow downloads'));
+ assert.equal(await worker.evaluate(()=>globalThis.resumeDownloads||0),0);
+ await p.evaluate(()=>{chrome.permissions.request=globalThis.originalRequest;});
+ await p.locator('#resume-download').click();
+ await p.waitForFunction(()=>document.querySelector('#resume-status').textContent.includes('Saved in Downloads/Einer'));
+ assert.equal(await worker.evaluate(()=>globalThis.resumeDownloads),1);
+ const saved=await p.evaluate(async()=>{
+  const {localResume}=await import('./local-resume.js');
+  const record=await localResume('winter@astra.ai','fixture-file');
+  if(await localResume('other@astra.ai','fixture-file'))throw Error('Owner isolation failed');
+  return record;
+ });
+ assert.equal(saved.base64,file.base64);
+ assert.equal((await readFile(saved.downloadPath)).toString(),'%PDF-fixture');
+ assert.equal(await worker.evaluate(async id=>(await chrome.downloads.search({id}))[0].state,saved.downloadId),'complete');
+ // Popup reload preserves the locally saved copy.
+ await p.reload();await p.locator('#application-tab').click();
+ await p.waitForFunction(()=>!document.querySelector('#resume-attach').disabled);
  assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);
- await job.bringToFront();await p.evaluate(()=>document.querySelector('#resume-attach').click());
- await worker.evaluate(()=>new Promise(resolve=>{const timer=setInterval(()=>{if(globalThis.resumeStarted){clearInterval(timer);resolve();}},20)}));
- const other=await c.newPage();await other.goto('about:blank');
+ // Inactive job tabs cannot receive a file.
+ await p.evaluate(()=>document.querySelector('#resume-attach').click());
  await p.waitForFunction(()=>document.querySelector('#resume-status').textContent.includes('tab or session changed'));
  assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);
- await other.close();await job.bringToFront();
- await p.evaluate(()=>document.querySelector('#resume-attach').click());
+ await job.bringToFront();await p.evaluate(()=>document.querySelector('#resume-attach').click());
  await p.waitForFunction(()=>document.querySelector('#resume-status').textContent.includes('selected on the page'));
  assert.equal(await job.evaluate(()=>window.received),'Resume.pdf');
  assert.equal(await job.locator('#resume').evaluate(el=>el.files[0].size),12);
  assert.equal(await job.locator('#cover').evaluate(el=>el.files.length),0);assert(!await job.evaluate(()=>window.submitted));
  // The same explicit action cannot overwrite a file already on the form.
- const before=await worker.evaluate(()=>globalThis.resumeDownloads);
+ const before=await worker.evaluate(()=>globalThis.resumeDownloads);assert.equal(before,1);
  const snapshot=await job.evaluate(()=>globalThis.einerGreenhouse); // Isolated-world state is not exposed to the page.
  assert.equal(snapshot,undefined);
  await p.evaluate(()=>document.querySelector('#scan-fields').click());await p.waitForTimeout(300);
  assert(await p.locator('#resume-attach').isDisabled());assert.equal(await worker.evaluate(()=>globalThis.resumeDownloads),before);
+ // Another application reuses the local copy without contacting Drive.
+ await job.reload();await job.bringToFront();
+ await p.evaluate(()=>document.querySelector('#scan-fields').click());
+ await p.waitForFunction(()=>!document.querySelector('#resume-attach').disabled);
+ await p.evaluate(()=>document.querySelector('#resume-attach').click());
+ await job.waitForFunction(()=>window.received==='Resume.pdf');
+ assert.equal(await worker.evaluate(()=>globalThis.resumeDownloads),1);
  // A text-only application must not receive a file, nor can a cover-letter-only form qualify.
  await job.evaluate(()=>document.querySelector('#resume').remove());
  await p.evaluate(()=>document.querySelector('#scan-fields').click());await p.waitForTimeout(300);
  assert(await p.locator('#resume-attach').isDisabled());
- console.log('PASS: explicitly selected Drive PDF reaches only the Resume/CV field; no overwrite, cover-letter attachment or submission.');
+ console.log('PASS: one local download, popup reload, owner isolation, repeat attachment without Drive download; explicitly selected Drive PDF reaches only the Resume/CV field; no overwrite, cover-letter attachment or submission.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true})}
