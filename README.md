@@ -120,3 +120,9 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 -L 127.0.0.
 Use the existing tunnel if these forwards are already active. In the Google Cloud project used by Einer, enable both Drive API and Gmail API and, while the OAuth app is in Testing, add each account as a test user. Keep `http://localhost:18765/oauth/google/callback` as the configured authorized redirect. Consent and any Google account approval must be completed by the account owner.
 
 Validation: `node --test tests/*.test.js`, `npm run build`, and `qa/google-connections.mjs` (two isolated Chrome contexts with mocked Google consent/API responses).
+
+### Instant popup status
+
+Reopening Einer restores the last selected tab, account and Google connection statuses, local profiles, and the last application display for the same browser tab and URL. Session validation and live status checks run in the background, updating the existing view when they finish. Cached data is display-only: protected controls wait for session validation, and filling still rescans/verifies the live page. A temporary network failure preserves the saved view; an expired/revoked session or sign-out clears it. Status is stored locally in extension-origin IndexedDB, bound to the current Astra session, and never synchronized across Chrome profiles.
+
+Browser regression checks: `qa/popup-cache.mjs` holds network responses to verify immediate rendering, background updates, offline display, expiry clearing and rejection of stale writes after session replacement. `qa/popup-state.mjs` verifies tab, expansion and scroll restoration.

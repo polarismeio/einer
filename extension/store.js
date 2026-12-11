@@ -18,6 +18,11 @@ const database = new Promise((resolve, reject) => {
 
 export async function listProfiles() {
   await requireAccess();
+  return cachedProfiles();
+}
+
+// Read-only display before background session validation completes.
+export async function cachedProfiles() {
   const db = await database;
   return new Promise((resolve, reject) => {
     const request = db.transaction("profiles").objectStore("profiles").getAll();

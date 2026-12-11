@@ -1,10 +1,11 @@
 import {readView,saveView} from './popup-view.js';
+import {sessionStatus} from './connection.js';
 import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
 import {setupAutofill} from "./autofill.js";
 import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications, googleConnections, googleConnectionAction } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
-import { deleteProfile, renameProfile, listProfiles, saveProfile, updateProfile } from "./store.js";
+import { deleteProfile, renameProfile, listProfiles, cachedProfiles, saveProfile, updateProfile } from "./store.js";
 
 // The connection closes automatically when Chrome closes the popup.
 let popupConnection;
@@ -49,14 +50,30 @@ const expandedProfiles = new Set(viewState.expanded);
 const restoredScroll=new Set();
 let editingProfileId = null;
 let authenticated = false;
+let preview = false;
+let statusSession = null;
+let uiEpoch = 0;
+let googleBusy = false;
 let authCheck = false;
 let historyVersion = 0;
 let historyUrl = "";
 let historyTimer;
 const tabNames = ["application", "profile", "settings"];
-const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onRender:()=>restoreScroll('application')});
+const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
 
 function lockWorkspace() {
+  uiEpoch++;
+  preview = false;
+  if (statusSession) void sessionStatus(statusSession,null).catch(()=>{});
+  statusSession = null;
+  googleBusy = false;
+  for (const service of ["drive","gmail"]) {
+    $("google-"+service+"-status").textContent = "Checking connection…";
+    $("google-"+service+"-connect").disabled = true;
+    $("google-"+service+"-disconnect").hidden = true;
+  }
+  $("google-feedback").hidden = true;
+  setPendingAccess(false);
   restoredScroll.clear();formUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
@@ -84,8 +101,10 @@ function lockWorkspace() {
 }
 window.addEventListener("astra-access-lost", () => {
   lockWorkspace();
-  $("backend-status").textContent = "Sign in again or check your server connection to continue.";
-  void showBackend().catch(() => {});
+  $("backend-form").hidden = false;
+  $("backend-disconnect").hidden = true;
+  $("backend-status").textContent = "Your session expired. Sign in again.";
+  void backendConnection(null).catch(()=>{});
 });
 
 function notify(text = "") {
@@ -172,7 +191,7 @@ $("attach").onclick = async () => {
 
 function persistView(){viewState.expanded=[...expandedProfiles];saveView(viewState);}
 function restoreScroll(id) {
- if(!authenticated||$(id).hidden||restoredScroll.has(id))return;
+ if((!authenticated&&!preview)||$(id).hidden||restoredScroll.has(id))return;
  const target=$(id==='profile'?'list-area':id);
  requestAnimationFrame(()=>{
   if($(id).hidden)return;
@@ -182,7 +201,7 @@ function restoreScroll(id) {
 for(const id of tabNames) {
  const target=$(id==='profile'?'list-area':id);
  target.addEventListener('scroll',()=>{
-  if(!authenticated||$(id).hidden||!restoredScroll.has(id))return;
+  if((!authenticated&&!preview)||$(id).hidden||!restoredScroll.has(id))return;
   viewState.scroll[id]=target.scrollTop;persistView();
  },{passive:true});
 }
@@ -196,14 +215,14 @@ async function initialTab() {
  }catch{return 'profile';}
 }
 function showTab(id,remember=true) {
-  if (!authenticated && id !== "settings") return;
+  if (!authenticated && !preview && id !== "settings") return;
   for (const name of tabNames) {
     const selected = name === id;
     $(name).hidden = !selected;
     $(name + "-tab").setAttribute("aria-selected", String(selected));
     $(name + "-tab").tabIndex = selected ? 0 : -1;
   }
-  if(remember&&authenticated){viewState.tab=id;persistView();}
+  if(remember&&(authenticated||preview)){viewState.tab=id;persistView();}
   if(id==='settings'||(id==='profile'&&($('profiles').childElementCount||!$('empty').hidden))||(id==='application'&&$('form-fields').childElementCount))restoreScroll(id);
   notify();
 }
@@ -219,30 +238,9 @@ for (const id of tabNames) {
   };
 }
 
-async function loadApplications(refresh = false) {
-  if (!authenticated || !Number.isInteger(activeTabId)) return;
-  void formUI.refresh();
-  const version = ++historyVersion;
-  $("history-section").hidden = true;
-  $("history-error").hidden = true;
-  $("refresh-applications").disabled = true;
+function paintHistory(data) {
   $("application-results").replaceChildren();
-  $("application-period").textContent = "";
-  $("application-status").textContent = "Checking Notion for applied jobs…";
-  try {
-    const tab = await chrome.tabs.get(activeTabId);
-    if (!/^https?:\/\//i.test(tab.url || "")) throw new Error("Open a job web page to check application history.");
-    let context = {url:tab.url, company:"", companyUrl:"", isJob:false};
-    try {
-      await chrome.scripting.executeScript({target:{tabId:activeTabId},files:["job-context.js"]});
-      const [result] = await chrome.scripting.executeScript({target:{tabId:activeTabId},func:()=>globalThis.einerJobContext?.()});
-      if (result?.result?.url === tab.url) context = result.result;
-    } catch { /* Exact saved URLs can still identify the company without page access. */ }
-    if (version !== historyVersion || !authenticated) return;
-    historyUrl = tab.url;
-    const data = await searchApplications(context, refresh);
-    if (version !== historyVersion || !authenticated) return;
-    if ((await chrome.tabs.get(activeTabId)).url !== historyUrl) { void loadApplications(); return; }
+  $("history-error").hidden = true;
     $("history-section").hidden = !data.results?.length;
     if (data.state === "unresolved") {
       $("history-error").textContent = data.message || "Could not identify the company for application history.";
@@ -261,6 +259,67 @@ async function loadApplications(refresh = false) {
       const date = document.createElement("small"); date.textContent = `Added · ${result.date || "Date not recorded"}`;
       card.append(title,profile,date);$("application-results").append(card);
     }
+}
+
+async function cacheApplicationFields(url) {
+  const config = statusSession;
+  if (!authenticated || !config || !Number.isInteger(activeTabId)) return;
+  const tab = await chrome.tabs.get(activeTabId).catch(()=>null);
+  if (!tab?.url || tab.url !== url || !authenticated) return;
+  const fields = [...$("form-fields").children].slice(0,250).map(card=>({
+    label:card.querySelector('.form-field-name')?.textContent || '',
+    value:card.querySelector('.field-value')?.textContent || '',
+    status:card.querySelector('.field-state')?.textContent || '',
+    success:Boolean(card.querySelector('.field-state.success')),
+  }));
+  const selected = $("fill-profile").selectedOptions[0];
+  await sessionStatus(config,{application:{tabId:tab.id,url:tab.url,fields,profileId:selected?.value || '',profileName:selected?.textContent || ''}}).catch(()=>{});
+}
+async function restoreApplication(cache,epoch) {
+  await tabReady;
+  const tab = await chrome.tabs.get(activeTabId).catch(()=>null);
+  if (!tab || epoch !== uiEpoch || !preview) return;
+  const matches = value => value?.tabId === tab.id && value.url === tab.url;
+  if (matches(cache.history)) {historyUrl=tab.url;paintHistory(cache.history.data);}
+  if (matches(cache.application)) {
+    const cached = cache.application;
+    const option=document.createElement('option');option.value=cached.profileId;option.textContent=cached.profileName;
+    $("fill-profile").replaceChildren(option);
+    $("form-fields").replaceChildren(...cached.fields.map(field=>{
+      const card=document.createElement('div');card.className='form-field';
+      const heading=document.createElement('div');heading.className='form-field-heading';
+      const label=document.createElement('span');label.className='form-field-name';label.textContent=field.label;
+      const state=document.createElement('span');state.className='field-state'+(field.success?' success':'');state.textContent=field.status;state.title='Last known status; checking the current page';
+      const value=document.createElement('p');value.className='field-value';value.textContent=field.value;
+      heading.append(label,state);card.append(heading,value);return card;
+    }));
+    $("fill-fields").disabled=true;
+    restoreScroll('application');
+  }
+}
+
+async function loadApplications(refresh = false) {
+  if (!authenticated || !Number.isInteger(activeTabId)) return;
+  void formUI.refresh();
+  const version = ++historyVersion;
+  $("history-error").hidden = true;
+  $("refresh-applications").disabled = true;
+  try {
+    const tab = await chrome.tabs.get(activeTabId);
+    if (!/^https?:\/\//i.test(tab.url || "")) throw new Error("Open a job web page to check application history.");
+    let context = {url:tab.url, company:"", companyUrl:"", isJob:false};
+    try {
+      await chrome.scripting.executeScript({target:{tabId:activeTabId},files:["job-context.js"]});
+      const [result] = await chrome.scripting.executeScript({target:{tabId:activeTabId},func:()=>globalThis.einerJobContext?.()});
+      if (result?.result?.url === tab.url) context = result.result;
+    } catch { /* Exact saved URLs can still identify the company without page access. */ }
+    if (version !== historyVersion || !authenticated) return;
+    historyUrl = tab.url;
+    const data = await searchApplications(context, refresh);
+    if (version !== historyVersion || !authenticated) return;
+    if ((await chrome.tabs.get(activeTabId)).url !== historyUrl) { void loadApplications(); return; }
+    paintHistory(data);
+    if (statusSession) void sessionStatus(statusSession,{history:{tabId:activeTabId,url:historyUrl,data}}).catch(()=>{});
   } catch (error) {
     if (version === historyVersion) {
       $("history-error").textContent = error.message || "Could not load application history. Reopen Application to retry.";
@@ -270,7 +329,7 @@ async function loadApplications(refresh = false) {
 }
 $("refresh-applications").onclick = () => void loadApplications(true);
 chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (tabId !== activeTabId || !change.url || !authenticated) return;
+  if (tabId !== activeTabId || !change.url || (!authenticated && !preview)) return;
   historyVersion++;
   formUI.reset();
   $("history-section").hidden = true;
@@ -281,9 +340,10 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
   historyTimer = setTimeout(() => void loadApplications(), 400);
 });
 
-async function refreshProfiles() {
-  const profiles = await listProfiles();
-  if (!authenticated) return;
+async function refreshProfiles(cached = false) {
+  const epoch = uiEpoch;
+  const profiles = await (cached ? cachedProfiles() : listProfiles());
+  if (epoch !== uiEpoch || (!authenticated && !(cached && preview))) return;
   const cards = profiles.map(profile => {
     const card = document.createElement("article");
     card.className = "profile-card";
@@ -598,11 +658,25 @@ $("form").onsubmit = async e => {
 
 const tabReady=initTabControls().catch(() => notify("Tab controls are unavailable."));
 
+function setPendingAccess(pending) {
+  document.querySelector("main").setAttribute("aria-busy",String(pending));
+  for (const id of ["account-features","composer","profiles","application"]) $(id).inert = pending;
+  $("attach").disabled = pending || !attachmentKey;
+}
+function showWorkspace(identity) {
+  document.querySelector(".attach-row").hidden = false;
+  document.querySelector("nav").hidden = false;
+  $("account-features").hidden = false;
+  $("settings-heading").textContent = "Settings";
+  $("backend-status").textContent = `Signed in as ${identity.email}.`;
+}
 async function showBackend() {
   if (authCheck) return;
   authCheck = true;
+  const epoch = uiEpoch;
   try {
     const config = await backendConnection();
+    if (epoch !== uiEpoch) return;
     $("backend-form").hidden = Boolean(config);
     $("backend-disconnect").hidden = !config;
     if (!config) {
@@ -610,30 +684,54 @@ async function showBackend() {
       $("backend-status").textContent = "Sign in with your Astra administrator account. Pin/Unpin is available without signing in.";
       return;
     }
+    statusSession = config;
+    if (!authenticated && !preview) {
+      const cache = await sessionStatus(config).catch(()=>null);
+      if (epoch !== uiEpoch) return;
+      if (cache?.identity?.email) {
+        preview = true;
+        showWorkspace(cache.identity);
+        if (cache.google) paintGoogleConnections(cache.google);
+        setPendingAccess(true);
+        showTab(viewState.tab || "profile",false);
+        document.body.removeAttribute("data-starting");
+        void refreshProfiles(true);
+        void restoreApplication(cache,epoch);
+      }
+    }
     try {
       const identity = await requireAccess();
+      if (epoch !== uiEpoch) return;
       const newlySignedIn = !authenticated;
+      const hadPreview = preview;
       authenticated = true;
-      document.querySelector(".attach-row").hidden = false;
-      document.querySelector("nav").hidden = false;
-      $("account-features").hidden = false;
-      $("settings-heading").textContent = "Settings";
-      $("attach").disabled = !attachmentKey;
-      $("backend-status").textContent = `Signed in as ${identity.email}.`;
+      preview = false;
+      showWorkspace(identity);
+      setPendingAccess(false);
+      await sessionStatus(config,{identity:{email:identity.email}}).catch(()=>{});
       void refreshGoogleConnections();
       if (newlySignedIn) {
-        showTab(await initialTab());
+        if (!hadPreview) showTab(await initialTab());
         document.body.removeAttribute('data-starting');
         await refreshProfiles();void loadApplications();
       }
     } catch (error) {
-      lockWorkspace();
+      if (epoch !== uiEpoch) return;
+      if ((await backendConnection())?.token !== config.token) {setTimeout(()=>void showBackend(),0);return;}
       if (error.status === 401 || error.status === 403) {
+        lockWorkspace();
         await backendConnection(null);
         $("backend-form").hidden = false;
         $("backend-disconnect").hidden = true;
+        $("backend-status").textContent = error.message;
+      } else if (preview || authenticated) {
+        authenticated = false; preview = true;
+        setPendingAccess(true);
+        notify("Could not refresh. Showing saved status.");
+      } else {
+        lockWorkspace();
+        $("backend-status").textContent = error.message;
       }
-      $("backend-status").textContent = error.message;
     }
   } finally { authCheck = false;document.body.removeAttribute("data-starting"); }
 }
@@ -653,7 +751,13 @@ $("backend-form").onsubmit = async event => {
 $("backend-disconnect").onclick = async () => {
   lockWorkspace();
   $("backend-disconnect").disabled = true;
-  try { await signOut(); await showBackend(); }
+  try {
+    await signOut();
+    $("backend-form").hidden = false;
+    $("backend-disconnect").hidden = true;
+    $("backend-status").textContent = "Sign in with your Astra administrator account.";
+    await showBackend();
+  }
   catch (error) { $("backend-status").textContent = error.message; }
   finally { $("backend-disconnect").disabled = false; }
 };
@@ -661,13 +765,7 @@ showBackend().catch(() => notify("Could not load Astra sign-in settings."));
 
 setInterval(() => showBackend().catch(() => lockWorkspace()), 30000);
 
-let googleBusy = false;
-async function refreshGoogleConnections() {
-  if (!authenticated || googleBusy) return;
-  googleBusy = true;
-  try {
-    const state = await googleConnections();
-    if (!authenticated) return;
+function paintGoogleConnections(state) {
     for (const service of ["drive", "gmail"]) {
       const account = state[service];
       $("google-" + service + "-status").textContent = account.connected ? account.email : account.pending ? "Waiting for Google authorization…" : "Not connected";
@@ -680,25 +778,40 @@ async function refreshGoogleConnections() {
       $("google-feedback").hidden = false;
       $("google-feedback").textContent = "Google authentication needs server configuration.";
     }
+ }
+async function refreshGoogleConnections() {
+  if (!authenticated || googleBusy) return;
+  googleBusy = true;
+  const epoch = uiEpoch;
+  const config = statusSession;
+  try {
+    const state = await googleConnections();
+    if (!authenticated || epoch !== uiEpoch) return;
+    paintGoogleConnections(state);
+    if (config) await sessionStatus(config,{google:state}).catch(()=>{});
   } catch (error) {
+    if (epoch !== uiEpoch || !authenticated) return;
     $("google-feedback").hidden = false;
     $("google-feedback").textContent = error.message;
-  } finally { googleBusy = false; }
+  } finally { if (epoch === uiEpoch) googleBusy = false; }
 }
 for (const service of ["drive", "gmail"]) {
   for (const action of ["connect", "disconnect"]) {
     $("google-" + service + "-" + action).onclick = async () => {
-      if (googleBusy) return;
+      if (googleBusy || !authenticated) return;
       googleBusy = true;
+      const actionEpoch = uiEpoch;
       const buttons = document.querySelectorAll(".google-actions button");
       buttons.forEach(button => button.disabled = true);
       $("google-feedback").hidden = false;
       $("google-feedback").textContent = action === "connect" ? "Opening Google…" : "Disconnecting…";
       try {
         await googleConnectionAction(service, action);
+        if (actionEpoch !== uiEpoch) return;
         $("google-feedback").textContent = action === "connect" ? "Choose your Google account, then return here." : "Disconnected from this Chrome profile. Drive files are retained.";
-      } catch (error) { $("google-feedback").textContent = error.message; }
+      } catch (error) { if (actionEpoch === uiEpoch) $("google-feedback").textContent = error.message; }
       finally {
+        if (actionEpoch !== uiEpoch) return;
         googleBusy = false;
         buttons.forEach(button => button.disabled = false);
         await refreshGoogleConnections();
