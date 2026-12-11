@@ -20,6 +20,7 @@ try {
    const data=route.request().postDataJSON();saves.push(data);return route.fulfill({json:{ok:true,sourceDigest:data.sourceDigest||'c'.repeat(64)}});
   }
   if(path==='/google/connections')return route.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
+  if(path==='/jobs/status')return route.fulfill({json:{saved:false}});
   if(path==='/drive/resume')return route.fulfill({json:{connected:false,file:null}});
   throw Error(path);
  });

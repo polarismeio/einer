@@ -28,7 +28,7 @@ export function setupResume({hasAccess,getTabId}) {
     for(const field of found?.result?.fields||[])targets.push({documentId:snapshot.documentId,url:found.result.url,documentKey:found.result.documentKey,field});
    }catch{/* A frame may have navigated during the scan. */}
   }
-  if(targets.length===0)$('resume-status').textContent='No Resume/CV field found. Open the application form and scan again.';
+  if(targets.length===0)$('resume-status').textContent='No Resume/CV field found. Open the application form and reopen Einer.';
   else if(targets.length>1)$('resume-status').textContent='Multiple Resume/CV fields found. Choose the correct field on the page manually.';
   else if(targets[0].field.filename)$('resume-status').textContent='On the page: '+targets[0].field.filename+'. Review its upload status.';
   else if($('resume-status').textContent.startsWith('No Resume/CV')||$('resume-status').textContent.startsWith('On the page:'))$('resume-status').textContent='';

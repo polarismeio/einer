@@ -9,13 +9,16 @@
 <body data-starting>
   <header>
     <h1><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Einer</h1>
+    <div class="header-actions">
+    <button id="attach" aria-label="Save this job to Notion" aria-pressed="false" hidden disabled><span aria-hidden="true">+</span><b>Attach</b></button>
     <label class="pin-control">
       <span id="pin-label">Pin</span>
       <input id="pin" type="checkbox" role="switch" aria-label="Pin Einer on websites" disabled>
     </label>
+    </div>
   </header>
   <div class="attach-row" hidden>
-    <button id="attach" aria-label="Attach Einer to this tab" aria-pressed="false" disabled><span aria-hidden="true">+</span><b>Attach</b></button>
+    <button id="apply" type="button" disabled>Apply</button>
   </div>
   <nav hidden role="tablist" aria-label="Workspace">
     <button id="application-tab" role="tab" aria-selected="false" aria-controls="application" tabindex="-1">Application</button>
@@ -32,9 +35,9 @@
       </div>
       <p id="history-error" role="status" hidden></p>
       <div id="application-form-fields">
-        <div class="application-heading"><h2>Application fields</h2><button id="scan-fields" type="button">Scan fields</button></div>
+        <div class="application-heading"><h2>Application fields</h2></div>
         <label class="field" for="fill-profile">Use profile</label>
-        <div class="fill-controls"><select id="fill-profile" aria-label="Profile for autofill"></select><button id="fill-fields" type="button" disabled>Fill fields</button></div>
+        <div class="fill-controls"><select id="fill-profile" aria-label="Profile for autofill"></select></div>
         <p id="form-status" role="status"></p>
         <button id="enable-form" type="button" hidden>Enable embedded Greenhouse form</button>
         <div id="verification-controls" hidden><h3>Security code</h3><button type="button" id="verification-fill" disabled>Fill code from Gmail</button><p id="verification-status" role="status"></p></div>
@@ -97,6 +100,8 @@
       </form>
       <button type="button" id="backend-disconnect" hidden>Sign out</button>
       <div id="account-features" hidden>
+      <button id="enable-job-pages" type="button" hidden>Enable job-page access</button>
+      <p id="job-page-access-status" class="privacy"></p>
       <h3>Google accounts</h3>
       <p class="privacy">Accounts for this Chrome profile.</p>
       <div class="google-connection">

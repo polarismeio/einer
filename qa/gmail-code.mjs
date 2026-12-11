@@ -10,6 +10,7 @@ await writeFile(ext+'/backend.js',backend.replace('  let response;',`
   if(path==='/api/auth/session')return {email:'winter@astra.ai'};
   if(path==='/health'||path==='/api/auth/logout')return {ok:true};
   if(path==='/google/connections')return {configured:true,drive:{connected:false},gmail:{connected:true,email:'owner@example.test'}};
+  if(path==='/jobs/status')return {saved:false};
   if(path==='/drive/resume')return {connected:false,file:null};
   if(path==='/gmail/greenhouse-code'){
    const data=JSON.parse(file);if(data.email!=='owner@example.test'||data.company!=='Acme')throw Error('Wrong matching context');
@@ -43,12 +44,12 @@ try{
  await p.evaluate(()=>document.querySelector('#verification-fill').click());await job.locator('#security-code').fill('MANUAL12');
  await p.waitForFunction(()=>document.querySelector('#verification-status').textContent.includes('already has a code'));
  assert.equal(await job.locator('#security-code').inputValue(),'MANUAL12');
- await job.locator('#security-code').fill('');await p.evaluate(()=>document.querySelector('#scan-fields').click());
+ await job.locator('#security-code').fill('');await p.evaluate(()=>document.querySelector('#application-tab').click());
  await p.waitForFunction(()=>!document.querySelector('#verification-fill').disabled);
  await p.evaluate(()=>document.querySelector('#verification-fill').click());await job.waitForFunction(()=>document.querySelector('#security-code').value==='AB12CD34');
  assert(!await job.evaluate(()=>window.submitted));
  // Eight-box prompt receives the same code without clicking Submit.
- split=true;await job.reload();await job.bringToFront();await p.evaluate(()=>document.querySelector('#scan-fields').click());
+ split=true;await job.reload();await job.bringToFront();await p.evaluate(()=>document.querySelector('#application-tab').click());
  await p.waitForFunction(()=>!document.querySelector('#verification-fill').disabled);
  await p.evaluate(()=>document.querySelector('#verification-fill').click());
  await job.waitForFunction(()=>[...document.querySelectorAll('fieldset input')].map(el=>el.value).join('')==='AB12CD34');

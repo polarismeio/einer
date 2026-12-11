@@ -25,7 +25,7 @@ Open `chrome://extensions`, enable developer mode, choose **Load unpacked**, and
 
 Configure `EINER_NOTION_TOKEN` and `EINER_NOTION_SOURCE` in Astra’s private `/etc/astra/app.env` configuration. Grant the integration read and insert access to **Remote Engineering Jobs**. Sign in to Astra in the extension Settings.
 
-Both **Attach** buttons and the floating **+** send the current URL to the backend. The server writes only **Date** (Asia/Bangkok) and **Job Link**. The tracker’s date filters place the entry in the appropriate weekly view. Repeat saves for the same URL and date reuse the existing row. Detaching leaves the entry in Notion.
+Both **Attach** buttons and the floating **+** send the current URL to the backend. The server writes only **Date** (Asia/Bangkok) and **Job Link**. The tracker’s date filters place the entry in the appropriate weekly view. Repeat saves for the same exact URL reuse the existing row across dates. The header Remove action moves the entire matching row to Notion trash.
 
 ## Backend
 
@@ -42,7 +42,7 @@ Astra stores extracted profile fields and uploads PDFs to the connected Google D
 ## Using Einer
 
 - The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to save the current URL to the connected Notion job tracker. The floating + hides while the Einer popup is open, where Attach handles the current job link; it returns when the popup closes if still pinned. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
-- **Attach / Remove**, below the header, associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. Einer reads structured company metadata to look up application history; it does not submit applications.
+- **Attach / Remove**, in the header immediately left of Pin, reflects the current URL in Notion. Attach saves the job; Remove trashes its matching row(s). **Apply**, below the header, discovers and fills available job-application fields using the selected profile. It does not submit applications.
 - Under **Profile → Add profile**, choose your LinkedIn profile PDF (up to 5 MB). Review Name, Headline, Location, Phone, Email and LinkedIn URL, then review or add education entries (school, discipline, degree, GPA). Missing values stay blank. Save writes the reviewed details to Astra and the browser; cards show contact and education details under **Show details**. Each card starts collapsed and expands independently; **Hide details** collapses it again.
 - Click the pencil immediately to the left of **×** to edit Name, Headline, Location, Phone, Email, LinkedIn URL, and education entries. **Save changes** updates the same profile in Astra and this browser; **Cancel** discards the draft. The original PDF and saved work history are preserved.
 - Profiles can share a job title and have different names. Click a profile name to rename it. Older profiles display their saved job title until renamed.
@@ -79,7 +79,7 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 ## Greenhouse autofill
 
-Open **Application**, choose a saved profile and click **Fill fields**. Field names and profile values are read-only text. Make changes in **Profile**, then return to Application to load the updated values. Green circular checks appear only after Einer verifies that the page retained an entered value or a committed dropdown selection. Search text alone never counts as a selected school or country. Empty history hides its heading, description and Refresh button.
+Open **Application**, choose a saved profile and click **Apply**. Field names and profile values are read-only text. Make changes in **Profile**, then return to Application to load the updated values. Green circular checks appear only after Einer verifies that the page retained an entered value or a committed dropdown selection. Search text alone never counts as a selected school or country. Empty history hides its heading, description and Refresh button.
 
 Direct Greenhouse pages use browser mouse and keyboard input automatically. Chrome requires debugger access in the installed manifest; it cannot be requested as an optional permission. After updating from an older version, reload Einer in `chrome://extensions` and approve any Chrome permission prompt before filling. Chrome shows its debugging banner while Einer operates the current, directly opened Greenhouse tab. The driver uses a shared variable session tempo, lognormal key timings, Shift transitions, distance/target-size dependent curved pointer paths, varied in-target landing points and wheel bursts ([model details](docs/input-rhythm.md)). It approaches controls with pointer movement, rechecks the target before pressing, sends wheel steps to reveal off-screen fields and dropdown options, types with key-down/key-up events, and verifies the page's retained value (including phone formatting). This adapts the focus, movement, wheel, key-release and read-back patterns from the local Bot Virus desktop implementation; it does not control the Windows desktop cursor or claim human identity.
 
@@ -135,7 +135,7 @@ On a Greenhouse application, open **Settings → Resume / CV → Choose from Goo
 
 Enable [Google Picker API in the Polaris project](https://console.cloud.google.com/apis/library/picker.googleapis.com?project=794737705956) before using the chooser. This uses Google's native Picker OAuth flow and the existing `drive.file` permission; it does not request access to all Drive files or require a browser API key. The existing OAuth callback tunnel must remain open.
 
-Attachment is explicit and independent of **Fill fields**. Einer targets only an unambiguous Resume/CV file input on an accessible Greenhouse form. It preserves an already selected file, rejects incompatible types, and stops if the active tab/document/session changes. A successful selection means the file reached the page's input and its change handler; review the site's own upload status before submitting. Einer never submits the application. Cover-letter attachments and other applicant-tracking systems are not included.
+Attachment is explicit and independent of **Apply**. Einer targets only an unambiguous Resume/CV file input on an accessible Greenhouse form. It preserves an already selected file, rejects incompatible types, and stops if the active tab/document/session changes. A successful selection means the file reached the page's input and its change handler; review the site's own upload status before submitting. Einer never submits the application. Cover-letter attachments and other applicant-tracking systems are not included.
 
 `qa/drive-resume.mjs` tests the extension/background/page path with a synthetic PDF and mocked backend, including file preservation, cover-letter exclusion and no submission. Google Picker consent itself must be completed interactively by the user.
 
@@ -152,3 +152,9 @@ Matching requires the application email on the page, the company from Greenhouse
 The pinned button checks whether the current exact URL is saved in the configured Notion job tracker, across all dates. **+** adds Date and Job Link; **X** moves the entire matching row to Notion's trash. If duplicate rows contain that exact URL, X removes all those duplicates. It does not clear only the Job Link cell. Other URLs remain untouched; query strings and fragments remain part of the exact match.
 
 The button refreshes on navigation, returning to the tab, closing Einer and periodically while the page is visible. It waits for a confirmed status before enabling an action. Dragging does not activate removal. Failed or partial removals recheck Notion rather than showing a false success. Trashed rows remain recoverable through Notion.
+
+### Automatic opening on job pages
+
+With website access granted, Einer opens its toolbar popup when you enter or switch to a recognized job/career page. Detection uses job/career URL patterns and structured JobPosting metadata, including navigation inside a site. It does not repeatedly reopen after dismissal or open over a background tab. If access has not been granted, use **Settings → Enable job-page access** once. Unpin hides the floating button; it retains website access for automatic opening.
+
+Chrome 127+ supports automatic toolbar-popup opening, but Chrome closes the popup when you click outside it. Einer cannot keep this native popup permanently open. Page detection is heuristic and may miss custom career pages without recognizable URLs or metadata. Scanning runs automatically; separate Scan fields and Fill fields buttons are removed. An unidentified company no longer produces the Notion Company Name instruction; saved-job status is shown by Attach/Remove.
