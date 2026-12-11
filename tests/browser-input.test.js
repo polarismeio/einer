@@ -1,0 +1,42 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import {webcrypto} from 'node:crypto';
+test('browser input is authenticated, document-bound, scoped to active Greenhouse and detached on logout',async()=>{
+ let listener,auth=true,attached=0,detached=0;
+ const events=()=>({addListener(){}});
+ const tab={id:1,active:true,url:'https://job-boards.greenhouse.io/example/jobs/1'};
+ const commands=[];
+ const chrome={runtime:{getURL:path=>'chrome-extension://test/'+path,onMessage:{addListener(fn){listener=fn}}},
+ tabs:{get:async()=>tab,onRemoved:events(),onUpdated:events(),onActivated:events()},
+ scripting:{executeScript:async()=>[{documentId:'doc',result:tab.url}]},
+ debugger:{attach:async()=>attached++,detach:async()=>detached++,sendCommand:async(_,method,params)=>commands.push({method,params}),onDetach:events()}};
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=checkAuth;').replace('export function','function');
+ vm.runInNewContext(source,{chrome,URL,crypto:webcrypto,setTimeout,clearTimeout,checkAuth:async()=>{if(!auth)throw Error('Unauthorized')}});
+ const popup={url:'chrome-extension://test/popup.html'};
+ const page={url:tab.url,tab:{id:1},frameId:0,documentId:'doc'};
+ const call=(message,sender=popup)=>new Promise(resolve=>listener(message,sender,resolve));
+ const start={type:'einer-input-start',tabId:1,documentId:'doc',url:tab.url};
+ assert.equal((await call(start,page)).ok,false);
+ auth=false;assert.equal((await call(start)).ok,false);assert.equal(attached,0);auth=true;
+ tab.url='https://example.com/';assert.equal((await call(start)).ok,false);tab.url=start.url;
+ const session=await call(start);assert(session.ok);assert.equal(attached,1);
+ const command={type:'einer-input',token:session.token,action:'character',text:'A'};
+ assert.equal((await call(command,{...page,documentId:'other'})).ok,false);
+ assert.equal((await call({...command,action:'Runtime.evaluate'},page)).ok,false);
+ assert.equal((await call({...command,action:'wheel',x:NaN,y:20,deltaY:200},page)).ok,false);
+ assert.equal(commands.length,0);
+ assert((await call(command,page)).ok);assert.equal(commands[0].method,'Input.dispatchKeyEvent');
+ assert.equal(commands.at(-1).params.type,'keyUp');
+ tab.active=false;assert.equal((await call(command,page)).ok,false);tab.active=true;
+ listener({type:'astra-session-changed'},popup,()=>{});await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(detached,1);assert.equal((await call(command,page)).ok,false);
+});
+
+test('background loads before optional debugger permission is granted',async()=>{
+ const event={addListener(){}};
+ const chrome={runtime:{onMessage:event},tabs:{onRemoved:event,onUpdated:event,onActivated:event}};
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace('export function','function');
+ assert.doesNotThrow(()=>vm.runInNewContext(source,{chrome,setTimeout,clearTimeout}));
+});
