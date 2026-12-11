@@ -7,7 +7,7 @@ const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromiu
 try {
  const w=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const p=await c.newPage();
  let saved,failRemove=true,removes=0;
- await p.route('http://127.0.0.1:8765/**',route=>{
+ await p.route('https://e-astra.duckdns.org/**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/auth/login')return route.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
