@@ -18,10 +18,17 @@
     <button id="attach" aria-label="Attach Einer to this tab" aria-pressed="false" disabled><span aria-hidden="true">+</span><b>Attach</b></button>
   </div>
   <nav hidden role="tablist" aria-label="Workspace">
+    <button id="application-tab" role="tab" aria-selected="false" aria-controls="application" tabindex="-1">Application</button>
     <button id="profile-tab" role="tab" aria-selected="true" aria-controls="profile">Profile</button>
     <button id="settings-tab" role="tab" aria-selected="false" aria-controls="settings" tabindex="-1">Settings</button>
   </nav>
   <main>
+    <section id="application" hidden role="tabpanel" aria-labelledby="application-tab">
+      <div class="application-heading"><h2>Application history</h2><button id="refresh-applications" type="button">Refresh</button></div>
+      <p id="application-status" role="status">Open a job page to check previous applications.</p>
+      <small id="application-period"></small>
+      <div id="application-results"></div>
+    </section>
     <section id="profile" hidden role="tabpanel" aria-labelledby="profile-tab">
       <div id="list-area">
         <h2>Your profiles</h2>

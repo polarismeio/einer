@@ -1,6 +1,10 @@
 import { connection } from "./connection.js";
 
-export const backendConnection = value => connection(value, "astra-session");
+export async function backendConnection(value) {
+  const result = await connection(value, "astra-session");
+  if (value !== undefined) await chrome.runtime.sendMessage({type: "astra-session-changed"}).catch(() => {});
+  return result;
+}
 
 export async function signIn(email, password) {
   const identity = await request(null, "/api/auth/login", JSON.stringify({email, password, session_type: "bearer"}), "application/json");
@@ -110,4 +114,14 @@ export async function saveJob(url) {
   if (!config) throw new Error("Sign in to Astra in Settings to save jobs.");
   const result = await request(config, "/jobs", JSON.stringify({ url }), "application/json");
   return result.message;
+}
+
+export async function searchApplications(context, refresh = false) {
+  const config = await backendConnection();
+  if (!config) throw new Error("Sign in to Astra to see application history.");
+  const result = await request(config, "/applications/search", JSON.stringify({
+    url: context.url, company: context.company || "", companyUrl: context.companyUrl || "", refresh,
+  }), "application/json");
+  if ((await backendConnection())?.token !== config.token) throw new Error("Your session changed. Sign in again.");
+  return result;
 }

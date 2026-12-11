@@ -1,4 +1,4 @@
-import { saveJob } from "./backend.js";
+import { saveJob, searchApplications } from "./backend.js";
 import { connection } from "./connection.js";
 
 chrome.tabs.onRemoved.addListener(tabId => {
@@ -29,8 +29,10 @@ async function setPagePin(enabled) {
   const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [launcherId] });
   if (enabled && !registered.length) {
     await chrome.scripting.registerContentScripts([{
-      id: launcherId, matches: origins, js: ["launcher.js"], runAt: "document_idle"
+      id: launcherId, matches: origins, js: ["job-context.js", "launcher.js"], runAt: "document_idle"
     }]);
+  } else if (enabled && registered.length) {
+    await chrome.scripting.updateContentScripts([{id: launcherId, js: ["job-context.js", "launcher.js"]}]);
   } else if (!enabled && registered.length) {
     await chrome.scripting.unregisterContentScripts({ ids: [launcherId] });
   }
@@ -38,13 +40,26 @@ async function setPagePin(enabled) {
   const tabs = await chrome.tabs.query({ url: origins });
   // Some matching tabs may be restricted, discarded or closed during the update.
   await Promise.allSettled(tabs.map(tab => chrome.scripting.executeScript(enabled
-    ? { target: { tabId: tab.id }, files: ["launcher.js"] }
-    : { target: { tabId: tab.id }, func: () => document.getElementById("einer-page-launcher-" + chrome.runtime.id)?.remove() }
+    ? { target: { tabId: tab.id }, files: ["job-context.js", "launcher.js"] }
+    : { target: { tabId: tab.id }, func: () => { globalThis.einerLauncherCleanup?.(); document.getElementById("einer-page-launcher-" + chrome.runtime.id)?.remove(); } }
   )));
   if (!enabled) await chrome.permissions.remove({ origins });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "astra-session-changed" && sender.url === chrome.runtime.getURL("popup.html")) {
+    chrome.tabs.query({url: origins}).then(tabs => Promise.allSettled(tabs.map(tab =>
+      chrome.tabs.sendMessage(tab.id, {type: "einer-history-reset"})))).catch(() => {});
+    reply({ok:true});
+    return;
+  }
+  if (message?.type === "einer-application-history" && sender.frameId === 0 && sender.tab?.active) {
+    chrome.tabs.get(sender.tab.id).then(tab => {
+      if (!/^https?:\/\//i.test(tab.url || "") || tab.url !== message.context?.url) throw new Error("The job page changed. Refresh history.");
+      return searchApplications({url:tab.url, company:String(message.context?.company || "").slice(0,200), companyUrl:String(message.context?.companyUrl || "").slice(0,2000)});
+    }).then(data => reply({ok:true,data}), error => reply({ok:false,text:error.message}));
+    return true;
+  }
   if (message?.type === "einer-popup-state") {
     reply({ open: popupPorts.size > 0 });
     return;

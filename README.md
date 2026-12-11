@@ -42,7 +42,7 @@ Astra stores extracted profile fields and uploads PDFs to the connected Google D
 ## Using Einer
 
 - The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to save the current URL to the connected Notion job tracker. The floating + hides while the Einer popup is open, where Attach handles the current job link; it returns when the popup closes if still pinned. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
-- **Attach / Remove**, below the header, associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. This scaffold does not read page content or submit applications.
+- **Attach / Remove**, below the header, associates Einer with the active tab for the current browser session. Closing the tab removes its attachment. Einer reads structured company metadata to look up application history; it does not submit applications.
 - Under **Profile → Add profile**, choose your LinkedIn profile PDF (up to 5 MB). Review Name, Headline, Location, Phone, Email and LinkedIn URL, then review or add education entries (school, discipline, degree, GPA). Missing values stay blank. Save writes the reviewed details to Astra and the browser; cards show contact and education details under **Show details**. Each card starts collapsed and expands independently; **Hide details** collapses it again.
 - Click the pencil immediately to the left of **×** to edit Name, Headline, Location, Phone, Email, LinkedIn URL, and education entries. **Save changes** updates the same profile in Astra and this browser; **Cancel** discards the draft. The original PDF and saved work history are preserved.
 - Profiles can share a job title and have different names. Click a profile name to rename it. Older profiles display their saved job title until renamed.
@@ -60,3 +60,17 @@ Run `node qa/popup-launcher.mjs` with the same Playwright setup to verify floati
 Run `node qa/profile-details.mjs` with the same Playwright setup to check education/phone editing, backend payloads, expanded cards, and deletion failure/retry.
 
 Run `node qa/profile-edit.mjs` with the same Playwright setup to check edit/cancel, failed-save recovery, preserved profile/PDF identity, and legacy record migration.
+
+## Application history
+
+Open a job page while signed in. **Application**, to the left of Profile, shows matching Notion positions and the profile used to apply. A **non-empty Profile** marks a row as applied; the Applied checkbox is ignored. The search covers the last three calendar months using **Date** in Notion (the date the job was added, not a separately recorded application date). Blank Profile rows are excluded.
+
+When pinned, the floating + smoothly widens when matches are found and shows the same results below. It remains draggable and still saves the current link. The panel clears when the company changes or you sign out, and hides while the extension popup is open. **Refresh** bypasses the server's 60-second history cache.
+
+Company identification uses the saved job URL, supported recruiting-platform tenant URLs, the company website in **Company Name** (a hyperlink or a `[https://…]` text suffix), or JobPosting structured metadata. Shared job-board domains are not treated as company identities. Unidentified or conflicting companies and service failures display an explicit status. Only the current URL and structured company name/site are sent to Astra; page text is not uploaded. This search does not modify Notion records or fill Profile automatically.
+
+![Application tab with sample positions and profiles](docs/screenshots/applications.png)
+
+![Expanded floating button with sample application history](docs/screenshots/application-launcher.png)
+
+Run `node qa/application-history.mjs` with the Playwright setup above to verify the Application tab, profile attribution, refresh/errors, company navigation, stale responses, floating expansion, and sign-out. The test uses fixture records and does not write to Notion.
