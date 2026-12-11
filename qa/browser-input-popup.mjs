@@ -8,6 +8,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   let response;`));
 await writeFile(ext+'/popup.js',`const originalQuery=chrome.tabs.query.bind(chrome.tabs);chrome.tabs.query=async q=>q.active&&q.currentWindow?originalQuery({url:'https://job-boards.greenhouse.io/*'}):originalQuery(q);\n`+await readFile(ext+'/popup.js','utf8'));
 const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:process.env.EINER_HEADED!=='1',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
+c.setDefaultTimeout(180000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker'),id=new URL(worker.url()).host;
  await c.route('https://job-boards.greenhouse.io/**',async r=>r.fulfill({contentType:'text/html',body:await readFile('qa/fixtures/greenhouse-selects.html','utf8')}));
@@ -29,7 +30,7 @@ try{
  await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#fill-fields').click());
  const tabId=await ui.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
  let outcome;
- for(let attempt=0;attempt<150;attempt++) {
+ for(let attempt=0;attempt<180;attempt++) {
   outcome=await ui.evaluate(async tabId=>(await chrome.storage.session.get('input-result:'+tabId))['input-result:'+tabId],tabId);
   if(outcome&&outcome.status!=='running')break;
   await new Promise(resolve=>setTimeout(resolve,1000));

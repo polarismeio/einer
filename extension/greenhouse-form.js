@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages, submissions or uploads.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'linkedin-paste-v6') return;
+  if (globalThis.einerGreenhouse?.version === 'input-rhythm-v7') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0, browserToken='';
@@ -156,6 +156,7 @@
     const response=await chrome.runtime.sendMessage({type:'einer-input',token:request.inputToken,action,...details});
     if(!response?.ok)throw Error(response?.error||'Browser input stopped.');
     if(!validRequest(request,version))throw Error('Filling cancelled.');
+    return response;
   }
   function targetPoint(el) {
     const r=el.getBoundingClientRect();
@@ -167,7 +168,7 @@
     }
     if(right-left<2||bottom-top<2)return null;
     const x=(left+right)/2,y=(top+bottom)/2,hit=document.elementFromPoint(x,y);
-    return hit&&(el===hit||el.contains(hit))?{x,y}:null;
+    return hit&&(el===hit||el.contains(hit))?{x,y,width:right-left,height:bottom-top}:null;
   }
   async function reveal(el,request,version) {
     // Wheel steps, not scrollIntoView: let the browser choose the scroll owner.
@@ -186,19 +187,29 @@
       if(stalled>3||area.bottom-area.top<2)return false;
       const delta=r.top<area.top?Math.max(-360,r.top-area.top-40):Math.min(360,r.bottom-area.bottom+40);
       if(Math.abs(delta)<1)return false;
-      await browserInput(request,version,'wheel',{x:(area.left+area.right)/2,y:(area.top+area.bottom)/2,deltaY:delta});
+      await browserInput(request,version,'wheel',{x:(area.left+area.right)/2,y:(area.top+area.bottom)/2,deltaY:delta,viewport:{width:innerWidth,height:innerHeight}});
       await pause(80);
     }
     return false;
   }
   async function clickControl(el,request,version) {
-    if(!await reveal(el,request,version))return false;
-    const point=targetPoint(el);if(!point)return false;
-    await browserInput(request,version,'move',point);
-    // Recheck after the approach: layout and hover menus can move the target.
-    const current=targetPoint(el);
-    if(!current||Math.abs(current.x-point.x)>2||Math.abs(current.y-point.y)>2)return false;
-    await browserInput(request,version,'click',current);return true;
+    for(let attempt=0;attempt<3;attempt++) {
+      if(!await reveal(el,request,version))return false;
+      const point=targetPoint(el);if(!point)return false;
+      const aim=await browserInput(request,version,'aim',point);
+      const hit=document.elementFromPoint(aim.x,aim.y);
+      if(!hit||!(hit===el||el.contains(hit)))continue;
+      const obstacles=[...document.querySelectorAll('button,a[href],[role="button"]')].filter(node=>node!==el&&!node.contains(el)&&!el.contains(node)&&visible(node)).slice(0,40).map(node=>{
+        const rect=node.getBoundingClientRect();return {left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom};
+      });
+      const target={x:aim.x,y:aim.y,width:Math.min(point.width,point.height),viewport:{width:innerWidth,height:innerHeight},obstacles};
+      await browserInput(request,version,'move',target);
+      // Recheck the actual landing point after movement and the hover pause.
+      const current=targetPoint(el),landed=document.elementFromPoint(aim.x,aim.y);
+      if(!current||Math.abs(current.x-point.x)>2||Math.abs(current.y-point.y)>2||!landed||!(landed===el||el.contains(landed)))continue;
+      await browserInput(request,version,'click',target);return true;
+    }
+    return false;
   }
   async function typeBrowser(el,value,request,version,paste=false) {
     const comparable=text=>el.type==='tel'?(/^[+0-9\s().-]*$/.test(text)?text.replace(/[^0-9+]/g,''):text):el.type==='number'?text.replace(/\.$/,''):text;
@@ -389,5 +400,5 @@
     });
     return fill({...request,fields});
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,version:'linkedin-paste-v6'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,version:'input-rhythm-v7'};
 })();

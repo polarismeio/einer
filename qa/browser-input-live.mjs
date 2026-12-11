@@ -6,6 +6,7 @@ await cp(process.cwd()+'/dist',ext,{recursive:true});const manifest=JSON.parse(a
 await writeFile(ext+'/browser-input.js',(await readFile(ext+'/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';","const requireAccess=async()=>({email:'fixture'});"));
 await writeFile(ext+'/popup.js',`const originalQuery=chrome.tabs.query.bind(chrome.tabs);chrome.tabs.query=async q=>q.active&&q.currentWindow?originalQuery({url:'https://job-boards.greenhouse.io/*'}):originalQuery(q);\n`+await readFile(ext+'/popup.js','utf8'));
 const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
+c.setDefaultTimeout(180000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker'),id=new URL(worker.url()).host;
  await c.route('**/*',r=>['GET','HEAD','OPTIONS'].includes(r.request().method())||r.request().url().startsWith('http://127.0.0.1:8765/')?r.continue():r.abort());
