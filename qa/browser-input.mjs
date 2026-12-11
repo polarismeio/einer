@@ -20,7 +20,7 @@ try{
   document.addEventListener('mousedown',e=>{const el=e.target.closest('input,[role=option]');if(e.isTrusted&&el){const r=el.getBoundingClientRect();window.rhythmSamples.clickOffsets.push(Math.hypot(e.clientX-(r.left+r.width/2),e.clientY-(r.top+r.height/2)))}});
   document.addEventListener('wheel',e=>{if(e.isTrusted)window.rhythmSamples.wheels.push(e.deltaY)},{passive:true});
  });
- const saves=[];const ui=await c.newPage();await ui.route('http://127.0.0.1:8765/**',r=>{const path=new URL(r.request().url()).pathname;
+ const saves=[];const ui=await c.newPage();await ui.route('https://e-astra.duckdns.org/**',r=>{const path=new URL(r.request().url()).pathname;
   if(path==='/api/auth/login')return r.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return r.fulfill({json:{email:'winter@astra.ai'}});
   if(path==='/health'||path==='/api/auth/logout')return r.fulfill({json:{ok:true}});

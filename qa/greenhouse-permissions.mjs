@@ -11,7 +11,7 @@ try {
  await c.route('https://company.test/**',r=>r.fulfill({contentType:'text/html',body:'<h1>Job</h1><iframe src="https://job-boards.greenhouse.io/example/jobs/1"></iframe>'}));
  const html=await readFile('qa/fixtures/greenhouse.html','utf8');await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:html}));
  const job=await c.newPage();await job.goto('https://company.test/jobs/1');
- const ui=await c.newPage();await ui.route('http://127.0.0.1:8765/**',r=>{
+ const ui=await c.newPage();await ui.route('https://e-astra.duckdns.org/**',r=>{
   const path=new URL(r.request().url()).pathname;
   if(path==='/api/auth/login')return r.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return r.fulfill({json:{email:'winter@astra.ai'}});

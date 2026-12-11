@@ -5,7 +5,7 @@
   "description": "Manage application profiles and attach Einer to a browser tab.",
   "permissions": ["storage", "activeTab", "scripting", "debugger", "offscreen", "clipboardWrite"],
   "optional_permissions": ["downloads"],
-  "host_permissions": ["http://127.0.0.1/*"],
+  "host_permissions": ["https://e-astra.duckdns.org/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "action": { "default_title": "Einer", "default_popup": "popup.html" },
   "background": { "service_worker": "background.js", "type": "module" },

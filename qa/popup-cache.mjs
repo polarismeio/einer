@@ -9,7 +9,7 @@ try {
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const p=await c.newPage();p.setDefaultTimeout(10000);
  let authGate=null,googleGate=null,expired=false,offline=false,email='drive-before@example.test',connections=0;
- await p.route('http://127.0.0.1:8765/**',async r=>{
+ await p.route('https://e-astra.duckdns.org/**',async r=>{
   const path=new URL(r.request().url()).pathname;
   if(path==='/api/auth/login')return r.fulfill({json:{email:'winter@astra.ai',access_token:'fixture-cache-session'}});
   if(path==='/api/auth/session') {

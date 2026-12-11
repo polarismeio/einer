@@ -12,7 +12,7 @@ try{
  const job=await c.newPage();await job.goto('https://job-boards.greenhouse.io/example/jobs/1');
  await job.addStyleTag({content:'.education--container{margin-top:1600px}'});
  await job.evaluate(()=>{window.events={mouse:0,wheel:0,key:0};for(const [event,key] of [['mousemove','mouse'],['wheel','wheel'],['keydown','key']])document.addEventListener(event,e=>{if(e.isTrusted)window.events[key]++},{passive:true})});
- const saves=[];const ui=await c.newPage();await ui.route('http://127.0.0.1:8765/**',r=>{const path=new URL(r.request().url()).pathname;
+ const saves=[];const ui=await c.newPage();await ui.route('https://e-astra.duckdns.org/**',r=>{const path=new URL(r.request().url()).pathname;
   if(path==='/api/auth/login')return r.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return r.fulfill({json:{email:'winter@astra.ai'}});
   if(path==='/health'||path==='/api/auth/logout')return r.fulfill({json:{ok:true}});

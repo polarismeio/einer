@@ -49,12 +49,12 @@ async function request(config, path, file, contentType = "application/pdf", scop
   const browser = !scoped || path.startsWith("/api/auth/") ? null : await browserIdentity();
   let response;
   try {
-    response = await fetch("http://127.0.0.1:8765" + path, {
+    response = await fetch("https://e-astra.duckdns.org" + path, {
       method: file ? "POST" : "GET",
       headers: { ...(browser && {"X-Einer-Browser": browser}), ...(config && { Authorization: "Bearer " + config.token }), "X-Astra-Request": "1", ...(file && { "Content-Type": contentType }) },
       body: file, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(180000),
     });
-  } catch { throw new Error("Could not reach the Einer server. Check your SSH tunnel."); }
+  } catch { throw new Error("Could not reach the Einer server. Check your internet connection and try again."); }
   if (response.status === 401) {
     const error = new Error(path === "/api/auth/login" ? "Incorrect Astra email or password." : "Your session expired. Sign in to Astra in Settings.");
     if (config && (await backendConnection())?.token === config.token) globalThis.dispatchEvent?.(new Event("astra-access-lost"));

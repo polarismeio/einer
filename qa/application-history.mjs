@@ -24,7 +24,7 @@ try {
  // Open shadow roots only in this test, for assertions against the rendered panel.
  await worker.evaluate(async()=>{const [tab]=await chrome.tabs.query({url:'https://acme.test/*'});await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return attach.call(this,{...o,mode:'open'})}}})});
  let result=fixture,fail=false;const calls=[];
- const popup=async()=>{const p=await c.newPage();await p.route('http://127.0.0.1:8765/**',route=>{
+ const popup=async()=>{const p=await c.newPage();await p.route('https://e-astra.duckdns.org/**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/auth/login')return route.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});

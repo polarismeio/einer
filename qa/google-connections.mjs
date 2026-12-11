@@ -13,7 +13,7 @@ try {
   let connected={drive:false,gmail:false};
   const calls=[];
   await c.route('https://accounts.google.com/**',r=>r.fulfill({contentType:'text/html',body:'Google consent fixture'}));
-  await p.route('http://127.0.0.1:8765/**',r=>{
+  await p.route('https://e-astra.duckdns.org/**',r=>{
    const req=r.request(),path=new URL(req.url()).pathname;
    if(!path.startsWith('/api/auth/')) {assert.match(req.headers()['x-einer-browser']||'',/^[a-f0-9]{64}$/);calls.push(req.headers()['x-einer-browser']);}
    if(path==='/api/auth/login')return r.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});

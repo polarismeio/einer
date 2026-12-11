@@ -9,7 +9,7 @@ const c=await chromium.launchPersistentContext(temporary + '/browser',{channel:'
 try {
  const w=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const p=await c.newPage();
  let valid=false,deny=false,hold=false,release;
- await p.route('http://127.0.0.1:8765/**',async route=>{
+ await p.route('https://e-astra.duckdns.org/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/auth/login'){valid=true;return route.fulfill({json:{email:'winter@astra.ai',access_token:'session'}});}
   if(!valid)return route.fulfill({status:401,json:{}});

@@ -9,7 +9,7 @@ try {
  let fail=false;const saves=[];
  const education={institution:'Example University',degree:'BSc',fieldOfStudy:'Computing',gpa:'3.8',startDate:'2018',endDate:'2022',description:'Honors'};
  const workHistory=[{company:'Example',title:'Engineer',location:'Berlin',startDate:'2022',endDate:'Present',description:'Robotics'}];
- await p.route('http://127.0.0.1:8765/**',route=>{
+ await p.route('https://e-astra.duckdns.org/**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/auth/login')return route.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});

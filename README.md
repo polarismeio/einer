@@ -31,11 +31,7 @@ Both **Attach** buttons and the floating **+** send the current URL to the backe
 
 Einer uses the [Python backend in Astra](https://github.com/polarismeio/astra/tree/main/ops/einer) for PDF analysis, profile storage, Notion writes, and Google Drive authorization. Backend source, dependency updates, and service configuration are maintained there.
 
-On the sign-in screen, sign in with your Astra administrator email and password. No manual Einer token is needed. Only the administrator account can use the current shared Drive and Notion integrations. Sessions expire after seven days; Sign out revokes the session. The extension stores the session token, never your password. Until Astra verifies the session, only sign-in and Pin/Unpin are available. Profile viewing, creation, editing, deletion, PDF imports, and job attachment require authentication. The popup checks its session every 30 seconds and rechecks access before local profile operations; expired/revoked sessions lock the workspace. For this private deployment, keep your SSH tunnel open:
-
-```powershell
-ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@your-server
-```
+On the sign-in screen, sign in with your Astra administrator email and password. No manual Einer token is needed. Only the administrator account can use the current shared Drive and Notion integrations. Sessions expire after seven days; Sign out revokes the session. The extension stores the session token, never your password. Until Astra verifies the session, only sign-in and Pin/Unpin are available. Profile viewing, creation, editing, deletion, PDF imports, and job attachment require authentication. The popup checks its session every 30 seconds and rechecks access before local profile operations; expired/revoked sessions lock the workspace. Einer connects directly to `https://e-astra.duckdns.org`; no SSH tunnel is needed.
 
 Astra stores extracted profile fields and uploads PDFs to the connected Google Drive. After verification, it clears the server PDF bytes and retains the Drive file ID. Reviewed profile edits are saved in the extension.
 
@@ -111,15 +107,7 @@ Drive uses `drive.file` for new PDFs uploaded by Einer. Gmail requests `gmail.re
 
 New profile records and uploaded PDFs are isolated by browser. Profiles created before this release retain their original server/Drive association for editing and removal; they are not silently moved to a newly selected account. Reupload a PDF as a new profile to store it in the newly connected Drive. Switching an existing Drive connection to a different account is blocked while that browser has archived PDFs; use another Chrome profile or remove those profiles first.
 
-The existing SSH tunnel must forward the backend on local port **8765** and the configured Google callback on **18765**:
-
-```powershell
-ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 -L 127.0.0.1:18765:127.0.0.1:8765 root@134.209.211.194
-```
-
-Use the existing tunnel if these forwards are already active. In the Google Cloud project used by Einer, enable both Drive API and Gmail API and, while the OAuth app is in Testing, add each account as a test user. Keep `http://localhost:18765/oauth/google/callback` as the configured authorized redirect. Consent and any Google account approval must be completed by the account owner.
-
-Validation: `node --test tests/*.test.js`, `npm run build`, and `qa/google-connections.mjs` (two isolated Chrome contexts with mocked Google consent/API responses).
+The backend and Google callback use `https://e-astra.duckdns.org`; no local port forwarding is required. In the Polaris Google Cloud OAuth client, register `https://e-astra.duckdns.org/oauth/google/callback` as an authorized redirect. Enable Drive API and Gmail API, and add each account as a test user while the OAuth app is in Testing. Consent must be completed by the account owner.
 
 ### Instant popup status
 
@@ -133,7 +121,7 @@ Browser regression checks: `qa/popup-cache.mjs` holds network responses to verif
 
 In **Settings → Resume template → Select template from Drive**, choose your connected account’s `Resume/template.docs` once. The template must be a native Google document or DOCX (up to 5 MB). This keeps the existing `drive.file` access: Einer can read explicitly selected files and manage files it creates, without permission to read your whole Drive. The original template stays unchanged.
 
-Enable [Google Picker API in the Polaris project](https://console.cloud.google.com/apis/library/picker.googleapis.com?project=794737705956) for the one-time selection. Keep the OAuth callback tunnel open. Google authorization can expire or be revoked; reconnect when requested.
+Enable [Google Picker API in the Polaris project](https://console.cloud.google.com/apis/library/picker.googleapis.com?project=794737705956) for the one-time selection. The Google callback uses the same public HTTPS hostname. Google authorization can expire or be revoked; reconnect when requested.
 
 On a Greenhouse job, choose your saved profile and click **Apply**. Einer captures the job description, excluding application inputs, and sends it to Astra. Astra uses the profile’s real work history and education to generate a relevant summary, skills and experience bullets with OpenAI, followed by a factual-review pass. Placeholder experience in the template is not treated as factual history. Import a factual LinkedIn PDF with work descriptions before using this feature. Titles, employers, dates and education are copied from the saved profile. Generated wording still needs your review before submission.
 
