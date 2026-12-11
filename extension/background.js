@@ -1,7 +1,7 @@
 import './verification-worker.js';
 import './browser-input.js';
 import './resume-worker.js';
-import { saveJob, searchApplications } from "./backend.js";
+import { saveJob, searchApplications, notionJob } from "./backend.js";
 import { connection } from "./connection.js";
 
 chrome.tabs.onRemoved.addListener(tabId => {
@@ -70,6 +70,20 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type === "set-page-pin" && sender.url === chrome.runtime.getURL("popup.html")) {
     setPagePin(message.enabled === true).then(() => reply({ ok: true }), () => reply({ ok: false }));
     return true;
+  }
+  if(message?.type==='einer-notion-job'&&sender.frameId===0&&sender.tab?.id) {
+    async function handle(){
+      if(!['status','add','remove'].includes(message.action))throw Error('Invalid job action.');
+      const tab=await chrome.tabs.get(sender.tab.id);
+      if(!/^https?:\/\//i.test(tab.url||'')||tab.url!==message.url||(message.action!=='status'&&!tab.active))throw Error('The page changed. Return to the job page and retry.');
+      const data=await notionJob(message.action,tab.url);
+      if(message.action!=='status'){
+        const tabs=await chrome.tabs.query({});
+        await Promise.allSettled(tabs.filter(t=>t.url===tab.url&&t.id!==tab.id).map(t=>chrome.tabs.sendMessage(t.id,{type:'einer-job-changed',url:tab.url})));
+      }
+      return data;
+    }
+    handle().then(data=>reply({ok:true,data}),error=>reply({ok:false,text:error.message}));return true;
   }
   if (message?.type === "save-notion-job" && sender.frameId === 0 && sender.tab?.active) {
     saveJob(sender.url).then(text => reply({ ok: true, text }), err => reply({ ok: false, text: err.message }));

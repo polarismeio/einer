@@ -14,6 +14,8 @@
     .plus{display:grid;place-items:center;width:18px;height:18px;flex:none}
     .plus::before,.plus::after{content:"";grid-area:1/1;width:18px;height:2px;border-radius:1px;background:currentColor;pointer-events:none}
     .plus::after{transform:rotate(90deg)}
+    .launch.saved .plus{transform:rotate(45deg)}
+    .launch:disabled{cursor:wait;opacity:.65}
     .label:empty{display:none}
     .history{width:min(300px,calc(100vw - 32px));margin-top:8px;padding:12px;border:1px solid #d6ded4;border-radius:12px;background:#fafbf6;color:#172922;box-shadow:0 3px 15px #0002;font:13px/1.4 system-ui;max-height:min(320px,60vh);overflow:auto}
     summary{cursor:pointer;font-weight:650}ol{margin:8px 0 0;padding:0;list-style:none}li{padding:9px 0;border-top:1px solid #d6ded4;overflow-wrap:anywhere}a{color:#205443}small{display:block;color:#53645b;font-size:11px;margin-top:3px}
@@ -29,6 +31,28 @@
   const feedback=document.createElement("span");feedback.className="feedback";feedback.setAttribute("role","status");feedback.hidden=true;
   let press, position, timer, debounce;
   let dragged=false, interacted=false, disposed=false, generation=0, lastContext="", lastLookup=0, inFlight=false;
+  let saved=null,statusUrl='',statusVersion=0,statusTime=0,statusFlight=false,mutating=false;
+  function paintAction(){
+    button.classList.toggle('saved',saved===true);
+    button.disabled=mutating||saved===null;
+    button.title=saved===true?'Remove this job row from Notion':saved===false?'Save this link to Notion':'Checking Notion…';
+    button.setAttribute('aria-label',button.title+(label.textContent?'. '+label.textContent:''));
+  }
+  async function checkStatus(force=false){
+    if(disposed||document.visibilityState!=='visible')return;
+    const url=location.href;
+    if(url!==statusUrl){statusUrl=url;statusVersion++;statusTime=0;saved=null;paintAction();}
+    if(mutating||statusFlight||(!force&&Date.now()-statusTime<30000))return;
+    statusFlight=true;statusTime=Date.now();const version=statusVersion;
+    try{
+      const response=await chrome.runtime.sendMessage({type:'einer-notion-job',action:'status',url});
+      if(disposed||version!==statusVersion||location.href!==url)return;
+      if(!response?.ok)throw Error(response?.text||'Could not check Notion.');
+      if(typeof response.data?.saved!=='boolean')throw Error('Could not check Notion.');
+      saved=response.data.saved;paintAction();
+    }catch(error){if(version===statusVersion){saved=null;paintAction();button.title=error.message;button.setAttribute('aria-label',error.message);}}
+    finally{statusFlight=false;}
+  }
   function place(x,y) {
     position={x,y};const rect=host.getBoundingClientRect();
     const width=rect.width||44,height=rect.height||44;
@@ -54,16 +78,24 @@
   button.onlostpointercapture=button.onpointercancel=()=>{press=null};
   button.onclick=async event=>{
     if(!event.isTrusted||(dragged&&event.detail!==0)||button.disabled)return;
-    button.disabled=true;clearTimeout(timer);feedback.hidden=false;feedback.textContent="Saving…";
-    try{const result=await chrome.runtime.sendMessage({type:"save-notion-job"});feedback.textContent=result?.text||"Could not confirm the save.";}
-    catch{feedback.textContent="Could not reach Einer. Reload the page and retry.";}
-    finally{button.disabled=false;timer=setTimeout(()=>{feedback.hidden=true},5000)}
+    const url=location.href;
+    if(statusUrl!==url){void checkStatus(true);return;}
+    const action=saved?'remove':'add';mutating=true;statusVersion++;paintAction();clearTimeout(timer);feedback.hidden=false;feedback.textContent=saved?'Removing…':'Saving…';
+    try{
+      const result=await chrome.runtime.sendMessage({type:'einer-notion-job',action,url});
+      if(disposed||location.href!==url)return;
+      if(!result?.ok||typeof result.data?.saved!=='boolean')throw Error(result?.text||'Could not confirm the change.');
+      saved=result.data.saved;statusTime=Date.now();feedback.textContent=result.data.message;
+      generation++;lastLookup=0;clearHistory();void checkHistory(true);
+    }catch(error){if(location.href===url){feedback.textContent=error.message||'Could not reach Einer. Reload and retry.';saved=null;}}
+    finally{mutating=false;paintAction();if(saved===null||location.href!==url)void checkStatus(true);timer=setTimeout(()=>{feedback.hidden=true},5000)}
   };
-  function clearHistory(){button.classList.remove("expanded");label.textContent="";panel.hidden=true;list.replaceChildren();button.title="Save this link to Notion";button.setAttribute("aria-label",button.title);}
+
+  function clearHistory(){button.classList.remove("expanded");label.textContent="";panel.hidden=true;list.replaceChildren();paintAction();}
   function renderHistory(data){
     clearHistory();if(!data?.results?.length)return;
     label.textContent=`${data.results.length} past application${data.results.length===1?"":"s"}`;
-    button.classList.add("expanded");button.setAttribute("aria-label",`Save this link. ${label.textContent} at ${data.company}`);
+    button.classList.add("expanded");paintAction();
     heading.textContent=`Applied · ${data.company}`;basis.textContent=`Since ${data.since} · Date added in Notion`;
     for(const item of data.results){
       const li=document.createElement("li"),title=document.createElement("a"),profile=document.createElement("div"),date=document.createElement("small");
@@ -93,20 +125,21 @@
   function onMessage(message){
     if(message?.type==="einer-popup-visibility"){
       visibilityUpdated=true;host.style.setProperty("display",message.open?"none":"block","important");
-      if(!message.open)void checkHistory(true);
+      if(!message.open){void checkHistory(true);void checkStatus(true);}
     }
-    if(message?.type==="einer-history-reset"){generation++;lastLookup=0;clearHistory();void checkHistory(true);}
+    if(message?.type==="einer-job-changed"&&message.url===location.href){statusVersion++;statusTime=0;generation++;lastLookup=0;clearHistory();void checkStatus(true);void checkHistory(true);}
+    if(message?.type==="einer-history-reset"){generation++;lastLookup=0;statusVersion++;statusTime=0;saved=null;paintAction();clearHistory();void checkHistory(true);void checkStatus(true);}
   }
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.sendMessage({type:"einer-popup-state"}).then(state=>{if(!visibilityUpdated)host.style.setProperty("display",state?.open?"none":"block","important")}).catch(()=>{});
   const observer=new MutationObserver(()=>{clearTimeout(debounce);debounce=setTimeout(()=>void checkHistory(),400)});
   observer.observe(document.documentElement,{childList:true,subtree:true});
-  const polling=setInterval(()=>void checkHistory(),2000);
-  const onVisible=()=>void checkHistory();document.addEventListener("visibilitychange",onVisible);
+  const polling=setInterval(()=>{void checkHistory();void checkStatus();},2000);
+  const onVisible=()=>{void checkHistory();void checkStatus();};document.addEventListener("visibilitychange",onVisible);
   globalThis.einerLauncherCleanup=()=>{
     disposed=true;generation++;chrome.runtime.onMessage.removeListener(onMessage);clearTimeout(timer);clearTimeout(debounce);clearInterval(polling);observer.disconnect();resize.disconnect();document.removeEventListener("visibilitychange",onVisible);host.remove();
   };
   root.append(style,button,panel,feedback);document.documentElement.append(host);
   chrome.storage.local.get("launcherPosition").then(({launcherPosition:p})=>{if(!interacted&&p&&[p.x,p.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1))place(p.x,p.y)}).catch(()=>{});
-  void checkHistory();
+  paintAction();void checkHistory();void checkStatus();
 })();
