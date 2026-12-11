@@ -29,6 +29,7 @@ try {
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
   if(path==='/api/auth/logout'||path==='/health')return route.fulfill({json:{ok:true}});
   if(path==='/applications/search'){calls.push(route.request().postDataJSON());return route.fulfill(fail?{status:503,json:{detail:'Notion unavailable; retry.'}}:{json:result});}
+  if(path==='/google/connections')return route.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
   throw Error(path);
  });await p.goto('chrome-extension://'+id+'/popup.html');return p;};
  let ui=await popup();await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();

@@ -19,3 +19,25 @@ export async function connection(value, key = "notion") {
     });
   } finally { db.close(); }
 }
+
+// IndexedDB is local to this Chrome profile; this ID is never synced or sent to webpages.
+export async function browserIdentity() {
+  const db = await connectionDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("settings", "readwrite");
+      const store = tx.objectStore("settings");
+      const req = store.get("google-browser-id");
+      let value;
+      req.onsuccess = () => {
+        value = req.result;
+        if (!value) {
+          value = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
+          store.put(value, "google-browser-id");
+        }
+      };
+      tx.oncomplete = () => resolve(value);
+      tx.onabort = () => reject(tx.error || new Error("Browser connection storage unavailable."));
+    });
+  } finally { db.close(); }
+}

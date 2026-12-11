@@ -102,3 +102,21 @@ Browser input has a loaded-extension fixture test (`node qa/browser-input.mjs`) 
 With the Playwright setup above, run `node qa/education-aliases.mjs`, `node qa/phone-education.mjs`, `node qa/greenhouse-autofill.mjs`, and `node qa/greenhouse-permissions.mjs`. They cover phone storage and migration, shared calling codes, read-only values, controlled dropdowns, degree aliases, repeated education, missing options, native validation, existing answers, stale documents, and iframe permissions. Phone parsing also has Node unit tests. Live dropdown smoke checks use synthetic values with non-read network requests blocked; no application is submitted.
 
 Reference: [Greenhouse integration options](https://support.greenhouse.io/hc/en-us/articles/200721644-Choose-a-careers-page-integration-option), [education field model](https://docs.greenhouse.io/job-board.html), and [libphonenumber-js](https://github.com/catamphetamine/libphonenumber-js).
+
+### Google accounts per Chrome profile
+
+In **Settings**, sign in with the Astra administrator account, then connect **Google Drive** and **Gmail** separately. Google opens an account chooser; the accounts can differ. Return to Settings to see the connected email addresses. Each Chrome profile receives its own local identifier, so signing into the same Astra account does not share these Google connections across Chrome profiles. Do not clone an existing Chrome user-data directory if you want a new connection identity.
+
+Drive uses `drive.file` for new PDFs uploaded by Einer. Gmail requests `gmail.readonly` and verifies the selected mailbox; this release adds authentication, not automatic verification-code retrieval or entry. Google credentials stay encrypted on Astra, not in extension storage. Disconnect removes this browser's stored grant and cancels pending authorization without deleting Drive files. It does not revoke Google's app-wide permission, which can also affect other connections to the same Google account.
+
+New profile records and uploaded PDFs are isolated by browser. Profiles created before this release retain their original server/Drive association for editing and removal; they are not silently moved to a newly selected account. Reupload a PDF as a new profile to store it in the newly connected Drive. Switching an existing Drive connection to a different account is blocked while that browser has archived PDFs; use another Chrome profile or remove those profiles first.
+
+The existing SSH tunnel must forward the backend on local port **8765** and the configured Google callback on **18765**:
+
+```powershell
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 -L 127.0.0.1:18765:127.0.0.1:8765 root@134.209.211.194
+```
+
+Use the existing tunnel if these forwards are already active. In the Google Cloud project used by Einer, enable both Drive API and Gmail API and, while the OAuth app is in Testing, add each account as a test user. Keep `http://localhost:18765/oauth/google/callback` as the configured authorized redirect. Consent and any Google account approval must be completed by the account owner.
+
+Validation: `node --test tests/*.test.js`, `npm run build`, and `qa/google-connections.mjs` (two isolated Chrome contexts with mocked Google consent/API responses).

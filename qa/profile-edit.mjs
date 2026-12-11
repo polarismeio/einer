@@ -19,6 +19,7 @@ try {
    if(fail)return route.fulfill({status:503,json:{detail:'Server unavailable; retry.'}});
    const data=route.request().postDataJSON();saves.push(data);return route.fulfill({json:{ok:true,sourceDigest:data.sourceDigest||'c'.repeat(64)}});
   }
+  if(path==='/google/connections')return route.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
   throw Error(path);
  });
  await p.goto(new URL('popup.html',w.url()).href);await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();

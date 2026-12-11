@@ -21,6 +21,7 @@ try {
    if(hold)await new Promise(r=>release=r);
    return route.fulfill({json:{fullName:'Jane Doe',title:'Engineer',location:'Berlin',workHistory:[],education:[]}});
   }
+  if(path==='/google/connections')return route.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
   throw Error(path);
  });
  await p.goto(new URL('popup.html',w.url()).href);
