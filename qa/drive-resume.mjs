@@ -27,7 +27,9 @@ try{
  await job.goto('https://job-boards.greenhouse.io/fixture/jobs/1');
  const p=await c.newPage();await p.goto(new URL('popup.html',worker.url()).href);
  await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
- await p.locator('#application-tab').click();await p.waitForFunction(()=>!document.querySelector('#resume-download').disabled);
+ await p.locator('#settings-tab').click();await p.waitForFunction(()=>!document.querySelector('#resume-download').disabled);
+ assert.equal(await p.locator('#application #resume-controls').count(),0);
+ assert(await p.locator('#settings #resume-controls').isVisible());
  assert(await p.locator('#resume-attach').isDisabled());
  await p.evaluate(()=>{globalThis.originalRequest=chrome.permissions.request;chrome.permissions.request=async()=>false;});
  await p.locator('#resume-download').click();
@@ -47,7 +49,7 @@ try{
  assert.equal((await readFile(saved.downloadPath)).toString(),'%PDF-fixture');
  assert.equal(await worker.evaluate(async id=>(await chrome.downloads.search({id}))[0].state,saved.downloadId),'complete');
  // Popup reload preserves the locally saved copy.
- await p.reload();await p.locator('#application-tab').click();
+ await p.reload();await p.locator('#settings-tab').click();
  await p.waitForFunction(()=>!document.querySelector('#resume-attach').disabled);
  assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);
  // Inactive job tabs cannot receive a file.
