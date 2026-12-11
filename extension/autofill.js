@@ -88,6 +88,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       $('form-status').textContent=rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse application to use Apply.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
+      const tailored=(await chrome.storage.session.get('tailor-result:'+tab.id))['tailor-result:'+tab.id];
+      if(version===generation&&hasAccess()&&tailored&&snapshots.some(snapshot=>snapshot.documentId===tailored.documentId))$('form-status').textContent=tailored.message;
       onScan([...reachable]);render();
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
@@ -99,10 +101,13 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   };
   $('apply').onclick=async()=>{
     if(filling||scanning||!hasAccess())return;
-    onApply();await scan({reloadProfiles:true});
+    const permission=chrome.permissions.request({permissions:['downloads']});
+    onApply();
+    if(!await permission.catch(()=>false)){$('form-status').textContent='Allow downloads to save and attach the tailored resume.';return;}
+    await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
-    if(!rows().some(f=>f.automatic&&f.status!=='existing'&&fieldValue(selected(),f).value.trim())){$('form-status').textContent='No available fields to fill on this page.';return;}
+    if(snapshots.length!==1){$('form-status').textContent='Open one Greenhouse application form to prepare its resume.';return;}
     const browserInput=snapshots.length===1&&snapshots[0].frameId===0;
     const inputTab=getTabId();
     filling=true;const version=generation, owner=selected().id, url=currentUrl;
@@ -117,36 +122,20 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(running?.running)throw Error('Browser input is already running. Press Escape on the job page to stop.');
       if(version!==generation||!hasAccess())return;
       if((await chrome.tabs.get(getTabId())).url!==url)throw new Error('The page changed. Press Apply again on the new application.');
-      if(browserInput) {
-        const snapshot=snapshots[0],profile=selected(),values={};
-        for(const field of snapshot.result.fields)if(field.automatic)values[field.kind+':'+field.educationIndex]=fieldValue(profile,field);
-        for(let index=0;index<Math.min(20,profile.education?.length||0);index++)for(const kind of ['institution','degree','discipline','gpa'])values[kind+':'+index]=fieldValue(profile,{kind,educationIndex:index});
-        const result=await chrome.runtime.sendMessage({type:'einer-input-run',tabId:inputTab,documentId:snapshot.documentId,url,
-          request:{documentKey:snapshot.result.documentKey,url,owner,values,count:profile.education?.length||0}});
-        if(!result?.ok)throw Error(result?.error||'Browser input stopped.');
-        if(version!==generation||!hasAccess())return;
-        snapshot.result=result.result;
-        $('form-status').textContent='';
-        return;
-      }
-      for(const snapshot of snapshots){
-        if(version!==generation||!hasAccess())return;
-        const [prepared]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[snapshot.documentId]},
-          func:request=>globalThis.einerGreenhouse?.prepareEducation(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,count:selected().education?.length||0}]});
-        if(version!==generation||!hasAccess())return;
-        if(!prepared?.result)throw new Error('The form changed. Press Apply again.');
-        snapshot.result=prepared.result;
-        const fields=rows().filter(f=>f.snapshot===snapshot&&f.automatic).map(f=>({id:f.id,...fieldValue(selected(),f)}));
-        const [result]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[snapshot.documentId]},
-          func:request=>globalThis.einerGreenhouse?.fill(request),args:[{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,fields}]});
-        if(version!==generation||!hasAccess())return;
-        if(!result?.result)throw new Error('The form changed. Press Apply again.');
-        snapshot.result=result.result;
-      }
+      const snapshot=snapshots[0],profile=selected(),values={};
+      for(const field of snapshot.result.fields)if(field.automatic)values[field.kind+':'+field.educationIndex]=fieldValue(profile,field);
+      for(let index=0;index<Math.min(20,profile.education?.length||0);index++)for(const kind of ['institution','degree','discipline','gpa'])values[kind+':'+index]=fieldValue(profile,{kind,educationIndex:index});
+      $('form-status').textContent='Preparing tailored resume…';
+      const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',tabId:inputTab,documentId:snapshot.documentId,
+        frameId:snapshot.frameId,url:snapshot.result.url,topUrl:url,profileId:profile.id,
+        request:{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,values,count:profile.education?.length||0}});
+      if(!result?.ok)throw Error(result?.error||'Could not prepare the application.');
+      if(version!==generation||!hasAccess())return;
+      snapshot.result=result.result;
       $('form-status').textContent='';
     }catch(error){if(version===generation)$('form-status').textContent=error.message||'Could not fill the form. Press Apply to retry.';}
     finally{filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
   };
-  setInterval(()=>{if(hasAccess()&&!$('application').hidden)void scan();},2000);
+  setInterval(()=>{if(hasAccess()&&!$('application').hidden){if(!filling)void scan();else chrome.storage.session.get('tailor-result:'+getTabId()).then(data=>{const state=data['tailor-result:'+getTabId()];if(state&&filling&&hasAccess())$('form-status').textContent=state.message;}).catch(()=>{});}},2000);
   return {reset,refresh:()=>scan({reloadProfiles:true})};
 }

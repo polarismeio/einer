@@ -13,7 +13,7 @@ test('browser input is authenticated, document-bound, scoped to active Greenhous
  tabs:{get:async()=>tab,onRemoved:events(),onUpdated:events(),onActivated:events()},
  scripting:{executeScript:async()=>[{documentId:'doc',result:tab.url}]},
  debugger:{attach:async()=>attached++,detach:async()=>detached++,sendCommand:async(_,method,params)=>{commands.push({method,params});if(failShiftUp&&params.type==='keyUp'&&params.key==='Shift'){failShiftUp=false;throw Error('Fixture release failure')}},onDetach:events()}};
- const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=checkAuth;').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function');
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=checkAuth;').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace('export {run as runBrowserInput};','');
  vm.runInNewContext(source,{InputRhythm,keyDescriptor,performance,chrome,URL,crypto:webcrypto,setTimeout,clearTimeout,checkAuth:async()=>{if(!auth)throw Error('Unauthorized')}});
  const popup={url:'chrome-extension://test/popup.html'};
  const page={url:tab.url,tab:{id:1},frameId:0,documentId:'doc'};
@@ -41,7 +41,7 @@ test('browser input is authenticated, document-bound, scoped to active Greenhous
 test('background loads if debugger API is unavailable',async()=>{
  const event={addListener(){}};
  const chrome={runtime:{onMessage:event},tabs:{onRemoved:event,onUpdated:event,onActivated:event}};
- const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function');
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace('export {run as runBrowserInput};','');
  assert.doesNotThrow(()=>vm.runInNewContext(source,{InputRhythm,keyDescriptor,chrome,setTimeout,clearTimeout}));
 });
 

@@ -187,3 +187,6 @@ watchDetach();
 chrome.tabs.onRemoved.addListener(tabId=>void stop(tabId));
 chrome.tabs.onUpdated.addListener((tabId,change)=>{if(change.status==='loading'||change.url)void stop(tabId);});
 chrome.tabs.onActivated.addListener(({tabId})=>{for(const id of sessions.keys())if(id!==tabId)void stop(id);});
+
+// Internal orchestration retains the original authenticated popup sender checks.
+export {run as runBrowserInput};
