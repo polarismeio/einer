@@ -1,3 +1,4 @@
+import './verification-worker.js';
 import './browser-input.js';
 import './resume-worker.js';
 import { saveJob, searchApplications } from "./backend.js";

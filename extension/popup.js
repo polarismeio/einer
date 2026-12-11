@@ -1,3 +1,4 @@
+import {setupVerification} from './verification-ui.js';
 import {readView,saveView} from './popup-view.js';
 import {sessionStatus} from './connection.js';
 import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
@@ -60,8 +61,9 @@ let historyVersion = 0;
 let historyUrl = "";
 let historyTimer;
 const tabNames = ["application", "profile", "settings"];
+const verificationUI = setupVerification({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
 const resumeUI = setupResume({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
-const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>void resumeUI.scan(snapshots),onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
+const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
 
 function lockWorkspace() {
   uiEpoch++;
@@ -76,7 +78,7 @@ function lockWorkspace() {
   }
   $("google-feedback").hidden = true;
   setPendingAccess(false);
-  restoredScroll.clear();formUI.reset();resumeUI.reset();
+  restoredScroll.clear();formUI.reset();resumeUI.reset();verificationUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
   historyVersion++;
@@ -333,7 +335,7 @@ $("refresh-applications").onclick = () => void loadApplications(true);
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (tabId !== activeTabId || !change.url || (!authenticated && !preview)) return;
   historyVersion++;
-  formUI.reset();resumeUI.reset();
+  formUI.reset();resumeUI.reset();verificationUI.reset();
   $("history-section").hidden = true;
   $("history-error").hidden = true;
   $("application-results").replaceChildren();

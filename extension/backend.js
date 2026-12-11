@@ -75,7 +75,7 @@ async function request(config, path, file, contentType = "application/pdf", scop
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update this profile. Please retry.");
   }
-  if (!response.ok && (path.startsWith("/google/") || path.startsWith("/drive/"))) {
+  if (!response.ok && (path.startsWith("/google/") || path.startsWith("/drive/") || path.startsWith("/gmail/"))) {
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update the Google connection. Try again.");
   }
@@ -160,4 +160,12 @@ export async function resumeRequest(action = "", payload) {
   const result = await request(config,"/drive/resume"+action,action ? JSON.stringify(payload || {}) : undefined,"application/json");
   if ((await backendConnection())?.token !== config.token) throw new Error("Your session changed. Try again.");
   return result;
+}
+
+export async function verificationCode(payload) {
+ const config=await backendConnection();
+ if(!config)throw Error('Sign in to Astra first.');
+ const result=await request(config,'/gmail/greenhouse-code',JSON.stringify(payload),'application/json');
+ if((await backendConnection())?.token!==config.token)throw Error('Your session changed. Try again.');
+ return result;
 }
