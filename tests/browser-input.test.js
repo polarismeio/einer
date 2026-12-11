@@ -34,9 +34,17 @@ test('browser input is authenticated, document-bound, scoped to active Greenhous
  assert.equal(detached,1);assert.equal((await call(command,page)).ok,false);
 });
 
-test('background loads before optional debugger permission is granted',async()=>{
+test('background loads if debugger API is unavailable',async()=>{
  const event={addListener(){}};
  const chrome={runtime:{onMessage:event},tabs:{onRemoved:event,onUpdated:event,onActivated:event}};
  const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace('export function','function');
  assert.doesNotThrow(()=>vm.runInNewContext(source,{chrome,setTimeout,clearTimeout}));
+});
+
+test('shipped manifest declares debugger as required and autofill never requests it optionally',async()=>{
+ const manifest=JSON.parse(await readFile('extension/manifest.json','utf8'));
+ assert(manifest.permissions.includes('debugger'));
+ assert(!manifest.optional_permissions?.includes('debugger'));
+ const code=await readFile('extension/autofill.js','utf8');
+ assert(!/permissions\.request\(\{permissions:\['debugger'\]/.test(code));
 });

@@ -2,7 +2,7 @@ const {chromium}=await import(process.env.EINER_PLAYWRIGHT_MODULE||'playwright')
 import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-phone-education-'),ext=temp+'/extension';
-await cp(process.cwd()+'/dist',ext,{recursive:true});const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('debugger');manifest.optional_permissions=[];manifest.host_permissions.push('https://job-boards.greenhouse.io/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
+await cp(process.cwd()+'/dist',ext,{recursive:true});const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));assert(manifest.permissions.includes('debugger'),'The shipped manifest must declare debugger as required');assert(!manifest.optional_permissions?.includes('debugger'));manifest.host_permissions.push('https://job-boards.greenhouse.io/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/browser-input.js',(await readFile(ext+'/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';","const requireAccess=async()=>({email:'fixture'});"));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`  if(config?.token==='fixture') {if(path==='/api/auth/session')return {email:'winter@astra.ai'};if(path==='/health')return {ok:true};if(path==='/applications/search')return {state:'ready',company:'Example',since:'2026-09-11',results:[]};}
   let response;`));
