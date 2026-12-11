@@ -21,6 +21,7 @@ let importVersion = 0;
 let saving = false;
 let importing = false;
 let importedDetails = {};
+const expandedProfiles = new Set();
 let editingProfileId = null;
 let authenticated = false;
 let authCheck = false;
@@ -224,6 +225,8 @@ async function refreshProfiles() {
       $("title").value = profile.title || "";
       $("location").value = profile.location || "";
       $("phone").value = profile.phone || "";
+      $("email").value = profile.email || "";
+      $("linkedin-url").value = profile.linkedinUrl || "";
       for (const entry of profile.education || []) addEducation(entry);
       $("pdf-drop").hidden = true;
       $("linkedin-limit").hidden = true;
@@ -278,6 +281,8 @@ async function refreshProfiles() {
       details.append(term, description);
     };
     detail("Phone", profile.phone);
+    detail("Email", profile.email);
+    detail("LinkedIn", profile.linkedinUrl);
     const education = profile.education?.length ? profile.education : [{}];
     for (const entry of education) {
       detail("Education", entry.institution);
@@ -285,7 +290,19 @@ async function refreshProfiles() {
       detail("Degree", entry.degree);
       detail("GPA", entry.gpa);
     }
-    card.append(details);
+    const disclosure = document.createElement("details");
+    disclosure.className = "profile-disclosure";
+    disclosure.open = expandedProfiles.has(profile.id);
+    const summary = document.createElement("summary");
+    const updateDisclosure = () => {
+      summary.textContent = disclosure.open ? "Hide details" : "Show details";
+      if (disclosure.open) expandedProfiles.add(profile.id);
+      else expandedProfiles.delete(profile.id);
+    };
+    updateDisclosure();
+    disclosure.addEventListener("toggle", updateDisclosure);
+    disclosure.append(summary, details);
+    card.append(disclosure);
     return card;
   });
   $("profiles").replaceChildren(...cards);
@@ -398,7 +415,7 @@ async function importProfile(file) {
   const version = ++importVersion;
   importedDetails = {};
   $("save").disabled = true;
-  for (const field of ["name", "title", "location", "phone"]) $(field).value = "";
+  for (const field of ["name", "title", "location", "phone", "email", "linkedin-url"]) $(field).value = "";
   $("education-fields").replaceChildren();
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
@@ -410,6 +427,8 @@ async function importProfile(file) {
     $("title").value = title.slice(0, $("title").maxLength);
     $("location").value = location.slice(0,120);
     $("phone").value = (details.phone || "").slice(0,80);
+    $("email").value = (details.email || "").slice(0,254);
+    $("linkedin-url").value = (details.linkedinUrl || "").slice(0,2048);
     for (const entry of details.education || []) addEducation(entry);
     $("file-info").textContent = "Review the imported fields and complete any missing details.";
   } catch (error) {
@@ -425,7 +444,7 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, phone: $("phone").value.trim(), education: educationValues()};
+  const details = {...importedDetails, phone: $("phone").value.trim(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;

@@ -92,7 +92,7 @@ export async function saveRemoteProfile(profile) {
     id: profile.id, sourceDigest: profile.sourceDigest || null,
     ...(!profile.serverSaved && {legacyIdentity: profile.legacyIdentity || {fullName: profile.name || profile.linkedin?.fullName || "", title: profile.title, location: profile.location}}),
     fullName: profile.name, title: profile.title, location: profile.location,
-    phone: profile.phone || "", workHistory: profile.workHistory || [],
+    phone: profile.phone || "", email: profile.email || "", linkedinUrl: profile.linkedinUrl || "", workHistory: profile.workHistory || [],
     education: (profile.education || []).map(entry => ({...entry, gpa: entry.gpa || ""})),
   }), "application/json");
 }
