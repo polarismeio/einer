@@ -146,3 +146,9 @@ Connect **Gmail** in Settings for this Chrome profile. When the job page display
 Matching requires the application email on the page, the company from Greenhouse's page title, the exact application-code subject, an approved Greenhouse sender with Gmail's passing DKIM result, and a recent message (within ten minutes and no earlier than one minute before the prompt was first observed). Other mail, spam/trash, older codes, ambiguous codes and populated code fields are left alone. Codes and email bodies are not persisted or logged. Missing metadata, changed templates, or unsupported prompts require manual entry. An expired or revoked Google grant requires reconnection in Settings.
 
 `qa/gmail-code.mjs` exercises single and split inputs, matching context, no-match status, active-tab checks, user-entry races and no submission in Chrome with a synthetic Gmail response. Astra's `test_einer_verification.py` covers server-side matching, isolation and connection changes. A live email and application are not exercised by these tests.
+
+### Floating + / X button
+
+The pinned button checks whether the current exact URL is saved in the configured Notion job tracker, across all dates. **+** adds Date and Job Link; **X** moves the entire matching row to Notion's trash. If duplicate rows contain that exact URL, X removes all those duplicates. It does not clear only the Job Link cell. Other URLs remain untouched; query strings and fragments remain part of the exact match.
+
+The button refreshes on navigation, returning to the tab, closing Einer and periodically while the page is visible. It waits for a confirmed status before enabling an action. Dragging does not activate removal. Failed or partial removals recheck Notion rather than showing a false success. Trashed rows remain recoverable through Notion.
