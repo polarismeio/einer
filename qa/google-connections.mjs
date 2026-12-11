@@ -38,7 +38,7 @@ try {
   await p.waitForFunction(()=>document.querySelector('#google-gmail-status').textContent.includes('@example.test'));
   const browserIds=await p.evaluate(async()=>{const {browserIdentity}=await import('./connection.js');return Promise.all(Array.from({length:10},()=>browserIdentity()))});
   assert.equal(new Set(browserIds).size,1);assert.equal(new Set(calls).size,1);ids.push(browserIds[0]);
-  if(i===0) {await p.evaluate(()=>{document.querySelector('#settings').scrollTop=0});await p.locator('body').screenshot({path:'docs/screenshots/settings.png'});}
+  if(i===0) {await p.evaluate(()=>{const section=document.querySelector('#settings');section.scrollTop=document.querySelector('#account-features').getBoundingClientRect().top-section.getBoundingClientRect().top+section.scrollTop});await p.locator('body').screenshot({path:'docs/screenshots/settings.png'});}
   await p.locator('#google-drive-disconnect').click();
   await p.waitForFunction(()=>document.querySelector('#google-drive-status').textContent==='Not connected');
   assert.match(await p.locator('#google-gmail-status').textContent(),/@example.test/);
