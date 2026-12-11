@@ -1,104 +1,112 @@
 (() => {
   globalThis.einerLauncherCleanup?.();
   const id = "einer-page-launcher-" + chrome.runtime.id;
-  // Replace any old launcher whose extension context was invalidated by an update.
   document.getElementById(id)?.remove();
   const host = document.createElement("div");
   host.id = id;
   host.style.cssText = "all:initial!important;position:fixed!important;top:16px!important;right:16px!important;z-index:2147483647!important;display:none!important;";
-  const root = host.attachShadow({ mode: "closed" });
-  const button = document.createElement("button");
-  button.type = "button";
+  const root = host.attachShadow({mode:"closed"});
   const style = document.createElement("style");
   style.textContent = `
-    button::before, button::after {
-      content: ""; grid-area: 1 / 1; width: 18px; height: 2px;
-      border-radius: 1px; background: currentColor; pointer-events: none;
-    }
-    button::after { transform: rotate(90deg); }
+    *{box-sizing:border-box} [hidden]{display:none!important}
+    .launch{display:flex;align-items:center;justify-content:center;gap:10px;width:44px;height:44px;margin-left:auto;border:0;border-radius:50%;padding:0;background:#205443;color:white;touch-action:none;user-select:none;cursor:pointer;box-shadow:0 2px 8px #0003;transition:width .25s ease,border-radius .25s ease;font:600 13px/1.3 system-ui;overflow:hidden;white-space:nowrap}
+    .launch.expanded{width:min(300px,calc(100vw - 32px));border-radius:16px;padding:0 14px}
+    .plus{display:grid;place-items:center;width:18px;height:18px;flex:none}
+    .plus::before,.plus::after{content:"";grid-area:1/1;width:18px;height:2px;border-radius:1px;background:currentColor;pointer-events:none}
+    .plus::after{transform:rotate(90deg)}
+    .label:empty{display:none}
+    .history{width:min(300px,calc(100vw - 32px));margin-top:8px;padding:12px;border:1px solid #d6ded4;border-radius:12px;background:#fafbf6;color:#172922;box-shadow:0 3px 15px #0002;font:13px/1.4 system-ui;max-height:min(320px,60vh);overflow:auto}
+    summary{cursor:pointer;font-weight:650}ol{margin:8px 0 0;padding:0;list-style:none}li{padding:9px 0;border-top:1px solid #d6ded4;overflow-wrap:anywhere}a{color:#205443}small{display:block;color:#53645b;font-size:11px;margin-top:3px}
+    .feedback{position:absolute;right:0;top:48px;width:max-content;max-width:250px;background:#172922;color:white;border-radius:6px;padding:6px 9px;font:13px/1.4 system-ui;z-index:1}
+    @media(prefers-reduced-motion:reduce){.launch{transition:none}}
   `;
-  button.setAttribute("aria-label", "Save this link to Notion");
-  button.title = "Save this link to Notion";
-  button.style.cssText = "display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;padding:0;background:#205443;color:white;touch-action:none;user-select:none;box-sizing:border-box;margin:0;cursor:pointer;box-shadow:0 2px 8px #0003;";
-  let press;
-  let dragged = false;
-  let position;
-  let interacted = false;
-  function place(x, y) {
-    position = { x, y };
-    for (const [edge, fraction] of [["left", x], ["top", y]]) {
-      host.style.setProperty(edge, `calc(${fraction * 100}% - ${fraction * 44}px)`, "important");
+  const button = document.createElement("button");
+  button.type="button";button.className="launch";button.title="Save this link to Notion";button.setAttribute("aria-label",button.title);
+  const plus=document.createElement("span"), label=document.createElement("span");
+  plus.className="plus";plus.setAttribute("aria-hidden","true");label.className="label";button.append(plus,label);
+  const panel=document.createElement("details"), heading=document.createElement("summary"), list=document.createElement("ol"), basis=document.createElement("small");
+  panel.className="history";panel.hidden=true;panel.open=true;panel.append(heading,basis,list);
+  const feedback=document.createElement("span");feedback.className="feedback";feedback.setAttribute("role","status");feedback.hidden=true;
+  let press, position, timer, debounce;
+  let dragged=false, interacted=false, disposed=false, generation=0, lastContext="", lastLookup=0, inFlight=false;
+  function place(x,y) {
+    position={x,y};const rect=host.getBoundingClientRect();
+    const width=rect.width||44,height=rect.height||44;
+    host.style.setProperty("left",`${x*Math.max(0,document.documentElement.clientWidth-width)}px`,"important");
+    host.style.setProperty("top",`${y*Math.max(0,document.documentElement.clientHeight-height)}px`,"important");
+    host.style.setProperty("right","auto","important");
+  }
+  const resize=new ResizeObserver(()=>{if(position)place(position.x,position.y)});
+  resize.observe(host);
+  button.onpointerdown=event=>{
+    if(!event.isTrusted||!event.isPrimary||event.button!==0)return;
+    interacted=true;dragged=false;const rect=host.getBoundingClientRect();
+    press={id:event.pointerId,x:event.clientX,y:event.clientY,offsetX:event.clientX-rect.left,offsetY:event.clientY-rect.top};button.setPointerCapture(event.pointerId);
+  };
+  button.onpointermove=event=>{
+    if(press?.id!==event.pointerId)return;
+    if(!dragged&&Math.hypot(event.clientX-press.x,event.clientY-press.y)<5)return;
+    dragged=true;const rect=host.getBoundingClientRect(),view=document.documentElement;
+    const fraction=(pixel,extent)=>Math.max(0,Math.min(1,pixel/Math.max(1,extent)));
+    place(fraction(event.clientX-press.offsetX,view.clientWidth-rect.width),fraction(event.clientY-press.offsetY,view.clientHeight-rect.height));
+  };
+  button.onpointerup=event=>{if(press?.id!==event.pointerId)return;press=null;if(dragged)chrome.storage.local.set({launcherPosition:position}).catch(()=>{})};
+  button.onlostpointercapture=button.onpointercancel=()=>{press=null};
+  button.onclick=async event=>{
+    if(!event.isTrusted||(dragged&&event.detail!==0)||button.disabled)return;
+    button.disabled=true;clearTimeout(timer);feedback.hidden=false;feedback.textContent="Saving…";
+    try{const result=await chrome.runtime.sendMessage({type:"save-notion-job"});feedback.textContent=result?.text||"Could not confirm the save.";}
+    catch{feedback.textContent="Could not reach Einer. Reload the page and retry.";}
+    finally{button.disabled=false;timer=setTimeout(()=>{feedback.hidden=true},5000)}
+  };
+  function clearHistory(){button.classList.remove("expanded");label.textContent="";panel.hidden=true;list.replaceChildren();button.title="Save this link to Notion";button.setAttribute("aria-label",button.title);}
+  function renderHistory(data){
+    clearHistory();if(!data?.results?.length)return;
+    label.textContent=`${data.results.length} past application${data.results.length===1?"":"s"}`;
+    button.classList.add("expanded");button.setAttribute("aria-label",`Save this link. ${label.textContent} at ${data.company}`);
+    heading.textContent=`Applied · ${data.company}`;basis.textContent=`Since ${data.since} · Date added in Notion`;
+    for(const item of data.results){
+      const li=document.createElement("li"),title=document.createElement("a"),profile=document.createElement("div"),date=document.createElement("small");
+      title.textContent=item.position;const url=item.notionUrl||item.jobUrl;
+      if(/^https?:\/\//i.test(url)){title.href=url;title.target="_blank";title.rel="noopener noreferrer";}
+      profile.textContent=`Profile: ${item.profile||"Not recorded"}`;date.textContent=`Added · ${item.date||"Date not recorded"}`;
+      li.append(title,profile,date);list.append(li);
     }
-    host.style.setProperty("right", "auto", "important");
+    panel.hidden=false;panel.open=true;
   }
-  button.onpointerdown = event => {
-    if (!event.isTrusted || !event.isPrimary || event.button !== 0) return;
-    interacted = true;
-    dragged = false;
-    const rect = host.getBoundingClientRect();
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY,
-      offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
-    button.setPointerCapture(event.pointerId);
-  };
-  button.onpointermove = event => {
-    if (press?.id !== event.pointerId) return;
-    if (!dragged && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 5) return;
-    dragged = true;
-    const viewport = document.documentElement;
-    const fraction = (pixel, extent) => Math.max(0, Math.min(1, pixel / Math.max(1, extent - 44)));
-    place(fraction(event.clientX - press.offsetX, viewport.clientWidth),
-          fraction(event.clientY - press.offsetY, viewport.clientHeight));
-  };
-  button.onpointerup = event => {
-    if (press?.id !== event.pointerId) return;
-    press = null;
-    if (dragged) chrome.storage.local.set({ launcherPosition: position }).catch(() => {});
-  };
-  button.onlostpointercapture = button.onpointercancel = () => { press = null; };
-  const feedback = document.createElement("span");
-  feedback.setAttribute("role", "status");
-  feedback.style.cssText = "position:absolute;inset-inline-end:0;top:48px;width:max-content;max-width:200px;background:#172922;color:white;border-radius:6px;padding:6px 9px;font:13px/1.4 system-ui;";
-  feedback.hidden = true;
-  let timer;
-  button.onclick = async event => {
-    if (!event.isTrusted || (dragged && event.detail !== 0)) return;
-    if (button.disabled) return;
-    button.disabled = true;
-    clearTimeout(timer);
-    feedback.style.insetInlineEnd = host.getBoundingClientRect().left < 200 ? "auto" : "0";
-    feedback.style.top = host.getBoundingClientRect().bottom + 90 > window.innerHeight ? "auto" : "48px";
-    feedback.style.bottom = feedback.style.top === "auto" ? "48px" : "auto";
-    feedback.hidden = false;
-    feedback.textContent = "Saving…";
-    try {
-      const result = await chrome.runtime.sendMessage({ type: "save-notion-job" });
-      feedback.textContent = result?.text || "Could not confirm the save.";
-    } catch { feedback.textContent = "Could not reach Einer. Reload the page and retry."; }
-    finally { button.disabled = false; timer = setTimeout(() => { feedback.hidden = true; }, 5000); }
-  };
-  let visibilityUpdated = false;
-  function setPopupVisibility(open) {
-    host.style.setProperty("display", open ? "none" : "block", "important");
+  async function checkHistory(force=false){
+    if(disposed||document.visibilityState!=="visible")return;
+    const context=globalThis.einerJobContext?.();if(!context)return;
+    const key=JSON.stringify(context);
+    if(key!==lastContext){generation++;lastContext=key;lastLookup=0;clearHistory();}
+    if(!context.isJob||inFlight||(!force&&Date.now()-lastLookup<60000))return;
+    inFlight=true;lastLookup=Date.now();const version=generation;
+    try{
+      const response=await chrome.runtime.sendMessage({type:"einer-application-history",context});
+      if(disposed||version!==generation||location.href!==context.url)return;
+      if(response?.ok)renderHistory(response.data);
+      else{clearHistory();button.title=response?.text||"Application history unavailable. Open Einer to retry.";}
+    }catch{if(version===generation){clearHistory();button.title="Application history unavailable. Open Einer to retry.";}}
+    finally{inFlight=false;}
   }
-  function onPopupMessage(message) {
-    if (message?.type !== "einer-popup-visibility") return;
-    visibilityUpdated = true;
-    setPopupVisibility(message.open);
-  }
-  chrome.runtime.onMessage.addListener(onPopupMessage);
-  globalThis.einerLauncherCleanup = () => {
-    chrome.runtime.onMessage.removeListener(onPopupMessage);
-    clearTimeout(timer);
-    host.remove();
-  };
-  chrome.runtime.sendMessage({ type: "einer-popup-state" }).then(state => {
-    if (!visibilityUpdated) setPopupVisibility(state?.open === true);
-  }).catch(() => {});
-  root.append(style, button, feedback);
-  document.documentElement.append(host);
-  chrome.storage.local.get("launcherPosition").then(({ launcherPosition: p }) => {
-    if (!interacted && p && [p.x, p.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) {
-      place(p.x, p.y);
+  let visibilityUpdated=false;
+  function onMessage(message){
+    if(message?.type==="einer-popup-visibility"){
+      visibilityUpdated=true;host.style.setProperty("display",message.open?"none":"block","important");
+      if(!message.open)void checkHistory(true);
     }
-  }).catch(() => {});
+    if(message?.type==="einer-history-reset"){generation++;lastLookup=0;clearHistory();void checkHistory(true);}
+  }
+  chrome.runtime.onMessage.addListener(onMessage);
+  chrome.runtime.sendMessage({type:"einer-popup-state"}).then(state=>{if(!visibilityUpdated)host.style.setProperty("display",state?.open?"none":"block","important")}).catch(()=>{});
+  const observer=new MutationObserver(()=>{clearTimeout(debounce);debounce=setTimeout(()=>void checkHistory(),400)});
+  observer.observe(document.documentElement,{childList:true,subtree:true});
+  const polling=setInterval(()=>void checkHistory(),2000);
+  const onVisible=()=>void checkHistory();document.addEventListener("visibilitychange",onVisible);
+  globalThis.einerLauncherCleanup=()=>{
+    disposed=true;generation++;chrome.runtime.onMessage.removeListener(onMessage);clearTimeout(timer);clearTimeout(debounce);clearInterval(polling);observer.disconnect();resize.disconnect();document.removeEventListener("visibilitychange",onVisible);host.remove();
+  };
+  root.append(style,button,panel,feedback);document.documentElement.append(host);
+  chrome.storage.local.get("launcherPosition").then(({launcherPosition:p})=>{if(!interacted&&p&&[p.x,p.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1))place(p.x,p.y)}).catch(()=>{});
+  void checkHistory();
 })();

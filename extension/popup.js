@@ -1,4 +1,4 @@
-import { backendConnection, requireAccess, signIn, signOut, saveJob } from "./backend.js";
+import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, saveProfile, updateProfile } from "./store.js";
@@ -25,8 +25,17 @@ const expandedProfiles = new Set();
 let editingProfileId = null;
 let authenticated = false;
 let authCheck = false;
+let historyVersion = 0;
+let historyUrl = "";
+let historyTimer;
+const tabNames = ["application", "profile", "settings"];
 
 function lockWorkspace() {
+  historyVersion++;
+  historyUrl = "";
+  $("application-results").replaceChildren();
+  $("application-status").textContent = "Sign in to see application history.";
+  $("application-period").textContent = "";
   resetEditor();
   authenticated = false;
   importVersion++;
@@ -110,6 +119,7 @@ async function initTabControls() {
   attachmentKey = `attached:${tab.id}`;
   paintAttach((await chrome.storage.session.get(attachmentKey))[attachmentKey]);
   $("attach").disabled = !authenticated;
+  if (authenticated) void loadApplications(false, true);
 }
 
 $("attach").onclick = async () => {
@@ -133,7 +143,7 @@ $("attach").onclick = async () => {
 
 function showTab(id) {
   if (!authenticated && id !== "settings") return;
-  for (const name of ["profile", "settings"]) {
+  for (const name of tabNames) {
     const selected = name === id;
     $(name).hidden = !selected;
     $(name + "-tab").setAttribute("aria-selected", String(selected));
@@ -141,16 +151,66 @@ function showTab(id) {
   }
   notify();
 }
-for (const id of ["profile", "settings"]) {
-  $(id + "-tab").onclick = () => showTab(id);
+for (const id of tabNames) {
+  $(id + "-tab").onclick = () => { showTab(id); if (id === "application") void loadApplications(); };
   $(id + "-tab").onkeydown = e => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
-    const next = e.key === "Home" ? "profile" : e.key === "End" ? "settings" : id === "profile" ? "settings" : "profile";
+    const next = e.key === "Home" ? tabNames[0] : e.key === "End" ? tabNames.at(-1) : tabNames[(tabNames.indexOf(id) + (e.key === "ArrowRight" ? 1 : tabNames.length - 1)) % tabNames.length];
     showTab(next);
+    if (next === "application") void loadApplications();
     $(next + "-tab").focus();
   };
 }
+
+async function loadApplications(refresh = false, activate = false) {
+  if (!authenticated || !Number.isInteger(activeTabId)) return;
+  const version = ++historyVersion;
+  $("refresh-applications").disabled = true;
+  $("application-results").replaceChildren();
+  $("application-period").textContent = "";
+  $("application-status").textContent = "Checking Notion for applied jobs…";
+  try {
+    const tab = await chrome.tabs.get(activeTabId);
+    if (!/^https?:\/\//i.test(tab.url || "")) throw new Error("Open a job web page to check application history.");
+    let context = {url:tab.url, company:"", companyUrl:"", isJob:false};
+    try {
+      await chrome.scripting.executeScript({target:{tabId:activeTabId},files:["job-context.js"]});
+      const [result] = await chrome.scripting.executeScript({target:{tabId:activeTabId},func:()=>globalThis.einerJobContext?.()});
+      if (result?.result?.url === tab.url) context = result.result;
+    } catch { /* Exact saved URLs can still identify the company without page access. */ }
+    if (version !== historyVersion || !authenticated) return;
+    historyUrl = tab.url;
+    if (activate && context.isJob) showTab("application");
+    const data = await searchApplications(context, refresh);
+    if (version !== historyVersion || !authenticated) return;
+    if ((await chrome.tabs.get(activeTabId)).url !== historyUrl) { void loadApplications(); return; }
+    $("application-status").textContent = data.results?.length
+      ? `${data.company} · ${data.results.length} applied position${data.results.length===1?"":"s"}`
+      : data.message || "No matching applied jobs found.";
+    $("application-period").textContent = `Since ${data.since} · Based on Date added in Notion`;
+    for (const result of data.results || []) {
+      const card = document.createElement("article"); card.className = "application-card";
+      const title = document.createElement("a"); title.textContent = result.position;
+      const link = result.notionUrl || result.jobUrl;
+      if (/^https?:\/\//i.test(link)) { title.href=link;title.target="_blank";title.rel="noopener noreferrer"; }
+      const profile = document.createElement("p"); profile.textContent = `Profile: ${result.profile || "Not recorded"}`;
+      const date = document.createElement("small"); date.textContent = `Added · ${result.date || "Date not recorded"}`;
+      card.append(title,profile,date);$("application-results").append(card);
+    }
+  } catch (error) {
+    if (version === historyVersion) $("application-status").textContent = error.message || "Could not load application history. Try Refresh.";
+  } finally { if (version === historyVersion) $("refresh-applications").disabled = false; }
+}
+$("refresh-applications").onclick = () => void loadApplications(true);
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (tabId !== activeTabId || !change.url || !authenticated) return;
+  historyVersion++;
+  $("application-results").replaceChildren();
+  $("application-status").textContent = "Job page changed. Checking history…";
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(() => void loadApplications(), 400);
+});
 
 async function refreshProfiles() {
   const profiles = await listProfiles();
@@ -489,7 +549,7 @@ async function showBackend() {
       $("settings-heading").textContent = "Settings";
       $("attach").disabled = !attachmentKey;
       $("backend-status").textContent = `Signed in as ${identity.email}. Your server analyzes PDFs and saves them in Google Drive.`;
-      if (newlySignedIn) { await refreshProfiles(); showTab("profile"); }
+      if (newlySignedIn) { await refreshProfiles(); showTab("profile"); void loadApplications(false, true); }
     } catch (error) {
       lockWorkspace();
       if (error.status === 401 || error.status === 403) {
