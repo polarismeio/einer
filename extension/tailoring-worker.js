@@ -1,0 +1,83 @@
+import {backendConnection,requireAccess,tailoringRequest} from './backend.js';
+import {cachedProfiles} from './store.js';
+import {waitForDownload,localResume} from './local-resume.js';
+import {runBrowserInput} from './browser-input.js';
+const running=new Set();
+chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-tailored-apply')return;
+ async function apply(){
+  const {tabId,documentId,url,topUrl,profileId,request,frameId}=message;
+  if(!Number.isInteger(tabId)||typeof documentId!=='string'||typeof profileId!=='string'||!request)throw Error('Reopen Einer on the application.');
+  const target=new URL(url);
+  if(target.protocol!=='https:'||!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse application to generate and attach its resume.');
+  if(running.has(tabId))throw Error('This application is already being prepared.');running.add(tabId);
+  const record=state=>chrome.storage.session.set({['tailor-result:'+tabId]:{documentId,url,...state}});
+  try{
+   const session=await backendConnection(),identity=await requireAccess();
+   const selected=(await cachedProfiles()).find(p=>p.id===profileId);
+   if(!selected)throw Error('Choose a saved profile first.');
+   const snapshot=JSON.stringify(selected);
+   const check=async()=>{
+    const tab=await chrome.tabs.get(tabId);
+    if(!tab.active||tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');
+    const choice=(await chrome.storage.session.get('fill-profile:'+tabId))['fill-profile:'+tabId];
+    if(choice&&choice!==profileId)throw Error('The selected profile changed. Press Apply again.');
+    if(JSON.stringify((await cachedProfiles()).find(p=>p.id===profileId))!==snapshot)throw Error('Your profile changed. Press Apply again.');
+    const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse?.resumeScan()});
+    if(!result?.result||result.result.url!==url||result.result.documentKey!==request.documentKey)throw Error('The application changed. Press Apply again.');
+    return result.result;
+   };
+   const initial=await check();
+   if(initial.fields.length!==1)throw Error('Open a form with one supported Resume/CV field.');
+   if(initial.fields[0].filename)throw Error('A resume is already attached. Remove it on the page before generating a replacement.');
+   if(!await chrome.permissions.contains({permissions:['downloads']}))throw Error('Allow downloads to save the generated resume locally.');
+   await record({status:'running',message:'Reading job description…'});
+   await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
+   const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>{try{return {job:globalThis.einerJobDescription.capture()};}catch(error){return {error:error.message};}}});
+   if(capture?.result?.error)throw Error(capture.result.error);
+   const job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+   await check();
+   const task=await tailoringRequest('',{...job,profileId});
+   let state=task,finished=false;
+   for(let attempt=0;attempt<130;attempt++){
+    await check();
+    if(state.state==='complete'){finished=true;break;}
+    if(state.state==='failed')throw Error(state.message||'Resume generation failed.');
+    await record({status:'running',message:state.message||'Tailoring resume…'});
+    await new Promise(resolve=>setTimeout(resolve,2000));
+    state=await tailoringRequest('/status',{id:task.id});
+   }
+   if(!finished&&state.state!=='complete')throw Error('The resume is still processing. Press Apply later to resume.');
+   await requireAccess();await check();
+   await record({status:'running',message:'Downloading tailored PDF…'});
+   const file=await tailoringRequest('/download',{id:task.id});
+   if(typeof file.name!=='string'||typeof file.id!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(file.id)||file.mimeType!=='application/pdf'||!Number.isInteger(file.size)||file.size<5||file.size>5*1024*1024||typeof file.base64!=='string'||file.base64.length>7*1024*1024||atob(file.base64).length!==file.size||!atob(file.base64).startsWith('%PDF-'))throw Error('Invalid generated resume file.');
+   const name=file.name.replace(/[\\/\x00-\x1f:*?"<>|]/g,'_').replace(/^\.+/,'').slice(0,150);
+   if(!name.toLowerCase().endsWith('.pdf'))throw Error('Invalid generated filename.');
+   await check();
+   const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+name,saveAs:false,conflictAction:'uniquify'});
+   await waitForDownload(downloadId);await requireAccess();
+   const current=await check();
+   if(current.fields.length!==1||current.fields[0].filename||current.fields[0].id!==initial.fields[0].id)throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
+   await localResume(identity.email,file.id,{...file,name,downloadId,savedAt:Date.now(),jobUrl:url});
+   const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:request=>globalThis.einerGreenhouse.attachResume(request),args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file:{...file,name}}]});
+   if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
+   await record({status:'running',message:'Filling application fields…'});
+   await check();
+   let filled;
+   if(frameId===0)filled=await runBrowserInput({tabId,documentId,url,request},sender);
+   else {
+    const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
+     const scan=await globalThis.einerGreenhouse.prepareEducation(request);
+     return globalThis.einerGreenhouse.fill({documentKey:scan.documentKey,url:scan.url,owner:request.owner,
+      fields:scan.fields.filter(field=>field.automatic).map(field=>({id:field.id,...request.values[field.kind+':'+field.educationIndex]}))});
+    },args:[request]});filled={result:result?.result};
+   }
+   if(!filled?.result)throw Error('Resume attached; review the remaining fields on the page.');
+   await record({status:'complete',message:'Resume attached. Review the application and submit on the page.'});
+   return filled;
+  }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
+  finally{running.delete(tabId);}
+ }
+ apply().then(result=>reply({ok:true,...result}),error=>reply({ok:false,error:error.message}));return true;
+});

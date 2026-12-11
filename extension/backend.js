@@ -75,7 +75,7 @@ async function request(config, path, file, contentType = "application/pdf", scop
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update this profile. Please retry.");
   }
-  if (!response.ok && (path.startsWith("/google/") || path.startsWith("/drive/") || path.startsWith("/gmail/") || path.startsWith("/jobs/"))) {
+  if (!response.ok && (path.startsWith("/google/") || path.startsWith("/drive/") || path.startsWith("/gmail/") || path.startsWith("/jobs/") || path.startsWith("/resume/"))) {
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update the Google connection. Try again.");
   }
@@ -175,5 +175,13 @@ export async function notionJob(action,url) {
  const config=await backendConnection();if(!config)throw Error('Sign in to Astra in Settings.');
  const result=await request(config,action==='add'?'/jobs':'/jobs/'+action,JSON.stringify({url}),'application/json');
  if((await backendConnection())?.token!==config.token)throw Error('Your session changed. Retry after signing in.');
+ return result;
+}
+
+export async function tailoringRequest(action,payload) {
+ if(!['','/status','/download'].includes(action))throw Error('Invalid resume operation.');
+ const config=await backendConnection();if(!config)throw Error('Sign in to Astra first.');
+ const result=await request(config,'/resume/tailor'+action,JSON.stringify(payload),'application/json');
+ if((await backendConnection())?.token!==config.token)throw Error('Your session changed. Try again.');
  return result;
 }
