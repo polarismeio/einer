@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Application at Example</title></head><body>
+<script type="application/ld+json">{"@type":"JobPosting","hiringOrganization":{"name":"Example"}}</script>
+<h1>Software Engineer</h1>
+<form id="application-form" onsubmit="event.preventDefault();window.submitted=true">
+<label for="first_name">First Name*</label><input id="first_name" autocomplete="given-name" aria-required="true">
+<label for="last_name">Last Name*</label><input id="last_name" autocomplete="family-name" aria-required="true">
+<label for="email">Email*</label><input id="email" type="email" aria-required="true">
+<label for="phone">Phone</label><input id="phone" type="tel">
+<label for="linkedin">LinkedIn Profile</label><input id="linkedin">
+<label for="github">Github</label><input id="github">
+<label for="location">Location (City)*</label><input id="location" role="combobox" aria-required="true">
+<div class="select-shell"><input required style="opacity:0;width:1px;height:1px"></div>
+<label for="degree">Degree</label><select id="degree"><option value="">Choose</option><option>BSc</option></select>
+<label for="salary">Salary expectations*</label><input id="salary" required>
+<label for="reason">Why this job?</label><textarea id="reason"></textarea>
+<fieldset><legend>Consent</legend><label><input id="consent" type="checkbox">I agree</label></fieldset>
+<label for="resume">Resume</label><input id="resume" type="file">
+<label for="hidden">Full name</label><input id="hidden" style="display:none">
+<label for="disabled">Email address</label><input id="disabled" disabled>
+<button type="submit">Submit application</button></form>
+<script>window.events=[];document.querySelector('form').addEventListener('input',e=>{events.push(e.target.id);if(e.target.id==='github')setTimeout(()=>e.target.value='',100)});</script>
+</body></html>

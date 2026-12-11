@@ -1,3 +1,4 @@
+import {setupAutofill} from "./autofill.js";
 import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
@@ -29,8 +30,12 @@ let historyVersion = 0;
 let historyUrl = "";
 let historyTimer;
 const tabNames = ["application", "profile", "settings"];
+const formUI = setupAutofill({getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment});
 
 function lockWorkspace() {
+  formUI.reset();
+  $("history-section").hidden = true;
+  $("history-error").hidden = true;
   historyVersion++;
   historyUrl = "";
   $("application-results").replaceChildren();
@@ -165,7 +170,10 @@ for (const id of tabNames) {
 
 async function loadApplications(refresh = false, activate = false) {
   if (!authenticated || !Number.isInteger(activeTabId)) return;
+  void formUI.refresh();
   const version = ++historyVersion;
+  $("history-section").hidden = true;
+  $("history-error").hidden = true;
   $("refresh-applications").disabled = true;
   $("application-results").replaceChildren();
   $("application-period").textContent = "";
@@ -185,6 +193,11 @@ async function loadApplications(refresh = false, activate = false) {
     const data = await searchApplications(context, refresh);
     if (version !== historyVersion || !authenticated) return;
     if ((await chrome.tabs.get(activeTabId)).url !== historyUrl) { void loadApplications(); return; }
+    $("history-section").hidden = !data.results?.length;
+    if (data.state === "unresolved") {
+      $("history-error").textContent = data.message || "Could not identify the company for application history.";
+      $("history-error").hidden = false;
+    }
     $("application-status").textContent = data.results?.length
       ? `${data.company} · ${data.results.length} applied position${data.results.length===1?"":"s"}`
       : data.message || "No matching applied jobs found.";
@@ -199,13 +212,19 @@ async function loadApplications(refresh = false, activate = false) {
       card.append(title,profile,date);$("application-results").append(card);
     }
   } catch (error) {
-    if (version === historyVersion) $("application-status").textContent = error.message || "Could not load application history. Try Refresh.";
+    if (version === historyVersion) {
+      $("history-error").textContent = error.message || "Could not load application history. Reopen Application to retry.";
+      $("history-error").hidden = false;
+    }
   } finally { if (version === historyVersion) $("refresh-applications").disabled = false; }
 }
 $("refresh-applications").onclick = () => void loadApplications(true);
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (tabId !== activeTabId || !change.url || !authenticated) return;
   historyVersion++;
+  formUI.reset();
+  $("history-section").hidden = true;
+  $("history-error").hidden = true;
   $("application-results").replaceChildren();
   $("application-status").textContent = "Job page changed. Checking history…";
   clearTimeout(historyTimer);
