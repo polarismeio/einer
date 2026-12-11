@@ -1,16 +1,19 @@
 import {resumeRequest,requireAccess} from './backend.js';
 export function setupResume({hasAccess,getTabId}) {
  const $=id=>document.getElementById(id);
- let file=null,targets=[],busy=false,version=0,scanVersion=0;
+ let file=null,localReady=false,targets=[],busy=false,version=0,scanVersion=0;
  function paint(){
   $('resume-file').textContent=file?.name||'Choose a resume from your connected Drive.';
-  $('resume-attach').disabled=busy||!hasAccess()||!file||targets.length!==1||Boolean(targets[0].field.filename);
+  $('resume-attach').disabled=busy||!hasAccess()||!file||!localReady||targets.length!==1||Boolean(targets[0].field.filename);
   $('resume-choose').disabled=busy||!hasAccess();
+  $('resume-download').disabled=busy||!hasAccess()||!file;
+  $('resume-download').textContent=localReady?'Update local copy':'Download resume';
  }
  async function refresh(){
   if(!hasAccess()||busy)return;
   const epoch=version;
-  try{const data=await resumeRequest();if(epoch!==version||!hasAccess())return;file=data.file;
+  try{const data=await resumeRequest();if(epoch!==version||!hasAccess())return;file=data.file;localReady=false;
+   if(file){const cached=await chrome.runtime.sendMessage({type:'einer-resume-local',fileId:file.id});if(epoch!==version||!hasAccess())return;localReady=cached?.ok&&cached.result.saved;}
    if(!data.connected)$('resume-status').textContent='Connect Google Drive in Settings.';
    paint();
   }catch(error){if(epoch===version)$('resume-status').textContent=error.message;}
@@ -39,8 +42,23 @@ export function setupResume({hasAccess,getTabId}) {
    await chrome.tabs.create({url:url.href});
   }catch(error){if(epoch===version)$('resume-status').textContent=error.message;}finally{if(epoch===version){busy=false;paint();}}
  };
+ $('resume-download').onclick=async()=>{
+  if(!hasAccess()||busy||!file)return;
+  const permission=chrome.permissions.request({permissions:['downloads']});
+  busy=true;paint();const epoch=version;
+  try{
+   if(!await permission)throw Error('Allow downloads to save the resume on this computer.');
+   if(epoch!==version||!hasAccess()||!file)return;
+   $('resume-status').textContent='Downloading resume…';
+   const result=await chrome.runtime.sendMessage({type:'einer-resume-save',fileId:file.id});
+   if(epoch!==version||!hasAccess())return;
+   if(!result?.ok)throw Error(result?.error||'Could not save the resume.');
+   localReady=true;$('resume-status').textContent='Saved in Downloads/Einer. Ready to attach.';
+  }catch(error){if(epoch===version)$('resume-status').textContent=error.message;}
+  finally{if(epoch===version){busy=false;paint();}}
+ };
  $('resume-attach').onclick=async()=>{
-  if(!hasAccess()||busy||!file||targets.length!==1)return;
+  if(!hasAccess()||busy||!file||!localReady||targets.length!==1)return;
   busy=true;paint();const epoch=version;
   try{
    const target=targets[0],tab=await chrome.tabs.get(getTabId());
@@ -50,5 +68,5 @@ export function setupResume({hasAccess,getTabId}) {
    if(epoch===version){target.field.filename=result.result.name;$('resume-status').textContent='✓ '+result.result.name+' selected on the page. Review its upload status.';}
   }catch(error){if(epoch===version)$('resume-status').textContent=error.message;}finally{if(epoch===version){busy=false;paint();}}
  };
- return {refresh,scan,reset(){version++;busy=false;file=null;targets=[];$('resume-status').textContent='';paint();}};
+ return {refresh,scan,reset(){version++;busy=false;file=null;localReady=false;targets=[];$('resume-status').textContent='';paint();}};
 }

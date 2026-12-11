@@ -1,0 +1,32 @@
+// Resume bytes stay in this Chrome profile's extension-origin IndexedDB.
+const open = () => new Promise((resolve,reject)=>{
+ const request=indexedDB.open('einer-local-resumes',1);
+ request.onupgradeneeded=()=>request.result.createObjectStore('files',{keyPath:'key'});
+ request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+});
+export async function localResume(owner,id,value) {
+ const db=await open();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction('files',value===undefined?'readonly':'readwrite'),store=tx.objectStore('files');
+  const key=owner.toLowerCase()+':'+id;
+  const request=value===undefined?store.get(key):store.put({...value,key,owner:owner.toLowerCase(),id});
+  tx.oncomplete=()=>resolve(value===undefined?request.result:value);
+  tx.onabort=()=>reject(tx.error||new Error('Local resume storage unavailable.'));
+ });}finally{db.close();}
+}
+
+export async function waitForDownload(id,downloads=chrome.downloads,timeout=60000) {
+ return new Promise((resolve,reject)=>{
+  let settled=false;
+  const finish=(error,item)=>{if(settled)return;settled=true;clearTimeout(timer);downloads.onChanged.removeListener(changed);error?reject(error):resolve(item);};
+  const check=async()=>{
+   try{const [item]=await downloads.search({id});
+    if(!item||item.state==='interrupted')return finish(new Error('Resume download did not finish. Try again.'));
+    if(item.state==='complete')finish(null,item);
+   }catch(error){finish(error);}
+  };
+  const changed=delta=>{if(delta.id===id&&delta.state)void check();};
+  const timer=setTimeout(()=>finish(new Error('Resume download is still pending. Complete it in Chrome and retry.')),timeout);
+  downloads.onChanged.addListener(changed);void check();
+ });
+}
