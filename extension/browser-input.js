@@ -83,15 +83,29 @@ async function input(message,sender) {
   return {};
  } finally {session.busy=false;}
 }
+async function run(message,sender) {
+ const {token}=await start(message,sender);
+ const record=state=>chrome.storage.session.set({['input-result:'+message.tabId]:{documentId:message.documentId,...state}});
+ try {
+  await record({message:'Browser input is running. Press Escape on the job page to stop.'});
+  const [result]=await chrome.scripting.executeScript({target:{tabId:message.tabId,documentIds:[message.documentId]},
+   func:request=>globalThis.einerGreenhouse?.run(request),args:[{...message.request,inputToken:token}]});
+  if(!result?.result)throw Error('The form changed. Scan again.');
+  await record({message:'Filled available fields. Review the application and complete manual fields on the page.'});
+  return {result:result.result};
+ } catch(error){await record({message:error.message||'Browser input stopped. Review the page.'});throw error;}
+ finally {await stop(message.tabId);}
+}
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(message?.type==='astra-session-changed'&&isPopup(sender)){authEpoch++;stopBrowserInputs();}
- if(!['einer-input-start','einer-input','einer-input-stop'].includes(message?.type))return;
+ if(message?.type==='einer-input-status'&&isPopup(sender)){reply({ok:true,running:sessions.has(message.tabId)});return;}
+ if(!['einer-input-start','einer-input-run','einer-input','einer-input-stop'].includes(message?.type))return;
  const end=async()=>{
   const tabId=isPopup(sender)?message.tabId:sender.tab?.id,session=sessions.get(tabId);
   if(!session||session.token!==message.token||(!isPopup(sender)&&(sender.frameId!==0||session.documentId!==sender.documentId)))throw Error('Invalid input session.');
   await stop(tabId);
  };
- const operation=message.type==='einer-input-start'?start(message,sender):message.type==='einer-input'?input(message,sender):end();
+ const operation=message.type==='einer-input-run'?run(message,sender):message.type==='einer-input-start'?start(message,sender):message.type==='einer-input'?input(message,sender):end();
  operation.then(result=>reply({ok:true,...result}),error=>reply({ok:false,error:error.message}));return true;
 });
 watchDetach();

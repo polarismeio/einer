@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages, submissions or uploads.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'browser-input-v4') return;
+  if (globalThis.einerGreenhouse?.version === 'browser-input-v5') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0, browserToken='';
@@ -380,5 +380,13 @@
     }
     await pause(300);return scan();
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,version:'browser-input-v4'};
+  async function run(request) {
+    const prepared=await prepareEducation(request);
+    const fields=prepared.fields.filter(field=>field.automatic).flatMap(field=>{
+      const value=request.values?.[field.kind+':'+field.educationIndex];
+      return value?[{id:field.id,...value}]:[];
+    });
+    return fill({...request,fields});
+  }
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,version:'browser-input-v5'};
 })();

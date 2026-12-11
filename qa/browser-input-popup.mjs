@@ -27,9 +27,18 @@ try{
  await job.bringToFront();await worker.evaluate(()=>chrome.action.openPopup());
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#fill-fields')?.disabled===false);
  await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#fill-fields').click());
- await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#fill-profile')?.disabled===false,null,{timeout:150000});
- const state=await ui.evaluate(()=>{const doc=chrome.extension.getViews({type:'popup'})[0]?.document;return {status:doc?.querySelector('#form-status').textContent,success:doc?.querySelectorAll('.success').length}});
- console.log('actual popup:',state);
- assert.equal(await job.locator('#phone').inputValue(),'4165550198');assert.equal(state.success,13);
- console.log('PASS: actual Chrome action popup remains open through mouse/wheel/keyboard filling.');
+ const tabId=await ui.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
+ let outcome;
+ for(let attempt=0;attempt<150;attempt++) {
+  outcome=await ui.evaluate(async tabId=>(await chrome.storage.session.get('input-result:'+tabId))['input-result:'+tabId],tabId);
+  if(outcome&&!outcome.message.startsWith('Browser input is running.'))break;
+  await new Promise(resolve=>setTimeout(resolve,1000));
+ }
+ assert.match(outcome?.message||'',/^Filled available/);
+ assert.equal(await job.locator('#phone').inputValue(),'4165550198');
+ const [result]=await ui.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>einerGreenhouse.scan()}),tabId);
+ assert.equal(result.result.fields.filter(f=>f.status==='filled').length,13);
+ await worker.evaluate(()=>chrome.action.openPopup());
+ await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelectorAll('.success').length===13);
+ console.log('PASS: background completes all 13 fields after Chrome closes the real toolbar popup; reopening shows verified results.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true})}

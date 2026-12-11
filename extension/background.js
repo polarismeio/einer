@@ -1,9 +1,9 @@
-import {stopBrowserInputs} from './browser-input.js';
+import './browser-input.js';
 import { saveJob, searchApplications } from "./backend.js";
 import { connection } from "./connection.js";
 
 chrome.tabs.onRemoved.addListener(tabId => {
-  chrome.storage.session.remove([`attached:${tabId}`, `fill-profile:${tabId}`]);
+  chrome.storage.session.remove([`attached:${tabId}`, `fill-profile:${tabId}`, `input-result:${tabId}`]);
 });
 
 const origins = ["http://*/*", "https://*/*"];
@@ -22,7 +22,6 @@ chrome.runtime.onConnect.addListener(port => {
   void updateLauncherVisibility();
   port.onDisconnect.addListener(() => {
     popupPorts.delete(port);
-    if(!popupPorts.size)stopBrowserInputs();
     void updateLauncherVisibility();
   });
 });
