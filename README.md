@@ -67,7 +67,7 @@ Open a job page while signed in. **Application**, to the left of Profile, shows 
 
 When pinned, the floating + smoothly widens when matches are found and shows the same results below. It remains draggable and still saves the current link. The panel clears when the company changes or you sign out, and hides while the extension popup is open. **Refresh** bypasses the server's 60-second history cache.
 
-Company identification uses the saved job URL, supported recruiting-platform tenant URLs, the company website linked in **Company Name**, or JobPosting structured metadata. Shared job-board domains are not treated as company identities. Unidentified or conflicting companies and service failures display an explicit status. Only the current URL and structured company name/site are sent to Astra; page text is not uploaded. This search does not modify Notion records or fill Profile automatically.
+Company identification uses the saved job URL, supported recruiting-platform tenant URLs, the company website in **Company Name** (a hyperlink or a `[https://…]` text suffix), or JobPosting structured metadata. Shared job-board domains are not treated as company identities. Unidentified or conflicting companies and service failures display an explicit status. Only the current URL and structured company name/site are sent to Astra; page text is not uploaded. This search does not modify Notion records or fill Profile automatically.
 
 ![Application tab with sample positions and profiles](docs/screenshots/applications.png)
 
