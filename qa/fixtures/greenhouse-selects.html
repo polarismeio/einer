@@ -25,7 +25,7 @@ function dropdown(id,title,options){
 const countries=[{text:'United States +1',country:'us'},{text:'Canada +1',country:'ca'},{text:'United Kingdom +44',country:'gb'}];
 document.querySelector('#country-holder').append(dropdown('country','Country*',countries));
 let count=0;function add(){const i=count++,group=document.createElement('div');group.className='education--form';
- group.append(dropdown('school--'+i,'School',[{text:'Example University'},{text:'Second University'}]),dropdown('degree--'+i,'Degree',[{text:"Bachelor's Degree"},{text:"Master's Degree"}]),dropdown('discipline--'+i,'Discipline',[{text:'Computer Science'},{text:'Physics'}]));
+ group.append(dropdown('school--'+i,'School',(window.schoolOptions||[{text:'Example University'},{text:'Second University'}])),dropdown('degree--'+i,'Degree',(window.degreeOptions||[{text:"Bachelor's Degree"},{text:"Master's Degree"}])),dropdown('discipline--'+i,'Discipline',[{text:'Computer Science'},{text:'Physics'}]));
  const label=document.createElement('label');label.htmlFor='gpa--'+i;label.textContent='GPA';const gpa=document.createElement('input');gpa.id='gpa--'+i;group.append(label,gpa);document.querySelector('.education--container').insertBefore(group,document.querySelector('.add-another-button'));
 }document.querySelector('.add-another-button').onclick=add;add();
 </script></body></html>
