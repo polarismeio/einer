@@ -26,6 +26,7 @@ test('browser input is authenticated, document-bound, scoped to active Greenhous
  assert.equal((await call(command,{...page,documentId:'other'})).ok,false);
  assert.equal((await call({...command,action:'Runtime.evaluate'},page)).ok,false);
  assert.equal((await call({...command,action:'wheel',x:NaN,y:20,deltaY:200},page)).ok,false);
+ assert.equal((await call({...command,action:'pasteLinkedIn',text:'https://example.com/in/profile'},page)).ok,false);
  assert.equal(commands.length,0);
  assert((await call(command,page)).ok);assert.equal(commands[0].method,'Input.dispatchKeyEvent');
  assert.equal(commands.at(-1).params.type,'keyUp');

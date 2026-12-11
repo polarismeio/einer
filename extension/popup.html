@@ -6,7 +6,7 @@
   <title>Einer</title>
   <link rel="stylesheet" href="popup.css">
 </head>
-<body>
+<body data-starting>
   <header>
     <h1><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Einer</h1>
     <label class="pin-control">
@@ -34,12 +34,11 @@
       <div id="application-form-fields">
         <div class="application-heading"><h2>Application fields</h2><button id="scan-fields" type="button">Scan fields</button></div>
         <label class="field" for="fill-profile">Use profile</label>
-        <label class="browser-input-option"><input id="browser-input" type="checkbox" checked> Use browser mouse and keyboard</label>
         <div class="fill-controls"><select id="fill-profile" aria-label="Profile for autofill"></select><button id="fill-fields" type="button" disabled>Fill fields</button></div>
         <p id="form-status" role="status"></p>
         <button id="enable-form" type="button" hidden>Enable embedded Greenhouse form</button>
         <div id="form-fields"></div>
-        <small class="form-note">Press Escape on the job page to stop browser input. Review before submitting. CV uploads stay manual.</small>
+        <small class="form-note">Escape to stop · Upload CV and submit manually.</small>
       </div>
     </section>
     <section id="profile" hidden role="tabpanel" aria-labelledby="profile-tab">

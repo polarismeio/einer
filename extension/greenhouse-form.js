@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages, submissions or uploads.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'browser-input-v5') return;
+  if (globalThis.einerGreenhouse?.version === 'linkedin-paste-v6') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0, browserToken='';
@@ -200,13 +200,14 @@
     if(!current||Math.abs(current.x-point.x)>2||Math.abs(current.y-point.y)>2)return false;
     await browserInput(request,version,'click',current);return true;
   }
-  async function typeBrowser(el,value,request,version) {
+  async function typeBrowser(el,value,request,version,paste=false) {
     const comparable=text=>el.type==='tel'?(/^[+0-9\s().-]*$/.test(text)?text.replace(/[^0-9+]/g,''):text):el.type==='number'?text.replace(/\.$/,''):text;
     const retained=expected=>comparable(el.value)===comparable(expected);
     if(document.activeElement!==el)return false;
     await browserInput(request,version,'key',{key:'SelectAll'});
     await browserInput(request,version,'key',{key:'Backspace'});
     if(el.value!=='')return false;
+    if(paste){await browserInput(request,version,'pasteLinkedIn',{text:value});await pause(100);return document.activeElement===el&&el.value===value;}
     let expected='';
     for(const text of value) {
       if(document.activeElement!==el||!retained(expected)){operation++;return false;}
@@ -366,7 +367,7 @@
       else {
         if(el.maxLength>=0&&item.value.length>el.maxLength)continue;
         if(request.inputToken) {
-          if(!await clickControl(el,request,version)||!await typeBrowser(el,item.value,request,version))error='The page did not retain the typed value.';
+          if(!await clickControl(el,request,version)||!await typeBrowser(el,item.value,request,version,key==='linkedinUrl'))error='The page did not retain the typed value.';
           else await browserInput(request,version,'key',{key:'Tab'});
         } else setText(el,item.value);
       }
@@ -388,5 +389,5 @@
     });
     return fill({...request,fields});
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,version:'browser-input-v5'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,version:'linkedin-paste-v6'};
 })();

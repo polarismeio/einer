@@ -11,6 +11,21 @@ function watchDetach(){
 const allowed=new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
 const isPopup=sender=>sender.url===chrome.runtime.getURL('popup.html');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+let clipboardTask=Promise.resolve();
+async function copyLinkedIn(text,check) {
+ const url=new URL(text);
+ if(!['https:','http:'].includes(url.protocol)||!(url.hostname==='linkedin.com'||url.hostname.endsWith('.linkedin.com'))||text.length>2048)throw Error('Invalid LinkedIn URL.');
+ const task=clipboardTask.then(async()=>{
+  const contexts=await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[chrome.runtime.getURL('clipboard.html')]});
+  if(!contexts.length)await chrome.offscreen.createDocument({url:'clipboard.html',reasons:['CLIPBOARD'],justification:'Copy the saved LinkedIn profile URL for pasting into the application.'});
+  try {
+   await check();
+   const result=await chrome.runtime.sendMessage({type:'einer-copy-linkedin',text});
+   if(!result?.ok)throw Error(result?.error||'Could not copy the LinkedIn URL.');
+  }finally{await chrome.offscreen.closeDocument();}
+ });
+ clipboardTask=task.catch(()=>{});return task;
+}
 async function stop(tabId) {
  const session=sessions.get(tabId);if(!session)return;
  sessions.delete(tabId);clearTimeout(session.timer);
@@ -40,9 +55,12 @@ async function input(message,sender) {
  if(!session||sender.frameId!==0||sender.documentId!==session.documentId||sender.url!==session.url||message.token!==session.token)throw Error('Browser input session ended.');
  if(session.busy)throw Error('An input operation is already running.');
  session.busy=true;
- const send=async(method,params)=>{
+ const check=async()=>{
   const tab=await chrome.tabs.get(tabId);
   if(sessions.get(tabId)!==session||!tab.active||tab.url!==session.url)throw Error('The active application changed.');
+ };
+ const send=async(method,params)=>{
+  await check();
   return chrome.debugger.sendCommand({tabId},method,params);
  };
  try {
@@ -73,6 +91,13 @@ async function input(message,sender) {
    session.key=params;
    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
    try{await delay(35);}finally{await send('Input.dispatchKeyEvent',{type:'keyUp',...params});session.key=null;}
+  } else if(action==='pasteLinkedIn') {
+   if(typeof message.text!=='string')throw Error('Invalid LinkedIn URL.');
+   await check();await copyLinkedIn(message.text,check);
+   const params={key:'v',code:'KeyV',windowsVirtualKeyCode:86,modifiers:2};
+   session.key=params;
+   await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
+   try{await delay(50);}finally{await send('Input.dispatchKeyEvent',{type:'keyUp',...params});session.key=null;}
   } else if(action==='character') {
    if(typeof message.text!=='string'||[...message.text].length!==1||/[\x00-\x1f\x7f]/.test(message.text))throw Error('Invalid character.');
    const key=message.text;
@@ -87,13 +112,13 @@ async function run(message,sender) {
  const {token}=await start(message,sender);
  const record=state=>chrome.storage.session.set({['input-result:'+message.tabId]:{documentId:message.documentId,...state}});
  try {
-  await record({message:'Browser input is running. Press Escape on the job page to stop.'});
+  await record({status:'running',message:'Filling…'});
   const [result]=await chrome.scripting.executeScript({target:{tabId:message.tabId,documentIds:[message.documentId]},
    func:request=>globalThis.einerGreenhouse?.run(request),args:[{...message.request,inputToken:token}]});
   if(!result?.result)throw Error('The form changed. Scan again.');
-  await record({message:'Filled available fields. Review the application and complete manual fields on the page.'});
+  await record({status:'complete',message:''});
   return {result:result.result};
- } catch(error){await record({message:error.message||'Browser input stopped. Review the page.'});throw error;}
+ } catch(error){await record({status:'error',message:error.message||'Browser input stopped. Review the page.'});throw error;}
  finally {await stop(message.tabId);}
 }
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{

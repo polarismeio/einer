@@ -141,5 +141,6 @@ input[type="text"]:disabled { background: #eef2e9; color: var(--muted); cursor: 
 .field-value { margin: 3px 0; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
 #phone-country { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 5px; background: white; }
 
-.browser-input-option { display: flex; align-items: center; gap: 6px; margin: 8px 0; font-size: 12px; }
-.browser-input-option input { width: auto; margin: 0; }
+
+body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-row { visibility: hidden; }
+#form-status:empty { display: none; }

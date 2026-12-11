@@ -20,17 +20,21 @@ try{
   if(path==='/profiles/save'){saves.push(r.request().postDataJSON());return r.fulfill({json:{ok:true,sourceDigest:null}})}
   throw Error(path);
  });await ui.goto('chrome-extension://'+id+'/popup.html');
- await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'james',name:'James Han',title:'Engineer',location:'Toronto',email:'james@example.test',phone:'+1 416 555 0198',createdAt:1,education:[{institution:'Example University',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8',startDate:'2018',endDate:'2022',description:''},{institution:'Second University',degree:'MSc',fieldOfStudy:'Physics',gpa:'4.0',startDate:'2022',endDate:'2024',description:''}],workHistory:[]});tx.oncomplete=resolve});db.close()});
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'james',name:'James Han',title:'Engineer',location:'Toronto',email:'james@example.test',linkedinUrl:'https://www.linkedin.com/in/einer-fixture',phone:'+1 416 555 0198',createdAt:1,education:[{institution:'Example University',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8',startDate:'2018',endDate:'2022',description:''},{institution:'Second University',degree:'MSc',fieldOfStudy:'Physics',gpa:'4.0',startDate:'2022',endDate:'2024',description:''}],workHistory:[]});tx.oncomplete=resolve});db.close()});
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();await ui.locator('.form-field').first().waitFor();
  assert.equal(await ui.locator('#form-fields input, #form-fields select, #form-fields textarea').count(),0);
  const field=name=>ui.locator('.form-field').filter({has:ui.locator('.form-field-name').filter({hasText:name})});
  assert.match(await field(/^Country/).locator('.field-value').textContent(),/Canada.*\+1/);assert.equal(await field(/^Phone/).locator('.field-value').textContent(),'4165550198');
+ await job.evaluate(()=>document.querySelector('#linkedin').addEventListener('paste',event=>{window.linkedinPaste={trusted:event.isTrusted,text:event.clipboardData.getData('text/plain')}}));
  await job.bringToFront();await ui.evaluate(()=>document.querySelector('#fill-fields').click());await ui.waitForFunction(()=>!document.querySelector('#fill-profile').disabled);
- assert.match(await ui.locator('#form-status').textContent(),/Filled available/);
+ assert.equal(await ui.locator('#form-status').textContent(),'');
  assert.equal(await job.locator('#phone').inputValue(),'4165550198');assert.equal(await job.locator('#country').inputValue(),'');assert.match(await job.locator('#country-holder .select__single-value').textContent(),/Canada/);
  assert.equal(await job.locator('.education--form').count(),2);assert.equal(await job.locator('.education--form').nth(0).locator('.select__single-value').allTextContents().then(a=>a.join('|')),"Example University|Bachelor's Degree|Computer Science");
- assert.equal(await job.locator('.education--form').nth(1).locator('.select__single-value').allTextContents().then(a=>a.join('|')),"Second University|Master's Degree|Physics");assert.equal(await job.locator('#gpa--1').inputValue(),'4.0');assert.equal(await ui.locator('.success').count(),13);
+ assert.equal(await job.locator('.education--form').nth(1).locator('.select__single-value').allTextContents().then(a=>a.join('|')),"Second University|Master's Degree|Physics");assert.equal(await job.locator('#gpa--1').inputValue(),'4.0');assert.equal(await ui.locator('.success').count(),14);
  assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);assert.equal(await job.evaluate(()=>Boolean(window.submitted)),false);assert(await ui.locator('#history-section').isHidden());
+ assert.deepEqual(await job.evaluate(()=>window.linkedinPaste),{trusted:true,text:'https://www.linkedin.com/in/einer-fixture'});
+ assert.equal(await job.locator('#linkedin').inputValue(),'https://www.linkedin.com/in/einer-fixture');
+ await ui.locator('body').screenshot({path:'docs/screenshots/greenhouse-autofill.png'});
  const events=await job.evaluate(()=>window.events);assert(events.mouse>10);assert(events.wheel>0);assert(events.key>10);console.log(events);
  const assertDetached=()=>ui.evaluate(async()=>{const [tab]=await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'});await chrome.debugger.attach({tabId:tab.id},'1.3');await chrome.debugger.detach({tabId:tab.id});});
  await assertDetached();
