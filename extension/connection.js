@@ -12,6 +12,7 @@ export async function connection(value, key = "notion") {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction("settings", value === undefined ? "readonly" : "readwrite");
       const store = tx.objectStore("settings");
+      if (key === "astra-session" && value !== undefined) store.delete("popup-status");
       const req = value === undefined ? store.get(key) :
         value === null ? store.delete(key) : store.put(value, key);
       tx.oncomplete = () => resolve(req.result);
@@ -40,4 +41,35 @@ export async function browserIdentity() {
       tx.onabort = () => reject(tx.error || new Error("Browser connection storage unavailable."));
     });
   } finally { db.close(); }
+}
+
+// Check the live session and read/write its display cache in one transaction.
+// Cache data is never authority to perform an authenticated action.
+export async function sessionStatus(config, patch) {
+  if (!config?.token) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(config.token));
+  const tag = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+  const db = await connectionDB();
+  try {
+    return await new Promise((resolve,reject) => {
+      const tx = db.transaction("settings", patch === undefined ? "readonly" : "readwrite");
+      const store = tx.objectStore("settings");
+      let result = null;
+      const current = store.get("astra-session");
+      current.onsuccess = () => {
+        if (current.result?.token !== config.token) return;
+        if (patch === null) {store.delete("popup-status");return;}
+        const cached = store.get("popup-status");
+        cached.onsuccess = () => {
+          result = cached.result?.tag === tag ? cached.result : null;
+          if (patch !== undefined) {
+            result = {...result,...patch,tag,updatedAt:Date.now()};
+            store.put(result,"popup-status");
+          }
+        };
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error || new Error("Status cache unavailable."));
+    });
+  } finally {db.close();}
 }

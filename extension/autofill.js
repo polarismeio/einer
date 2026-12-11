@@ -45,7 +45,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
       return card;
     }));
-    updateButton();onRender();
+    updateButton();onRender(currentUrl);
   }
   function updateButton(){ $('fill-fields').disabled=filling||scanning||!hasAccess()||!selected()||!rows().some(f=>f.automatic&&f.status!=='existing'&&fieldValue(selected(),f).value.trim()); }
   async function scan({reloadProfiles=false}={}) {

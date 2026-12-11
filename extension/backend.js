@@ -32,13 +32,15 @@ export const currentSession = config => request(config, "/api/auth/session");
 export async function requireAccess() {
   try {
     const config = await backendConnection();
-    if (!config) throw new Error("Sign in to Astra to use Einer.");
+    if (!config) {
+      globalThis.dispatchEvent?.(new Event("astra-access-lost"));
+      throw Object.assign(new Error("Sign in to Astra to use Einer."), {status:401});
+    }
     const identity = await currentSession(config);
     await checkBackend(config);
     if ((await backendConnection())?.token !== config.token) throw new Error("Your session changed. Sign in again.");
     return identity;
   } catch (error) {
-    globalThis.dispatchEvent?.(new Event("astra-access-lost"));
     throw error;
   }
 }
@@ -55,12 +57,12 @@ async function request(config, path, file, contentType = "application/pdf", scop
   } catch { throw new Error("Could not reach the Einer server. Check your SSH tunnel."); }
   if (response.status === 401) {
     const error = new Error(path === "/api/auth/login" ? "Incorrect Astra email or password." : "Your session expired. Sign in to Astra in Settings.");
-    if (config) globalThis.dispatchEvent?.(new Event("astra-access-lost"));
+    if (config && (await backendConnection())?.token === config.token) globalThis.dispatchEvent?.(new Event("astra-access-lost"));
     error.status = 401;
     throw error;
   }
   if (response.status === 403) {
-    if (config) globalThis.dispatchEvent?.(new Event("astra-access-lost"));
+    if (config && (await backendConnection())?.token === config.token) globalThis.dispatchEvent?.(new Event("astra-access-lost"));
     const error = new Error("This Astra account does not have access to Einer.");
     error.status = 403;
     throw error;
