@@ -82,9 +82,14 @@ try{
  if(process.env.EINER_SWITCH_TAB){
   assert.equal(await worker.evaluate(async id=>(await chrome.tabs.get(id)).active,tabId),false);
   assert.equal(await ui.locator("#other-tab").inputValue(),"unchanged");
-  await job.bringToFront();
  }
- await worker.evaluate(()=>chrome.action.openPopup());
+ // Reopening the toolbar popup requires a focused Chrome window, just like a user click.
+ await job.bringToFront();
+ await worker.evaluate(async id=>{
+  const {windowId}=await chrome.tabs.get(id);
+  await chrome.windows.update(windowId,{focused:true});
+  await chrome.action.openPopup({windowId});
+ },tabId);
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelectorAll('.success').length===14);
  console.log('PASS: Apply captures the job, waits for generation, downloads and attaches the PDF, and completes all 14 fields after Chrome closes the real toolbar popup; reopening shows verified results.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true})}
