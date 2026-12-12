@@ -103,7 +103,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if(filling||scanning||!hasAccess())return;
     const permission=chrome.permissions.request({permissions:['downloads']});
     onApply();
-    if(!await permission.catch(()=>false)){$('form-status').textContent='Allow downloads to save and attach the tailored resume.';return;}
+    const downloadAllowed=await permission.catch(()=>false)||await chrome.permissions.contains({permissions:['downloads']});
     await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
@@ -125,8 +125,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const snapshot=snapshots[0],profile=selected(),values={};
       for(const field of snapshot.result.fields)if(field.automatic)values[field.kind+':'+field.educationIndex]=fieldValue(profile,field);
       for(let index=0;index<Math.min(20,profile.education?.length||0);index++)for(const kind of ['institution','degree','discipline','gpa'])values[kind+':'+index]=fieldValue(profile,{kind,educationIndex:index});
-      $('form-status').textContent='Preparing tailored resume…';
-      const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',tabId:inputTab,documentId:snapshot.documentId,
+      $('form-status').textContent='Filling application fields…';
+      const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',downloadAllowed,tabId:inputTab,documentId:snapshot.documentId,
         frameId:snapshot.frameId,url:snapshot.result.url,topUrl:url,profileId:profile.id,
         request:{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,values,count:profile.education?.length||0}});
       if(!result?.ok)throw Error(result?.error||'Could not prepare the application.');
