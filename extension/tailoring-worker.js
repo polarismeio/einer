@@ -70,11 +70,20 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+name,saveAs:false,conflictAction:'uniquify'});
    await waitForDownload(downloadId);await requireAccess();
    const current=await check();
-   if(current.fields.length!==1||current.fields[0].filename||current.fields[0].id!==initial.fields[0].id)throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
-   await localResume(identity.email,file.id,{...file,name,downloadId,savedAt:Date.now(),jobUrl:url});
-   const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:request=>globalThis.einerGreenhouse.attachResume(request),args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file:{...file,name}}]});
+   const field=current.fields[0],original=initial.fields[0];
+   const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
+   if(current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
+   await record({status:'running',message:'Attaching PDF to Greenhouse…'});
+   const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
+    try{return await globalThis.einerGreenhouse.attachResume(request);}
+    catch(error){return {error:error.message};}
+   },args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file:{...file,name}}]});
+   if(attached?.result?.error)throw Error(attached.result.error);
    if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
-   await record({status:'complete',message:'Resume attached. Review the application and submit on the page.'});
+   const confirmed=attached.result.status==='attached';
+   await record({status:'complete',message:confirmed?'Resume attached. Review the application and submit on the page.':'PDF selected. Check the upload on the page before submitting.'});
+   // The local download is complete. An optional cache failure must not block attachment.
+   await localResume(identity.email,file.id,{...file,name,downloadId,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
    return filled;
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
   finally{running.delete(tabId);}

@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v8') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v9') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0, browserToken='';
@@ -413,7 +413,8 @@
     reset();
     return {url:pageUrl,documentKey,fields:resumeInputs().map(el=>{
       let id=ids.get(el);if(!id){id=String(++sequence);ids.set(el,id);elements.set(id,el);}
-      return {id,label:label(el),accept:el.accept,filename:el.files?.[0]?.name||''};
+      return {id,label:label(el),accept:el.accept,filename:el.files?.[0]?.name||'',
+        resumeWidget:el.id==='resume'&&!!el.closest('.file-upload[aria-labelledby="upload-label-resume"]')};
     })};
   }
   async function attachResume(request) {
@@ -428,13 +429,40 @@
     const raw=atob(file.base64);if(!raw.length||raw.length>5*1024*1024||raw.length!==file.size)throw Error('Invalid resume size.');
     const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),transfer=new DataTransfer();
     transfer.items.add(new File([bytes],file.name,{type:file.mimeType}));
+    const widget=el.closest('.file-upload');
+    const form=el.form;
+    const labelId=widget?.getAttribute('aria-labelledby');
+    if(widget?.querySelector('.file-upload__filename,[role="progressbar"]'))throw Error('A resume is already present or uploading. Check Resume/CV.');
     el.files=transfer.files;
     el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
-    await pause(350);
-    if(location.href!==request.url||!el.isConnected)throw Error('The page changed after file selection. Review the application.');
-    if(el.getAttribute('aria-invalid')==='true'||!el.checkValidity())throw Error('The page rejected the resume. Review its upload message.');
-    if(el.files?.[0]?.name!==file.name||el.files[0].size!==file.size)throw Error('Check the page to confirm whether its upload completed.');
+    // Greenhouse unmounts the input while uploading. Follow the same resume
+    // widget through its progress and filename states, even across a rerender.
+    const deadline=Date.now()+45000;
+    do {
+      await pause(widget?200:350);
+      if(location.href!==request.url||documentKey!==request.documentKey||!form?.isConnected)
+        throw Error('The application changed. Check Resume/CV before retrying.');
+      if(widget){
+        const group=widget.isConnected?widget:labelId&&document.getElementById(labelId)?.closest('.file-upload');
+        if(!group||!form.contains(group))continue;
+        const problem=group.querySelector('[role="alert"],.error-message,.input-error,[aria-invalid="true"]');
+        if(problem&&visible(problem))throw Error('Greenhouse rejected the resume. '+(clean(problem.innerText).slice(0,160)||'Check Resume/CV.'));
+        if(group.querySelector('[role="progressbar"],.file-upload__progressbar'))continue;
+        const filename=group.querySelector('.file-upload__filename');
+        if(filename&&visible(filename)){
+          if(![filename.textContent,filename.title,...Array.from(filename.children,n=>n.textContent)].some(value=>clean(value)===clean(file.name)))
+            throw Error('Greenhouse shows a different resume. Check Resume/CV.');
+          return {name:file.name,size:file.size,status:'attached'};
+        }
+        if(!el.isConnected&&group.querySelector('input[type="file"]'))throw Error('Greenhouse reset the upload. Check Resume/CV and attach the PDF from Downloads/Einer.');
+        continue;
+      }
+      if(!el.isConnected||el.getAttribute('aria-invalid')==='true'||!el.checkValidity()||el.files?.[0]?.name!==file.name||el.files[0].size!==file.size)
+        throw Error('Check the page to confirm whether its upload completed.');
+      break;
+    }while(Date.now()<deadline);
+    if(widget)throw Error('Greenhouse has not confirmed the upload. Check Resume/CV before retrying. The PDF is in Downloads/Einer.');
     return {name:file.name,size:file.size,status:'selected'};
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,version:'drive-resume-v8'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,version:'drive-resume-v9'};
 })();

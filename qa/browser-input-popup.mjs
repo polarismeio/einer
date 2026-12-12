@@ -55,7 +55,7 @@ try{
   if(outcome&&outcome.status!=='running')break;
   await new Promise(resolve=>setTimeout(resolve,1000));
  }
- assert.equal(outcome?.status,'complete');assert(outcome.message.includes('Resume attached'));
+ assert.equal(outcome?.status,'complete');assert(outcome.message.includes('PDF selected'));
  assert.equal(await job.locator('input[type=file]').first().evaluate(el=>el.files[0]?.name),'James Han.pdf');
  const downloads=await worker.evaluate(()=>chrome.downloads.search({}));assert.equal(downloads.length,1);assert.equal(downloads[0].state,'complete');assert.equal((await readFile(downloads[0].filename)).toString(),'%PDF-fixture');
  assert((await worker.evaluate(()=>globalThis.tailorJob.description)).includes('healthcare'));
