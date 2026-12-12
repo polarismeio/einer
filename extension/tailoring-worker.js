@@ -27,30 +27,48 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(!result?.result||result.result.url!==url||result.result.documentKey!==request.documentKey)throw Error('The application changed. Press Apply again.');
     return result.result;
    };
-   await record({status:'running',message:'Filling application fields…'});
-   await check();
-   let filled;
-   if(frameId===0)filled=await runBrowserInput({tabId,documentId,url,request},sender);
-   else {
-    const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
-     const scan=await globalThis.einerGreenhouse.prepareEducation(request);
-     return globalThis.einerGreenhouse.fill({documentKey:scan.documentKey,url:scan.url,owner:request.owner,
-      fields:scan.fields.filter(field=>field.automatic).map(field=>({id:field.id,...request.values[field.kind+':'+field.educationIndex]}))});
-    },args:[request]});filled={result:result?.result};
-   }
-   if(!filled?.result)throw Error('Could not fill the application. Check the form and try again.');
    const initial=await check();
-   if(initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
-   if(initial.fields[0].filename)throw Error('A resume is already attached. Remove it on the page before generating a replacement.');
-   if(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']}))throw Error('Allow downloads to save the generated resume locally.');
-   await record({status:'running',message:'Reading job description…'});
-   await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
-   const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>{try{return {job:globalThis.einerJobDescription.capture()};}catch(error){return {error:error.message};}}});
-   if(capture?.result?.error)throw Error(capture.result.error);
-   const job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+   // Read the posting before editing the form. A missing upload field or
+   // incomplete posting should only disable the resume part of Apply.
+   let job,resumeError;
+   try{
+    if(initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
+    if(initial.fields[0].filename)throw Error('A resume is already attached. Remove it on the page before generating a replacement.');
+    if(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']}))throw Error('Allow downloads to save the generated resume locally.');
+    await record({status:'running',message:'Reading job description…'});
+    await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
+    const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>{try{return {job:globalThis.einerJobDescription.capture()};}catch(error){return {error:error.message};}}});
+    if(capture?.result?.error)throw Error(capture.result.error);
+    job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+   }catch(error){resumeError=error;}
    await check();
-   const task=await tailoringRequest('',{...job,profileId,...(selected.browserScoped!==true&&{legacyProfile:true})});
-   let state=task,finished=false;
+   // Astra runs generation independently. Handle early rejection immediately
+   // and defer its result until the browser has finished filling fields.
+   const generation=resumeError?Promise.resolve({error:resumeError}):
+    tailoringRequest('',{...job,profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
+     .then(task=>({task}),error=>({error}));
+   await record({status:'running',message:resumeError?'Filling application fields…':'Filling fields and preparing resume…'});
+   let filled;
+   try{
+    if(frameId===0)filled=await runBrowserInput({tabId,documentId,url,request},sender);
+    else {
+     const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
+      const scan=await globalThis.einerGreenhouse.prepareEducation(request);
+      return globalThis.einerGreenhouse.fill({documentKey:scan.documentKey,url:scan.url,owner:request.owner,
+       fields:scan.fields.filter(field=>field.automatic).map(field=>({id:field.id,...request.values[field.kind+':'+field.educationIndex]}))});
+     },args:[request]});filled={result:result?.result};
+    }
+    if(!filled?.result)throw Error('Could not fill the application. Check the form and try again.');
+   }catch(error){
+    await check();
+    throw error;
+   }
+   await check();
+   await record({status:'running',message:'Checking resume status…'});
+   const {task,error}=await generation;
+   await check();
+   if(error)throw error;
+   let state=task.state==='running'?await tailoringRequest('/status',{id:task.id}):task,finished=false;
    for(let attempt=0;attempt<130;attempt++){
     await check();
     if(state.state==='complete'){finished=true;break;}
