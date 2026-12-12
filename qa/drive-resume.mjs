@@ -16,8 +16,10 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/drive/resume/choose-folder')return {url:'https://accounts.google.com/o/oauth2/v2/auth?allow_folder_selection=true'};
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
-  if(path==='/resume/tailor'){if(!JSON.parse(file).legacyProfile)throw Error('Expected original profile');globalThis.starts=(globalThis.starts||0)+1;if(globalThis.mode==='hold')await new Promise(resolve=>globalThis.releaseResume=resolve);if(globalThis.mode==='delay')await new Promise(r=>setTimeout(r,2000));return {id:'task',state:['invalid','success'].includes(globalThis.mode)?'complete':'failed',message:'Fixture generation failure'};}
-  if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane.pdf',mimeType:'application/pdf',size:12,base64:btoa(globalThis.mode==='success'?'%PDF-fixture':'not a resume')};
+  if(path==='/resume/tailor'){if(!JSON.parse(file).legacyProfile)throw Error('Expected original profile');globalThis.starts=(globalThis.starts||0)+1;if(globalThis.mode==='hold')await new Promise(resolve=>globalThis.releaseResume=resolve);if(globalThis.mode==='delay')await new Promise(r=>setTimeout(r,2000));return {id:globalThis.second?'task2':'task',state:['invalid','success'].includes(globalThis.mode)?'complete':'failed',message:'Fixture generation failure'};}
+  if(path==='/resume/tailor/download'&&JSON.parse(file).id!==(globalThis.second?'task2':'task'))throw Error('Wrong download task');
+  if(path==='/resume/tailor/download'&&globalThis.pauseDownload)await new Promise(resolve=>globalThis.resumeDownload=resolve);
+  if(path==='/resume/tailor/download')return {id:globalThis.second?'pdf2':'pdf',name:globalThis.wrongProfile?'Other.pdf':'Jane.pdf',mimeType:'application/pdf',size:12,base64:btoa(globalThis.mode==='success'?(globalThis.second?'%PDF-second!':'%PDF-fixture'):'not a resume')};
   throw Error('Unexpected fixture API '+path);
  }
  let response;`));
@@ -34,7 +36,7 @@ try{
  await ui.waitForFunction(()=>globalThis.chosenUrl?.includes('allow_folder_selection=true'));
  assert.equal(await ui.locator('#resume-download,#resume-attach').count(),0);
  await ui.locator('#resume-controls').screenshot({path:process.cwd()+'/docs/screenshots/resume-template.png'});
- await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane Doe',email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane',email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
  await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['greenhouse-form.js']}),tabId);
  const [snapshot]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>einerGreenhouse.scan()}),tabId);
@@ -70,7 +72,7 @@ try{
   el.replaceWith(group);group.append(el);
   document.addEventListener('change',event=>{
    if(event.target.id!=='resume')return;
-   const name=event.target.files[0].name;
+   const name=event.target.files[0].name;window.upload=event.target.files[0].text();
    group.innerHTML='<div role="progressbar"></div>';
    setTimeout(()=>{group.innerHTML='<div class="file-upload__filename"><span></span><button type="button">Remove file</button></div>';group.querySelector('span').textContent=name;},800);
   });
@@ -80,6 +82,35 @@ try{
  assert.equal(await job.locator('.file-upload__filename span').textContent(),'Jane.pdf');
  assert.equal(await job.locator('#cover').evaluate(el=>el.files.length),0);
  assert.equal((await worker.evaluate(()=>chrome.downloads.search({})))[0].state,'complete');
+ assert.equal(await job.evaluate(()=>window.upload),'%PDF-fixture');
+ // Another job, identical profile name and PDF size, different bytes.
+ await job.goto('https://job-boards.greenhouse.io/example/jobs/2');
+ await job.evaluate(()=>{document.querySelector('h1').textContent='Developer at Example';});
+ await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['greenhouse-form.js']}),tabId);
+ const [next]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>einerGreenhouse.scan()}),tabId);
+ const second={...message,topUrl:job.url(),url:job.url(),documentId:next.documentId,request:{...message.request,url:job.url(),documentKey:next.result.documentKey,values:{}}};
+ await worker.evaluate(()=>{globalThis.second=true;globalThis.wrongProfile=true;});
+ result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),second);
+ assert.match(result.error,/does not match the selected profile/);
+ assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);
+ await worker.evaluate(()=>globalThis.wrongProfile=false);
+ result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),second);
+ assert(result.ok,result.error);
+ assert.deepEqual(await job.locator('#resume').evaluate(async el=>[el.files[0].name,await el.files[0].text()]),['Jane.pdf','%PDF-second!']);
+ const downloads=await worker.evaluate(()=>chrome.downloads.search({}));
+ assert.equal(downloads.length,2);
+ assert.equal(new Set(downloads.map(item=>item.filename)).size,2);
+ assert.deepEqual((await Promise.all(downloads.map(async item=>(await readFile(item.filename)).toString()))).sort(),['%PDF-fixture','%PDF-second!']);
+ await job.locator('#resume').setInputFiles([]);
+ await worker.evaluate(()=>globalThis.pauseDownload=true);
+ const changing=ui.evaluate(message=>chrome.runtime.sendMessage(message),second);
+ for(let i=0;i<100&&!await worker.evaluate(()=>!!globalThis.resumeDownload);i++)await job.waitForTimeout(100);
+ await job.evaluate(()=>document.querySelector('.job__description').append(' Updated job details.'));
+ await worker.evaluate(()=>globalThis.resumeDownload());
+ assert.match((await changing).error,/Job posting changed/);
+ assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);
+ console.log('PASS: posting edits at the same URL stop attachment.');
+ console.log('PASS: separate same-name downloads, correct attached bytes for each job, wrong profile blocked.');
  console.log('PASS: generated PDF downloaded and confirmed by the Greenhouse widget.');
  console.log('PASS: template Settings, generation failure, invalid PDF, existing resume preservation, tab switching and profile-change protection.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

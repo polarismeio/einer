@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v11') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v12') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -459,13 +459,21 @@
     if(accept.length&&!accept.some(value=>value==='*/*'||value===file.mimeType||value.endsWith('/*')&&file.mimeType.startsWith(value.slice(0,-1))||value.startsWith('.')&&file.name.toLowerCase().endsWith(value)))throw Error('This application does not accept the selected file type.');
     const raw=atob(file.base64);if(!raw.length||raw.length>5*1024*1024||raw.length!==file.size)throw Error('Invalid resume size.');
     const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),transfer=new DataTransfer();
-    transfer.items.add(new File([bytes],file.name,{type:file.mimeType}));
+    const upload=new File([bytes],file.name,{type:file.mimeType});
+    transfer.items.add(upload);
+    // File objects are immutable. A different object may have the same name and size.
+    const verifySelection=()=>{
+      if(el.files?.length!==1||el.files[0]!==upload)throw Error('Resume selection changed. Remove the file and retry Apply.');
+    };
     const widget=el.closest('.file-upload');
     const form=el.form;
     const labelId=widget?.getAttribute('aria-labelledby');
     if(widget?.querySelector('.file-upload__filename,[role="progressbar"]'))throw Error('A resume is already present or uploading. Check Resume/CV.');
     el.files=transfer.files;
-    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+    verifySelection();
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+    verifySelection();
+    el.dispatchEvent(new Event('change',{bubbles:true}));
     // Greenhouse unmounts the input while uploading. Follow the same resume
     // widget through its progress and filename states, even across a rerender.
     const deadline=Date.now()+45000;
@@ -473,6 +481,7 @@
       await pause(widget?200:350);
       if(location.href!==request.url||documentKey!==request.documentKey||!form?.isConnected)
         throw Error('The application changed. Check Resume/CV before retrying.');
+      if(el.isConnected&&(!widget||el.files?.length))verifySelection();
       if(widget){
         const group=widget.isConnected?widget:labelId&&document.getElementById(labelId)?.closest('.file-upload');
         if(!group||!form.contains(group))continue;
@@ -539,5 +548,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,submitApplication,version:'drive-resume-v11'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,submitApplication,version:'drive-resume-v12'};
 })();
