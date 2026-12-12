@@ -3,6 +3,12 @@ import {cachedProfiles} from './store.js';
 import {waitForDownload,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
 export const running=new Set();
+// Mirror Astra's safe_name for generated PDFs. The Drive file ID identifies
+// the artifact. A filename is only an additional profile consistency check.
+function safeName(value,limit){
+ const clean=value.replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g,'_').replace(/^[ .]+|[ .]+$/g,'');
+ return Array.from(clean).slice(0,limit).join('')||'Resume';
+}
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-tailored-apply')return;
  async function apply(){
@@ -94,37 +100,45 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    let state=task.state==='running'?await tailoringRequest('/status',{id:task.id}):task,finished=false;
    for(let attempt=0;attempt<130;attempt++){
     await check();
+    if(!task.id||state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
     if(state.state==='complete'){finished=true;break;}
     if(state.state==='failed')throw Error(state.message||'Resume generation failed.');
     await record({status:'running',message:state.message||'Tailoring resume…'});
     await new Promise(resolve=>setTimeout(resolve,2000));
     state=await tailoringRequest('/status',{id:task.id});
    }
+   if(state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
    if(!finished&&state.state!=='complete')throw Error('The resume is still processing. Press Apply later to resume.');
    await requireAccess();await check();
    await record({status:'running',message:'Downloading tailored PDF…'});
    const file=await tailoringRequest('/download',{id:task.id});
    if(typeof file.name!=='string'||typeof file.id!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(file.id)||file.mimeType!=='application/pdf'||!Number.isInteger(file.size)||file.size<5||file.size>5*1024*1024||typeof file.base64!=='string'||file.base64.length>7*1024*1024||atob(file.base64).length!==file.size||!atob(file.base64).startsWith('%PDF-'))throw Error('Invalid generated resume file.');
-   const name=file.name.replace(/[\\/\x00-\x1f:*?"<>|]/g,'_').replace(/^\.+/,'').slice(0,150);
-   if(!name.toLowerCase().endsWith('.pdf'))throw Error('Invalid generated filename.');
+   const name=file.name;
+   if(!selected.name||name!==safeName(selected.name,100)+'.pdf')throw Error('The generated PDF name does not match the selected profile. Check your profile and retry.');
+   // Keep the employer-facing name unchanged. Never look up a file by basename.
+   const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+runId.slice(0,12);
    await check();
-   const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+name,saveAs:false,conflictAction:'uniquify'});
-   await waitForDownload(downloadId);await requireAccess();
+   const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+name,saveAs:false,conflictAction:'uniquify'});
+   const downloaded=await waitForDownload(downloadId);await requireAccess();
    const current=await check();
    const field=current.fields[0],original=initial.fields[0];
    const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
    if(current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
    await record({status:'running',message:'Attaching PDF to Greenhouse…'});
    const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
-    try{return await globalThis.einerGreenhouse.attachResume(request);}
+    try{
+     const current=globalThis.einerJobDescription.capture();
+     if(['url','company','title','description'].some(key=>current[key]!==request.job[key]))throw Error('Job posting changed. Press Apply again for this job.');
+     return await globalThis.einerGreenhouse.attachResume(request);
+    }
     catch(error){return {error:error.message};}
-   },args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file:{...file,name}}]});
+   },args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file,job}]});
    if(attached?.result?.error)throw Error(attached.result.error);
    if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
    const confirmed=attached.result.status==='attached';
-   await record({status:'complete',message:confirmed?'Resume attached. Review the application before Submit.':'PDF selected. Check the upload on the page before submitting.'});
+   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+'. Review before Submit.'});
    // The local download is complete. An optional cache failure must not block attachment.
-   await localResume(identity.email,file.id,{...file,name,downloadId,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
+   await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
    return filled;
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
   finally{running.delete(tabId);}
