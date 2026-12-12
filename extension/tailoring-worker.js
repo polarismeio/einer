@@ -13,13 +13,15 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   if(running.has(tabId))throw Error('This application is already being prepared.');running.add(tabId);
   const record=state=>chrome.storage.session.set({['tailor-result:'+tabId]:{documentId,url,...state}});
   try{
+   const origin=await chrome.tabs.get(tabId);
+   if(!origin.active||origin.url!==topUrl)throw Error('The tab or session changed. Return to the application and retry.');
    const session=await backendConnection(),identity=await requireAccess();
    const selected=(await cachedProfiles()).find(p=>p.id===profileId);
    if(!selected)throw Error('Choose a saved profile first.');
    const snapshot=JSON.stringify(selected);
    const check=async()=>{
     const tab=await chrome.tabs.get(tabId);
-    if(!tab.active||tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');
+    if(tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');
     const choice=(await chrome.storage.session.get('fill-profile:'+tabId))['fill-profile:'+tabId];
     if(choice&&choice!==profileId)throw Error('The selected profile changed. Press Apply again.');
     if(JSON.stringify((await cachedProfiles()).find(p=>p.id===profileId))!==snapshot)throw Error('Your profile changed. Press Apply again.');
@@ -48,20 +50,39 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     tailoringRequest('',{...job,profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
      .then(task=>({task}),error=>({error}));
    await record({status:'running',message:resumeError?'Filling application fields…':'Filling fields and preparing resume…'});
-   let filled;
+   // Keep the original document as the destination even if Chrome closes the popup.
+   const runId=crypto.randomUUID();
+   let filled,switched=false;
+   const activated=info=>{if(info.windowId===origin.windowId&&info.tabId!==tabId)switched=true;};
+   const focusChanged=id=>{if(id!==origin.windowId)switched=true;};
+   const foreground=async()=>(await chrome.tabs.get(tabId)).active&&(await chrome.windows.get(origin.windowId)).focused&&!switched;
+   const guard=(msg,source,respond)=>{
+    if(msg?.type!=='einer-check-apply'||msg.runId!==runId||source.tab?.id!==tabId||source.documentId!==documentId)return;
+    check().then(()=>respond(true),()=>respond(false));return true;
+   };
+   chrome.tabs.onActivated.addListener(activated);
+   chrome.windows.onFocusChanged.addListener(focusChanged);
+   chrome.runtime.onMessage.addListener(guard);
    try{
-    if(frameId===0)filled=await runBrowserInput({tabId,documentId,url,request},sender);
-    else {
-     const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
-      const scan=await globalThis.einerGreenhouse.prepareEducation(request);
-      return globalThis.einerGreenhouse.fill({documentKey:scan.documentKey,url:scan.url,owner:request.owner,
-       fields:scan.fields.filter(field=>field.automatic).map(field=>({id:field.id,...request.values[field.kind+':'+field.educationIndex]}))});
-     },args:[request]});filled={result:result?.result};
+    if(frameId===0&&await foreground()){
+     try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId}},sender);}
+     catch(error){
+      await check();
+      if(await foreground())throw error;
+     }
     }
-    if(!filled?.result)throw Error('Could not fill the application. Check the form and try again.');
-   }catch(error){
-    await check();
-    throw error;
+    if(!filled){
+     await requireAccess();await check();
+     const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
+      func:request=>globalThis.einerGreenhouse.run(request),args:[{...request,runId,inputToken:null,background:true}]});
+     filled={result:result?.result};
+     if(!filled.result)throw Error('Could not fill the application. Check the form and try again.');
+     if(frameId===0)await chrome.storage.session.set({['input-result:'+tabId]:{documentId,status:'complete',message:''}});
+    }
+   }finally{
+    chrome.tabs.onActivated.removeListener(activated);
+    chrome.windows.onFocusChanged.removeListener(focusChanged);
+    chrome.runtime.onMessage.removeListener(guard);
    }
    await check();
    await record({status:'running',message:'Checking resume status…'});

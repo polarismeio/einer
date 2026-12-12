@@ -49,7 +49,7 @@ async function start(message,sender) {
  watchDetach();
  await chrome.debugger.attach({tabId:tab.id},'1.3');
  if(epoch!==authEpoch){await chrome.debugger.detach({tabId:tab.id}).catch(()=>{});throw Error('Your session changed.');}
- const session={token:crypto.randomUUID(),url:tab.url,documentId:document.documentId,busy:false,x:0,y:0,rhythm:new InputRhythm(),mode:null,lastKeyAt:0,lastKeyUp:0};
+ const session={windowId:tab.windowId,token:crypto.randomUUID(),url:tab.url,documentId:document.documentId,busy:false,x:0,y:0,rhythm:new InputRhythm(),mode:null,lastKeyAt:0,lastKeyUp:0};
  sessions.set(tab.id,session);session.timer=setTimeout(()=>void stop(tab.id),180000);
  return {token:session.token};
 }
@@ -186,7 +186,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
 watchDetach();
 chrome.tabs.onRemoved.addListener(tabId=>void stop(tabId));
 chrome.tabs.onUpdated.addListener((tabId,change)=>{if(change.status==='loading'||change.url)void stop(tabId);});
-chrome.tabs.onActivated.addListener(({tabId})=>{for(const id of sessions.keys())if(id!==tabId)void stop(id);});
+chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
+ for(const [id,session] of sessions)if(session.windowId===windowId&&id!==tabId)void stop(id);
+});
+chrome.windows?.onFocusChanged.addListener(windowId=>{
+ for(const [id,session] of sessions)if(session.windowId!==windowId)void stop(id);
+});
 
 // Internal orchestration retains the original authenticated popup sender checks.
 export {run as runBrowserInput};

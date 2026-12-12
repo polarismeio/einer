@@ -16,13 +16,15 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    if(submit)await chrome.storage.session.set({['submit-result:'+tabId]:{documentId:target.documentId,url:target.url,message,done}});
   };
   try{
+   const origin=await chrome.tabs.get(tabId);
+   if(!origin.active||origin.url!==topUrl)throw Error('The tab or session changed. Return to the application and retry.');
    const session=await backendConnection();await requireAccess();
    const destination={tabId,documentIds:[target.documentId]};
    let clickedSubmit=false;
    const inspect=async()=>{
     const tab=await chrome.tabs.get(tabId);
     if(clickedSubmit&&tab.url!==topUrl)throw Error('The page changed after Submit. Check Greenhouse for confirmation.');
-    if(!tab.active||tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to the application and retry.');
+    if(tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to the application and retry.');
     const [result]=await chrome.scripting.executeScript({target:destination,func:()=>({
      url:location.href,prompt:globalThis.einerVerification?.scan(),
      invalid:!!document.querySelector('#application-form [aria-invalid="true"],#application-form .error-message:not(:empty)')
