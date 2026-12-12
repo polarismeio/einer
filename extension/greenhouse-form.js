@@ -1,13 +1,18 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v10') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v11') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
+  let lastRun,applying=false;
+  const partial=new WeakMap();
+  async function checkBackground(request) {
+    if(request.background&&!await chrome.runtime.sendMessage({type:'einer-check-apply',runId:request.runId}))throw Error('Application changed.');
+  }
   let operation = 0, browserToken='';
   document.addEventListener('keydown',event=>{
-    if(event.isTrusted&&event.key==='Escape'&&browserToken){
+    if(event.isTrusted&&event.key==='Escape'&&(browserToken||applying)){
       operation++;
-      chrome.runtime.sendMessage({type:'einer-input-stop',token:browserToken}).catch(()=>{});
+      if(browserToken)chrome.runtime.sendMessage({type:'einer-input-stop',token:browserToken}).catch(()=>{});
       browserToken='';
     }
   },true);
@@ -248,6 +253,7 @@
     }
     try {
       if(!active())return false;
+      if(document.hidden)return edit(query,query,'insertText');
       el.select();
       if(!edit('',null,'deleteContentBackward'))return false;
       let value='';
@@ -335,6 +341,8 @@
     const count=Math.min(Math.max(0,request.count||0),20);
     for(let i=0;i<count;i++) {
       if(!validRequest(request,version))break;
+      await checkBackground(request);
+      if(!validRequest(request,version))break;
       const schools=controls().filter(el=>kind(el,label(el))==='institution');
       if(schools.length>=count)break;
       const container=schools[0]?.closest('.education--container');
@@ -354,11 +362,15 @@
     // Country is filled before the separate phone input, regardless of DOM order.
     items.sort((a,b)=>(elements.get(a.id)&&kind(elements.get(a.id),label(elements.get(a.id)))==='phoneCountry'?0:1)-(elements.get(b.id)&&kind(elements.get(b.id),label(elements.get(b.id)))==='phoneCountry'?0:1));
     for(const item of items) {
+      await checkBackground(request);
       if(!validRequest(request,version))break;
       const el=elements.get(item.id);
       if(!el||!controls().includes(el)||!describe(el).automatic||typeof item.value!=='string'||!item.value.trim()||item.value.length>2048)continue;
       const own=filled.get(el), current=selected(el), description=describe(el), key=description.kind;
-      if(current.token && (!own?.token||current.token!==own.token))continue;
+      const previous=partial.get(el);
+      const resume=request.background&&previous?.runId===request.runId&&previous?.token===current.token&&previous?.value===item.value;
+      if(current.token&&!resume&&(!own?.token||current.token!==own.token))continue;
+      if(request.background&&own?.token&&own.token===current.token&&own.value===item.value&&own.owner===request.owner)continue;
       if(educationKinds.has(key)&&key!=='institution') {
         const school=controls().find(e=>kind(e,label(e))==='institution'&&indexOfEducation(e,'institution')===description.educationIndex);
         if(school&&selected(school).text&&!institutionNames(item.institution||'').some(name=>normalize(name)===normalize(selected(school).text))) {
@@ -378,8 +390,15 @@
       else {
         if(el.maxLength>=0&&item.value.length>el.maxLength)continue;
         if(request.inputToken) {
-          if(!await clickControl(el,request,version)||!await typeBrowser(el,item.value,request,version,key==='linkedinUrl'))error='The page did not retain the typed value.';
-          else await browserInput(request,version,'key',{key:'Tab'});
+          try {
+            if(!await clickControl(el,request,version)||!await typeBrowser(el,item.value,request,version,key==='linkedinUrl'))error='The page did not retain the typed value.';
+            else await browserInput(request,version,'key',{key:'Tab'});
+          } catch(error) {
+            // Only complete a prefix left by this exact attempt in an initially empty input.
+            const token=selected(el).token;
+            if(request.runId&&!current.token&&token&&item.value.startsWith(token))partial.set(el,{runId:request.runId,token,value:item.value});
+            throw error;
+          }
         } else setText(el,item.value);
       }
       if(!validRequest(request,version))break;
@@ -393,6 +412,18 @@
     await pause(300);return scan();
   }
   async function run(request) {
+    if(request.runId){
+      if(lastRun?.id===request.runId&&lastRun.version!==operation)throw Error('Filling cancelled.');
+      lastRun={id:request.runId,version:operation};
+    }
+    applying=true;
+    try{
+      const result=await runFields(request);
+      if(request.runId&&lastRun.version!==operation)throw Error('Filling cancelled.');
+      return result;
+    }finally{applying=false;browserToken='';}
+  }
+  async function runFields(request) {
     const prepared=await prepareEducation(request);
     const fields=prepared.fields.filter(field=>field.automatic).flatMap(field=>{
       const value=request.values?.[field.kind+':'+field.educationIndex];
@@ -508,5 +539,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,submitApplication,version:'drive-resume-v10'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,submitApplication,version:'drive-resume-v11'};
 })();

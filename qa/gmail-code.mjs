@@ -88,10 +88,12 @@ try{
  await worker.evaluate(()=>{globalThis.codeReply={state:'not_found',message:'Not yet'};});
  await submit();await submit();
  await job.waitForSelector('#security-code');
+ await p.bringToFront();
  await job.waitForTimeout(1500);
  assert.equal(await worker.evaluate(()=>globalThis.codeReads),reads+1);
  await worker.evaluate(()=>globalThis.codeReply=null);
- await job.waitForFunction(()=>document.querySelector('#security-code').value==='AB12CD34');
+ await job.waitForFunction(()=>document.querySelector('#security-code').value==='AB12CD34',null,{polling:200});
+ await job.bringToFront();
  assert.equal(await job.evaluate(()=>window.clicks),1);
  await p.waitForFunction(()=>!document.querySelector('#submit-application').disabled);
  await submit();

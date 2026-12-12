@@ -52,6 +52,15 @@ try{
  await ui.evaluate(()=>{const popup=chrome.extension.getViews({type:'popup'})[0];popup.chrome.permissions.request=async()=>true;popup.document.querySelector('#apply').click();});
  console.log('Apply clicked');
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
+ if(process.env.EINER_SWITCH_TAB){
+  await job.waitForFunction(()=>document.querySelector('#first_name').value.length>0);
+  await ui.bringToFront();
+  await ui.evaluate(()=>{
+   const sentinel=document.createElement('input');
+   sentinel.id='other-tab';sentinel.value='unchanged';document.body.prepend(sentinel);sentinel.focus();
+  });
+  assert.equal(await worker.evaluate(async id=>(await chrome.tabs.get(id)).active,tabId),false);
+ }
  let outcome;
  for(let attempt=0;attempt<180;attempt++) {
   outcome=await worker.evaluate(async tabId=>(await chrome.storage.session.get('tailor-result:'+tabId))['tailor-result:'+tabId],tabId);
@@ -68,7 +77,13 @@ try{
  assert.equal(await job.locator('#linkedin').inputValue(),'https://www.linkedin.com/in/einer-fixture');
  assert.equal((await worker.evaluate(()=>chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']}))).length,0);
  const [result]=await ui.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>einerGreenhouse.scan()}),tabId);
+ assert.deepEqual(result.result.fields.filter(f=>f.automatic&&f.status!=='filled').map(f=>[f.kind,f.status,f.error]),[]);
  assert.equal(result.result.fields.filter(f=>f.status==='filled').length,14);
+ if(process.env.EINER_SWITCH_TAB){
+  assert.equal(await worker.evaluate(async id=>(await chrome.tabs.get(id)).active,tabId),false);
+  assert.equal(await ui.locator("#other-tab").inputValue(),"unchanged");
+  await job.bringToFront();
+ }
  await worker.evaluate(()=>chrome.action.openPopup());
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelectorAll('.success').length===14);
  console.log('PASS: Apply captures the job, waits for generation, downloads and attaches the PDF, and completes all 14 fields after Chrome closes the real toolbar popup; reopening shows verified results.');

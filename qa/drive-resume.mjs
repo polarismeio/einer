@@ -60,7 +60,7 @@ try{
   }
   throw Error('The resume request did not start during Apply.');
  };
- await worker.evaluate(()=>globalThis.mode='delay');const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),message);await waitForStart(before);await ui.bringToFront();result=await pending;assert.match(result.error,/tab or session changed/);
+ await worker.evaluate(()=>globalThis.mode='delay');const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),message);await waitForStart(before);await ui.bringToFront();result=await pending;assert.match(result.error,/Fixture generation failure/);
  await job.bringToFront();const changed=ui.evaluate(message=>chrome.runtime.sendMessage(message),message);await waitForStart(before+1);await worker.evaluate(tabId=>chrome.storage.session.set({['fill-profile:'+tabId]:'other-profile'}),tabId);result=await changed;assert.match(result.error,/selected profile changed/);
  assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);assert.equal(await job.locator('#cover').evaluate(el=>el.files.length),0);assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,0);
  await worker.evaluate(async tabId=>{globalThis.mode='success';await chrome.storage.session.remove('fill-profile:'+tabId);},tabId);
@@ -81,5 +81,5 @@ try{
  assert.equal(await job.locator('#cover').evaluate(el=>el.files.length),0);
  assert.equal((await worker.evaluate(()=>chrome.downloads.search({})))[0].state,'complete');
  console.log('PASS: generated PDF downloaded and confirmed by the Greenhouse widget.');
- console.log('PASS: template Settings, generation failure, invalid PDF, existing resume preservation, and tab change stop attachment without downloads.');
+ console.log('PASS: template Settings, generation failure, invalid PDF, existing resume preservation, tab switching and profile-change protection.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
