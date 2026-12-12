@@ -15,7 +15,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
-  if(path==='/resume/tailor'){if(!JSON.parse(file).legacyProfile)throw Error('Expected original profile');globalThis.starts=(globalThis.starts||0)+1;if(globalThis.mode==='delay')await new Promise(r=>setTimeout(r,2000));return {id:'task',state:['invalid','success'].includes(globalThis.mode)?'complete':'failed',message:'Fixture generation failure'};}
+  if(path==='/resume/tailor'){if(!JSON.parse(file).legacyProfile)throw Error('Expected original profile');globalThis.starts=(globalThis.starts||0)+1;if(globalThis.mode==='hold')await new Promise(resolve=>globalThis.releaseResume=resolve);if(globalThis.mode==='delay')await new Promise(r=>setTimeout(r,2000));return {id:'task',state:['invalid','success'].includes(globalThis.mode)?'complete':'failed',message:'Fixture generation failure'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane.pdf',mimeType:'application/pdf',size:12,base64:btoa(globalThis.mode==='success'?'%PDF-fixture':'not a resume')};
   throw Error('Unexpected fixture API '+path);
  }
@@ -40,7 +40,11 @@ try{
  assert.match(denied.error,/Allow downloads/);assert.equal(await job.locator('#first_name').inputValue(),'Jane');
  assert.equal(await worker.evaluate(()=>globalThis.starts||0),0);
  await job.locator('#first_name').fill('');
- let result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),message);assert(!result.ok);assert.match(result.error,/Fixture generation failure/);assert.equal(await job.locator('#first_name').inputValue(),'Jane');
+ await worker.evaluate(()=>globalThis.mode='hold');
+ const failure=ui.evaluate(message=>chrome.runtime.sendMessage(message),message);
+ await job.waitForFunction(()=>document.querySelector('#first_name').value==='Jane');
+ await worker.evaluate(()=>{if(!globalThis.releaseResume)throw Error('Generation must start before field completion');globalThis.releaseResume();});
+ let result=await failure;assert(!result.ok);assert.match(result.error,/Fixture generation failure/);assert.equal(await job.locator('#first_name').inputValue(),'Jane');
  await worker.evaluate(()=>globalThis.mode='invalid');result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),message);assert.match(result.error,/Invalid generated resume/);
  await job.locator('#resume').setInputFiles({name:'Existing.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-existing')});
  const before=await worker.evaluate(()=>globalThis.starts);result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),message);assert.match(result.error,/already attached/);assert.equal(await worker.evaluate(()=>globalThis.starts),before);
@@ -50,7 +54,7 @@ try{
    if(await worker.evaluate(()=>globalThis.starts)>count)return;
    await new Promise(resolve=>setTimeout(resolve,100));
   }
-  throw Error('The resume request did not start after filling fields.');
+  throw Error('The resume request did not start during Apply.');
  };
  await worker.evaluate(()=>globalThis.mode='delay');const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),message);await waitForStart(before);await ui.bringToFront();result=await pending;assert.match(result.error,/tab or session changed/);
  await job.bringToFront();const changed=ui.evaluate(message=>chrome.runtime.sendMessage(message),message);await waitForStart(before+1);await worker.evaluate(tabId=>chrome.storage.session.set({['fill-profile:'+tabId]:'other-profile'}),tabId);result=await changed;assert.match(result.error,/selected profile changed/);
