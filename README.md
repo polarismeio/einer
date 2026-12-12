@@ -103,11 +103,19 @@ Reference: [Greenhouse integration options](https://support.greenhouse.io/hc/en-
 
 In **Settings**, sign in with the Astra administrator account, then connect **Google Drive** and **Gmail** separately. Google opens an account chooser; the accounts can differ. Return to Settings to see the connected email addresses. Each Chrome profile receives its own local identifier, so signing into the same Astra account does not share these Google connections across Chrome profiles. Do not clone an existing Chrome user-data directory if you want a new connection identity.
 
-Drive uses `drive.file` for new PDFs uploaded by Einer. Gmail requests `gmail.readonly` and verifies the selected mailbox; this release adds authentication, not automatic verification-code retrieval or entry. Google credentials stay encrypted on Astra, not in extension storage. Disconnect removes this browser's stored grant and cancels pending authorization without deleting Drive files. It does not revoke Google's app-wide permission, which can also affect other connections to the same Google account.
+Drive uses `drive.file` for new PDFs uploaded by Einer. Gmail requests `gmail.readonly` and verifies the selected mailbox; Einer uses it to find a matching Greenhouse application security code. Google credentials stay encrypted on Astra, not in extension storage. Disconnect removes this browser's stored grant and cancels pending authorization without deleting Drive files. It does not revoke Google's app-wide permission, which can also affect other connections to the same Google account.
 
 New profile records and uploaded PDFs are isolated by browser. Profiles created before this release retain their original server/Drive association for editing and removal; they are not silently moved to a newly selected account. Reupload a PDF as a new profile to store it in the newly connected Drive. Switching an existing Drive connection to a different account is blocked while that browser has archived PDFs; use another Chrome profile or remove those profiles first.
 
 The backend and Google callback use `https://e-astra.duckdns.org`; no local port forwarding is required. In the Polaris Google Cloud OAuth client, register `https://e-astra.duckdns.org/oauth/google/callback` as an authorized redirect. Enable Drive API and Gmail API, and add each account as a test user while the OAuth app is in Testing. Consent must be completed by the account owner.
+
+### Submit a Greenhouse application
+
+![Separate Apply and Submit controls](docs/screenshots/submit.png)
+
+Review your answers and attachments after **Apply**. Click **Submit** to check the form and click the visible Greenhouse submission button once. Missing required fields, unfinished file uploads and ambiguous targets block the click. Greenhouse may enforce additional requirements.
+
+Keep the job tab active. If a security-code prompt appears within 20 seconds, Einer checks this Chrome profile’s connected Gmail for a recent matching message for up to 12 attempts, five seconds apart. It fills a single eight-character field or eight separate boxes. A code you type yourself is preserved. If the prompt is already open, use **Fill code from Gmail** to retry. Check Greenhouse for confirmation and click any separate final Verify button yourself. A Submit click alone does not confirm acceptance.
 
 ### Instant popup status
 

@@ -55,5 +55,62 @@ try{
  await job.waitForFunction(()=>[...document.querySelectorAll('fieldset input')].map(el=>el.value).join('')==='AB12CD34');
  assert(!await job.evaluate(()=>window.submitted));
  assert.equal(await worker.evaluate(async()=>JSON.stringify(await chrome.storage.local.get(null)).includes('AB12CD34')),false);
+ // Exercise Submit through the popup against a simulated application only.
+ await job.reload();await job.bringToFront();
+ await job.evaluate(()=>{
+  const form=document.querySelector('form');
+  form.querySelector('fieldset').remove();
+  form.querySelector('#first_name').required=true;
+  form.querySelector('button').textContent='Submit application';
+  form.onsubmit=event=>{
+   event.preventDefault();window.clicks=(window.clicks||0)+1;
+   setTimeout(()=>form.insertAdjacentHTML('beforeend','<label>Security code<input autocomplete="one-time-code" id="security-code" maxlength="8"></label>'),300);
+  };
+ });
+ await p.evaluate(()=>document.querySelector('#application-tab').click());
+ await p.waitForTimeout(2400);
+ await p.waitForFunction(()=>!document.querySelector('#submit-application').disabled);
+ const submit=()=>p.evaluate(()=>document.querySelector('#submit-application').click());
+ await p.locator('.attach-row').screenshot({path:'docs/screenshots/submit.png'});
+ const reads=await worker.evaluate(()=>globalThis.codeReads);
+ await submit();
+ await p.waitForFunction(()=>document.querySelector('#submit-status').textContent.includes('Complete or correct'));
+ assert.equal(await job.evaluate(()=>window.clicks||0),0);
+ assert.equal(await worker.evaluate(()=>globalThis.codeReads),reads);
+ await job.locator('#first_name').fill('Test');
+ await job.evaluate(()=>document.querySelector('form').insertAdjacentHTML('beforeend','<div class="file-upload" aria-required="true"><div class="upload-label">Resume/CV</div></div>'));
+ await submit();
+ await p.waitForFunction(()=>document.querySelector('#submit-status').textContent.includes('Resume/CV'));
+ assert.equal(await job.evaluate(()=>window.clicks||0),0);
+ await job.evaluate(()=>document.querySelector('.file-upload').insertAdjacentHTML('beforeend','<div class="file-upload__filename">Fixture.pdf</div>'));
+
+
+ await worker.evaluate(()=>{globalThis.codeReply={state:'not_found',message:'Not yet'};});
+ await submit();await submit();
+ await job.waitForSelector('#security-code');
+ await job.waitForTimeout(1500);
+ assert.equal(await worker.evaluate(()=>globalThis.codeReads),reads+1);
+ await worker.evaluate(()=>globalThis.codeReply=null);
+ await job.waitForFunction(()=>document.querySelector('#security-code').value==='AB12CD34');
+ assert.equal(await job.evaluate(()=>window.clicks),1);
+ await p.waitForFunction(()=>!document.querySelector('#submit-application').disabled);
+ await submit();
+ await p.waitForFunction(()=>document.querySelector('#submit-status').textContent.includes('already clicked'));
+ assert.equal(await job.evaluate(()=>window.clicks),1);
+ assert(!await worker.evaluate(async()=>JSON.stringify(await chrome.storage.session.get(null)).includes('AB12CD34')));
+ const priorReads=await worker.evaluate(()=>globalThis.codeReads);
+ await job.reload();await job.bringToFront();
+ await job.evaluate(()=>{
+  document.querySelector('fieldset').remove();
+  document.querySelector('form').onsubmit=e=>{e.preventDefault();history.pushState({},'', '/acme/jobs/1/confirmation');};
+ });
+ await p.evaluate(()=>document.querySelector('#application-tab').click());
+ await p.waitForTimeout(2300);
+ await submit();
+ await job.waitForURL('**/confirmation');
+ await job.waitForTimeout(1000);
+ assert.equal(await worker.evaluate(()=>globalThis.codeReads),priorReads);
+ console.log('PASS: navigation after Submit does not trigger Gmail reads.');
+ console.log('PASS: incomplete form blocked, one explicit submit, delayed Gmail code, no duplicate submission.');
  console.log('PASS: single and split code inputs, matching request context, not-found status, active-tab guard, existing-code race, no submit or code persistence.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

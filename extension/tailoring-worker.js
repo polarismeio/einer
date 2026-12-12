@@ -2,7 +2,7 @@ import {backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
 import {waitForDownload,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
-const running=new Set();
+export const running=new Set();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-tailored-apply')return;
  async function apply(){
@@ -99,7 +99,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    if(attached?.result?.error)throw Error(attached.result.error);
    if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
    const confirmed=attached.result.status==='attached';
-   await record({status:'complete',message:confirmed?'Resume attached. Review the application and submit on the page.':'PDF selected. Check the upload on the page before submitting.'});
+   await record({status:'complete',message:confirmed?'Resume attached. Review the application before Submit.':'PDF selected. Check the upload on the page before submitting.'});
    // The local download is complete. An optional cache failure must not block attachment.
    await localResume(identity.email,file.id,{...file,name,downloadId,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
    return filled;

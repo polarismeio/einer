@@ -153,3 +153,8 @@ body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-r
 .header-actions #attach { width:auto;padding:5px 8px;white-space:nowrap; }
 #apply { width:100%;padding:9px;border:0;border-radius:7px;background:var(--green);color:white;font-weight:650; }
 #enable-job-pages { border:1px solid var(--line);border-radius:6px;padding:8px;background:white;color:var(--green); }
+
+.attach-row:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#submit-application { background:var(--green); color:white; border:0; border-radius:7px; font-weight:650; }
+#submit-status { grid-column:1/-1; margin:0; font-size:12px; overflow-wrap:anywhere; }
+#submit-status:empty { display:none; }
