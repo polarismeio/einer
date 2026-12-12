@@ -54,8 +54,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const runId=crypto.randomUUID();
    let filled,switched=false;
    const activated=info=>{if(info.windowId===origin.windowId&&info.tabId!==tabId)switched=true;};
-   const focusChanged=id=>{if(id!==origin.windowId)switched=true;};
-   const foreground=async()=>(await chrome.tabs.get(tabId)).active&&(await chrome.windows.get(origin.windowId)).focused&&!switched;
+   // Closing the toolbar popup can briefly leave Chrome without a focused window.
+   // Only a different browser window or tab indicates a switch.
+   const focusChanged=id=>{if(id!==chrome.windows.WINDOW_ID_NONE&&id!==origin.windowId)switched=true;};
+   const foreground=async()=>(await chrome.tabs.get(tabId)).active&&(await chrome.windows.getLastFocused()).id===origin.windowId&&!switched;
    const guard=(msg,source,respond)=>{
     if(msg?.type!=='einer-check-apply'||msg.runId!==runId||source.tab?.id!==tabId||source.documentId!==documentId)return;
     check().then(()=>respond(true),()=>respond(false));return true;

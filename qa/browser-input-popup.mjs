@@ -76,6 +76,9 @@ try{
  assert.equal(await job.locator('#phone').inputValue(),'4165550198');
  assert.equal(await job.locator('#linkedin').inputValue(),'https://www.linkedin.com/in/einer-fixture');
  assert.equal((await worker.evaluate(()=>chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']}))).length,0);
+ const events=await job.evaluate(()=>window.events);
+ console.log('Foreground input',events);
+ for(const [kind,count] of Object.entries(events))assert(count>0,'Missing foreground '+kind+' input');
  const [result]=await ui.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>einerGreenhouse.scan()}),tabId);
  assert.deepEqual(result.result.fields.filter(f=>f.automatic&&f.status!=='filled').map(f=>[f.kind,f.status,f.error]),[]);
  assert.equal(result.result.fields.filter(f=>f.status==='filled').length,14);
