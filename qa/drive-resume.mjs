@@ -14,6 +14,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
+  if(path==='/drive/resume/choose-folder')return {url:'https://accounts.google.com/o/oauth2/v2/auth?allow_folder_selection=true'};
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
   if(path==='/resume/tailor'){if(!JSON.parse(file).legacyProfile)throw Error('Expected original profile');globalThis.starts=(globalThis.starts||0)+1;if(globalThis.mode==='hold')await new Promise(resolve=>globalThis.releaseResume=resolve);if(globalThis.mode==='delay')await new Promise(r=>setTimeout(r,2000));return {id:'task',state:['invalid','success'].includes(globalThis.mode)?'complete':'failed',message:'Fixture generation failure'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane.pdf',mimeType:'application/pdf',size:12,base64:btoa(globalThis.mode==='success'?'%PDF-fixture':'not a resume')};
@@ -28,6 +29,9 @@ try{
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.locator('#settings-tab').click();await ui.waitForFunction(()=>document.querySelector('#resume-file').textContent==='template.docs');
+ await ui.evaluate(()=>{chrome.tabs.create=async({url})=>globalThis.chosenUrl=url;});
+ await ui.locator('#resume-folder').click();
+ await ui.waitForFunction(()=>globalThis.chosenUrl?.includes('allow_folder_selection=true'));
  assert.equal(await ui.locator('#resume-download,#resume-attach').count(),0);
  await ui.locator('#resume-controls').screenshot({path:process.cwd()+'/docs/screenshots/resume-template.png'});
  await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane Doe',email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
