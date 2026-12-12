@@ -19,6 +19,8 @@
   </header>
   <div class="attach-row" hidden>
     <button id="apply" type="button" disabled>Apply</button>
+    <button id="submit-application" type="button" disabled>Submit</button>
+    <p id="submit-status" role="status"></p>
   </div>
   <nav hidden role="tablist" aria-label="Workspace">
     <button id="application-tab" role="tab" aria-selected="false" aria-controls="application" tabindex="-1">Application</button>
@@ -42,7 +44,7 @@
         <button id="enable-form" type="button" hidden>Enable embedded Greenhouse form</button>
         <div id="verification-controls" hidden><h3>Security code</h3><button type="button" id="verification-fill" disabled>Fill code from Gmail</button><p id="verification-status" role="status"></p></div>
         <div id="form-fields"></div>
-        <small class="form-note">Escape to stop · Review uploads and submit manually.</small>
+        <small class="form-note">Escape to stop · Review your answers before Submit.</small>
       </div>
     </section>
     <section id="profile" hidden role="tabpanel" aria-labelledby="profile-tab">

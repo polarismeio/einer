@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v9') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v10') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let operation = 0, browserToken='';
@@ -464,5 +464,49 @@
     if(widget)throw Error('Greenhouse has not confirmed the upload. Check Resume/CV before retrying. The PDF is in Downloads/Einer.');
     return {name:file.name,size:file.size,status:'selected'};
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,version:'drive-resume-v9'};
+  let submittedForm=null;
+  function submitApplication(request){
+    reset();
+    if(request.url!==pageUrl||request.documentKey!==documentKey)throw Error('The application changed. Reopen Einer.');
+    const forms=roots().filter(visible);
+    if(forms.length!==1)throw Error('Open one Greenhouse application.');
+    const form=forms[0];
+    if(submittedForm===form)
+      throw Error('Submit was already clicked. Check Greenhouse before trying again.');
+    if(form.querySelector('.file-upload [role="progressbar"],.file-upload__progressbar'))throw Error('Wait for the file upload to finish.');
+    const missing=[];
+    for(const group of form.querySelectorAll('.file-upload[aria-required="true"]')){
+      if(visible(group)&&!group.querySelector('.file-upload__filename')&&!group.querySelector('input[type=file]')?.files.length&&!group.querySelector('textarea')?.value.trim())
+        missing.push(clean(group.querySelector('.upload-label')?.textContent)||'Required attachment');
+    }
+    for(const el of controls().filter(el=>el.form===form&&!el.disabled)){
+      const field=describe(el);
+      const answered=el.type==='radio'?[...form.elements].some(other=>other.type==='radio'&&other.name===el.name&&other.checked):
+       el.type==='checkbox'?el.checked:Boolean(selected(el).token.trim());
+      if((field.required&&!answered)||el.getAttribute('aria-invalid')==='true'||el.validity?.valid===false)missing.push(field.label);
+    }
+    for(const group of form.querySelectorAll('[role=group][aria-required=true],fieldset[aria-required=true],[role=radiogroup][aria-required=true]')){
+      if(visible(group)&&group.querySelector('input[type=radio],input[type=checkbox]')&&!group.querySelector(':checked'))
+        missing.push(clean(group.querySelector('legend')?.textContent)||'Required choice');
+    }
+    if(missing.length)throw Error('Complete or correct '+[...new Set(missing)].slice(0,4).join(', ')+'.');
+    if(!form.reportValidity())throw Error('Complete the highlighted fields on Greenhouse.');
+    const buttons=[...form.querySelectorAll('button,input[type=submit]')].filter(el=>el.form===form&&el.type==='submit'&&visible(el)&&/^(submit|submit application|submit your application)$/i.test(clean(el.innerText||el.value)));
+    if(buttons.length!==1||buttons[0].disabled||buttons[0].getAttribute('aria-disabled')==='true')throw Error('Greenhouse Submit is unavailable. Check the form.');
+    const context={email:form.querySelector('#email,[name="job_application[email]"]')?.value.trim()||'',company:document.title.match(/\bat\s+(.+?)\s*$/i)?.[1]?.trim()||''};
+    submittedForm=form;
+    // A visible validation rejection permits a later explicit retry.
+    const retry=()=>{if(submittedForm===form)submittedForm=null;};
+    form.addEventListener('invalid',retry,{capture:true,once:true});
+    const observer=new MutationObserver(()=>{
+      if([...form.querySelectorAll('[aria-invalid="true"],.error-message:not(:empty)')].some(visible)){
+        retry();observer.disconnect();
+      }
+    });
+    observer.observe(form,{attributes:true,childList:true,subtree:true,attributeFilter:['aria-invalid']});
+    setTimeout(()=>{observer.disconnect();form.removeEventListener('invalid',retry,true);},20000);
+    buttons[0].click();
+    return context;
+  }
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,submitApplication,version:'drive-resume-v10'};
 })();
