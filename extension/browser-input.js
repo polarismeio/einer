@@ -190,6 +190,7 @@ chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
  for(const [id,session] of sessions)if(session.windowId===windowId&&id!==tabId)void stop(id);
 });
 chrome.windows?.onFocusChanged.addListener(windowId=>{
+ if(windowId===chrome.windows.WINDOW_ID_NONE)return;
  for(const [id,session] of sessions)if(session.windowId!==windowId)void stop(id);
 });
 
