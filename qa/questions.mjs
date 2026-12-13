@@ -42,7 +42,7 @@ try{
   form.insertAdjacentHTML('beforeend',`
    <div class="select">
     <label>If selected for this role, will you require sponsorship in order to be employed? *</label>
-    <div class="select-shell"><div class="select__control"><input id="sponsor" readonly aria-label="Select..." role="combobox" aria-controls="sponsor-choices"></div></div>
+    <div class="select-shell"><div class="select__control"><input id="sponsor" aria-required="true" readonly aria-label="Select..." role="combobox" aria-controls="sponsor-choices"><button type="button" aria-label="Toggle flyout">Open</button></div></div>
    </div>
    <label for="city">City</label><input id="city">
    <div class="select"><label for="location-city">Location (City)</label><div class="select-shell">
@@ -57,14 +57,15 @@ try{
    <label><input type="checkbox" id="other">Other</label></fieldset>
    <label for="orientation">Sexual orientation</label><select id="orientation"><option value="">Select</option><option>I don't wish to answer</option></select>
    <label for="disability">Do you have a disability?</label><select id="disability"><option value="">Select</option><option>Yes</option><option>No</option></select>
-   <label for="veteran">Protected veteran status</label><select id="veteran"><option value="">Select</option><option>I am not a protected veteran</option></select>
+   <label for="veteran">Protected veteran status</label><select id="veteran"><option value="">Select</option><option>No, I am not a veteran or active member</option></select>
    <label for="essay">Describe your experience with Python (100 words)</label><textarea id="essay" required></textarea>
    <label for="existing">Why this company?</label><textarea id="existing" required>Manual response</textarea>
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
    <label for="pay">What is your expected compensation?</label><input id="pay" required>
   `);
   const sponsor=document.querySelector('#sponsor');
-  sponsor.parentElement.onmousedown=()=>{
+  sponsor.onkeydown=event=>{
+   if(event.key!=='ArrowDown'||!event.isTrusted)return;
    sponsor.focus();
    const options=document.createElement('div');options.id='sponsor-choices';
    document.body.append(options);
@@ -99,7 +100,7 @@ try{
  const reply=await pending;
  assert.equal(reply.ok,true,reply.error);
  assert.deepEqual(await job.evaluate(()=>['city','orientation','disability','veteran','essay','existing','auth','pay'].map(id=>document.getElementById(id).value)),
-  ['Austin',"I don't wish to answer",'Yes','I am not a protected veteran','I built Python APIs.','Manual response','','']);
+  ['Austin',"I don't wish to answer",'Yes','No, I am not a veteran or active member','I built Python APIs.','Manual response','','']);
  assert.equal(await job.locator('#trans').inputValue(),'');
  assert.equal(await job.locator('.select__control .select__single-value').innerText(),'Yes');
  assert.equal(await job.locator('[name=usa]:checked').inputValue(),'Y');
@@ -108,5 +109,14 @@ try{
  assert.equal(await job.locator('#choices').innerText(),'Woman');
  assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,10);
  assert.deepEqual(await worker.evaluate(()=>globalThis.asked),[{label:'Describe your experience with Python (100 words)',limit:100,characters:4000}]);
+ const [verification]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{
+   const scan=einerGreenhouse.scan();
+   const missing=scan.fields.filter(f=>f.missing).map(f=>f.label);
+   const focused=einerGreenhouse.focusMissing(scan);
+   let blocked=false;
+   try{einerGreenhouse.submitApplication(scan);}catch(e){blocked=e.message.includes('Complete or correct');}
+   return {missing,focused,id:document.activeElement.id,blocked};
+ }}),tabId);
+ assert.deepEqual(verification.result,{missing:['Are you legally authorized to work without sponsorship?','What is your expected compensation?'],focused:true,id:'auth',blocked:true});
  console.log('PASS: seven personal questions, professional draft, existing answers, ambiguous questions and model input boundaries.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
