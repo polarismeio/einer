@@ -32,7 +32,7 @@ try {
  await p.goto(new URL('popup.html',w.url()).href);await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
  await p.locator('#add').click();await p.locator('#linkedin-export').setInputFiles(temp+'/profile.pdf');await p.waitForFunction(()=>document.querySelector('#name').value==='Jane Doe');await p.locator('#save').click();await p.locator('.profile-edit').waitFor();
  const original=structuredClone(saves[0]);
- assert.deepEqual(original.applicationAnswers,{...defaults,location:'Auto',transgender:''});
+ assert.deepEqual(original.applicationAnswers,{...defaults,residencyState:'',contractNA:'Maven Clinic',location:'Auto',transgender:''});
  defaults.race='Decline';
  assert(await p.locator('.profile-details').isHidden());
  await p.locator('.profile-disclosure summary').focus();await p.keyboard.press('Enter');
@@ -48,6 +48,8 @@ try {
  assert.equal(await p.locator('#answer-transgender').inputValue(),'');
  assert.equal(await p.locator('#answer-race').inputValue(),'East Asian');
  await p.locator('#answer-veteran').selectOption('');
+ await p.locator('#answer-residencyState').selectOption('CA');
+ await p.locator('#contract-na').fill('Maven Clinic; Example');
  await p.locator('#answer-sponsorship').selectOption('No');
  if(process.env.EINER_ANSWER_SCREENSHOT){
   await p.locator('#application-answers').evaluate(el=>el.scrollIntoView({block:'start'}));
@@ -66,6 +68,8 @@ try {
  if(process.env.EINER_UPDATE_SCREENSHOT){await p.locator('.profile-card').hover();await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});}
  await p.locator('.profile-edit').click();
  assert.equal(await p.locator('#city').inputValue(),'London');
+ assert.equal(await p.locator('#answer-residencyState').inputValue(),'CA');
+ assert.equal(await p.locator('#contract-na').inputValue(),'Maven Clinic; Example');
  assert.equal(await p.locator('#answer-sponsorship').inputValue(),'No');
  assert.equal(await p.locator('#answer-gender').inputValue(),'Decline');
  assert.equal(await p.locator('#project-examples').count(),0);
@@ -76,7 +80,7 @@ try {
  const records=await p.evaluate(async()=>{return (await import('./store.js')).listProfiles()});assert.equal(records[0].sourceDigest,'c'.repeat(64));assert.equal(records[0].serverSaved,true);
  await p.locator('#add').click();await p.locator('#name').fill('Second Profile');await p.locator('#title').fill('Engineer');await p.locator('#location').fill('Paris');await p.locator('#save').click();await p.getByRole('heading',{name:'Second Profile'}).waitFor();
  assert.equal(await p.locator('.profile-disclosure').count(),2);
- assert.deepEqual(saves[3].applicationAnswers,{...defaults,location:'Auto',transgender:''});
+ assert.deepEqual(saves[3].applicationAnswers,{...defaults,residencyState:'',contractNA:'Maven Clinic',location:'Auto',transgender:''});
  const profiles=await p.evaluate(async()=> (await import('./store.js')).listProfiles());
  assert.deepEqual(profiles.find(pr=>pr.id===original.id).applicationAnswers,saves[1].applicationAnswers);
  assert.deepEqual(profiles.find(pr=>pr.id!==original.id).applicationAnswers,saves[3].applicationAnswers);
@@ -94,6 +98,6 @@ try {
  assert.equal(saves.length,4);
  release();
  await p.getByRole('heading',{name:'Third Profile'}).waitFor();
- assert.deepEqual(saves[4].applicationAnswers,{...defaults,location:'Auto',transgender:'',sponsorship:'No'});
+ assert.deepEqual(saves[4].applicationAnswers,{...defaults,residencyState:'',contractNA:'Maven Clinic',location:'Auto',transgender:'',sponsorship:'No'});
  console.log('PASS: independent answer copies, delayed defaults, email/LinkedIn extraction and editing, collapsed defaults, keyboard toggle, independent cards; edit icon placement, prefilled fields, cancel, failed-save recovery, same ID/PDF/work history, persisted edits, legacy source linkage.');
 } finally {await c.close();await rm(temp,{recursive:true,force:true});}

@@ -79,3 +79,33 @@ test('city wording and state hints stay local',async()=>{
  }
  assert.equal(category('Which city would you relocate to?'),'');
 });
+
+test('permanent residence is explicitly selected and independent of city',async()=>{
+ const field={id:'state',label:'In which state do you hold permanent residency?*',status:'manual'};
+ const profile={location:'Austin, TX',city:'Austin'};
+ const offline=()=>assert.fail('state should stay local');
+ assert.deepEqual((await answersFor([field],profile,null,offline)).answers,[]);
+ profile.applicationAnswers={residencyState:'NY'};
+ assert.equal((await answersFor([field],profile,null,offline)).answers[0].value,'New York');
+ assert.equal(category('State of permanent residence'),'residencyState');
+ assert.equal(category('Are you a permanent resident of the United States?'),'');
+});
+
+test('contract N/A respects employer, saved exclusions and current work',async()=>{
+ const field={id:'contract',label:'Are you currently employed by Maven Clinic in a contracted capacity? If so, please list current role.',freeText:true,status:'manual'};
+ const job={company:'Maven Clinic',description:'unrelated job details'};
+ const offline=()=>assert.fail('unexpected API request');
+ const answer=async (profile,company=job.company)=> (await answersFor([field],profile,{company},offline)).answers;
+ assert.equal((await answer({}))[0].value,'N/A');
+ assert.deepEqual(await answer({applicationAnswers:{contractNA:''}}),[]);
+ assert.deepEqual(await answer({},'Other Co'),[]);
+ assert.deepEqual(await answer({workHistory:[{company:'Maven Clinic',endDate:'Present'}]}),[]);
+ field.label='If currently contracted by Maven Clinic, give your position.';
+ const result=await answersFor([field],{email:'private'},job,async(path,data)=>{
+  assert.equal(path,'/applications/contract-question');
+  assert.deepEqual(data,{company:job.company,label:field.label});
+  return {currentContractRole:true};
+ });
+ assert.equal(result.answers[0].value,'N/A');
+ assert.deepEqual((await answersFor([field],{},job,async()=>({currentContractRole:false}))).answers,[]);
+});

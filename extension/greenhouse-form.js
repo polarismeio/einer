@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v21') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v22') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -459,6 +459,11 @@
 
   function questionMatch(key,value,options,regions=[]){
     const norm=text=>clean(text).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+    if(key==='residencyState'){
+      const name=norm(value),code=norm(regions[0]);
+      const names=code?[name,code,name+' '+code,code+' '+name]:[name];
+      return options.find(option=>names.includes(norm(option.text)))||null;
+    }
     if(key==='city'){
       const cities=options.filter(({text})=>norm(text)===norm(value)||norm(text.split(',')[0])===norm(value));
       const local=cities.find(({text})=>regions.some(region=>norm(text.split(',')[1])===norm(region)));
@@ -534,7 +539,7 @@
           await pause(100);
           if(!validRequest(request,version)||document.activeElement!==el)continue;
         }
-        const searchable=key==='city'&&el.tagName==='INPUT'&&!el.readOnly;
+        const searchable=['city','residencyState'].includes(key)&&el.tagName==='INPUT'&&!el.readOnly;
         if(el.getAttribute('aria-expanded')!=='true'){
           const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
           if(toggle)toggle.click();
@@ -704,5 +709,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v21'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v22'};
 })();
