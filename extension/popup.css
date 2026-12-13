@@ -161,6 +161,4 @@ body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-r
 
 #application-answers { margin: 14px 0; padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
 #application-answers summary { color: var(--green); font-weight: 650; cursor: pointer; }
-#application-answers select, #project-examples { width: 100%; font: inherit; color: var(--ink); padding: 7px 9px; background: white; border: 1px solid var(--line); border-radius: 5px; }
-#project-examples { resize: vertical; }
-#application-answers small { display: block; color: var(--muted); margin-top: 4px; }
+#application-answers select { width: 100%; font: inherit; color: var(--ink); padding: 7px 9px; background: white; border: 1px solid var(--line); border-radius: 5px; }

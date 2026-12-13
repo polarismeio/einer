@@ -35,7 +35,7 @@ export async function saveProfile(title, location, name, details = {}) {
   await requireAccess();
   const db = await database;
   const profile = {
-    id: crypto.randomUUID(), name, title, location, city:details.city, applicationAnswers:details.applicationAnswers, projectExamples:details.projectExamples, createdAt: Date.now(), browserScoped: true,
+    id: crypto.randomUUID(), name, title, location, city:details.city, applicationAnswers:details.applicationAnswers, createdAt: Date.now(), browserScoped: true,
     phone: details.phone || "", phoneCountry: details.phoneCountry || "", phoneCountryCode: details.phoneCountryCode || "", email: details.email || "", linkedinUrl: details.linkedinUrl || "", sourceDigest: details.sourceDigest || null, serverSaved: true,
     workHistory: details.workHistory || [], education: details.education || [],
   };
@@ -78,6 +78,7 @@ export async function renameProfile(id, name) {
   const profile = await getProfile(db, id);
   if (!profile) throw new Error("Profile unavailable.");
   const next = {...profile, name};
+  delete next.projectExamples;
   if (profile.serverSaved) await saveRemoteProfile(next);
   else next.legacyIdentity = profile.legacyIdentity || {fullName: profile.name || profile.linkedin?.fullName || "", title: profile.title, location: profile.location};
   await new Promise((resolve, reject) => {
@@ -93,10 +94,11 @@ export async function updateProfile(id, title, location, name, details = {}) {
   const db = await database;
   const previous = await getProfile(db, id);
   if (!previous) throw new Error("Profile unavailable. Reopen the profile list.");
-  const next = {...previous, name, title, location, city:details.city, applicationAnswers:details.applicationAnswers, projectExamples:details.projectExamples, phone: details.phone || "", phoneCountry: details.phoneCountry || "", phoneCountryCode: details.phoneCountryCode || "", email: details.email || "", linkedinUrl: details.linkedinUrl || "",
+  const next = {...previous, name, title, location, city:details.city, applicationAnswers:details.applicationAnswers, phone: details.phone || "", phoneCountry: details.phoneCountry || "", phoneCountryCode: details.phoneCountryCode || "", email: details.email || "", linkedinUrl: details.linkedinUrl || "",
     education: details.education || [],
     legacyIdentity: previous.legacyIdentity || {fullName: previous.name || previous.linkedin?.fullName || "", title: previous.title, location: previous.location},
   };
+  delete next.projectExamples;
   const saved = await saveRemoteProfile(next);
   next.sourceDigest = saved.sourceDigest ?? previous.sourceDigest ?? null;
   next.serverSaved = true;

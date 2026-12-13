@@ -398,7 +398,6 @@ async function refreshProfiles(cached = false) {
       $("title").value = profile.title || "";
       $("location").value = profile.location || "";
       $("city").value = profile.city || "";
-      $("project-examples").value = profile.projectExamples || "";
       profileAnswers.load(profile);
       showPhone(profile);
       $("email").value = profile.email || "";
@@ -625,7 +624,7 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, city:$("city").value.trim(), applicationAnswers:profileAnswers.read(), projectExamples:$("project-examples").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
+  const details = {...importedDetails, city:$("city").value.trim(), applicationAnswers:profileAnswers.read(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;

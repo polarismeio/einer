@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v14') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v15') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -72,7 +72,7 @@
     return [...new Set(roots().flatMap(form => [...form.querySelectorAll('input,textarea,select,[role="combobox"]')]))].filter(el =>
       !['hidden','file','password','submit','reset','button','image'].includes(el.type) && (el.getAttribute('role')==='combobox' ? visible(shell(el)) : visible(el)) &&
       // React-select uses an unlabelled proxy input to implement native required validation.
-      !(!el.id && !el.name && !el.labels?.length && el.closest('[class*="select-shell"]') && el.getAttribute('role') !== 'combobox') &&
+      !(el.tagName==='INPUT' && !el.id && !el.name && !el.labels?.length && el.closest('[class*="select-shell"]') && el.getAttribute('role') !== 'combobox') &&
       !(el.getAttribute('role') === 'combobox' && el.querySelector('input[role="combobox"]')));
   }
   const educationKinds = new Set(['institution','degree','discipline','gpa']);
@@ -454,7 +454,12 @@
       if(key==='gender'&&value==='Man')return /^(male|man male|male man|man he him|man he him his)$/.test(option);
       if(key==='race'&&value==='East Asian')return /^(asian|asian east asian|east asian(?: e g | including | chinese | japanese ).+)$/.test(option);
       if(key==='veteran'&&value==='No')return /^(?:i am |im )?(?:not a (?:protected )?veteran|no i am not a (?:protected )?veteran|i do not identify as a protected veteran)$/.test(option);
-      if(key==='disability'&&value==='No')return /^(?:no )?i (?:do not|dont) have a disability\b/.test(option);
+      if(key==='disability'){
+        // Match only direct equivalents. A non-disclosure answer is never a negative answer.
+        if(value==='No')return /^(?:no )?i (?:do not|dont) (?:have (?:a |any )?|identify as (?:a person|an individual) with (?:a )?)(?:disability|disabilities|chronic condition)(?: or (?:a )?chronic condition)?$/.test(option)
+          || /^(?:no )?(?:i am|im) not disabled$/.test(option);
+        if(value==='Yes')return /^(?:yes )?i (?:have (?:a )?|identify as (?:a person|an individual) with (?:a )?)(?:disability|chronic condition)(?: or (?:a )?chronic condition)?$/.test(option);
+      }
       if(key==='sponsorship'&&value==='No')return /^no i (?:do not|will not|dont|wont) (?:need|require)\b/.test(option);
       if(key==='location')return option.startsWith(value.toLowerCase()+' i ')&&!/citizen|authorized|visa|relocate/.test(option);
       return false;
@@ -646,5 +651,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v14'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v15'};
 })();
