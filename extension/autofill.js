@@ -7,14 +7,16 @@ import {phoneParts, displayPhone} from './phone.js';
 function profileKind(field){
   if(field.kind)return field.kind;
   const key=field.label&&category(field.label);
-  return ['city','residencyState'].includes(key)?key:'';
+  return ['city','residencyState','citizenship','workAuthorization','compensation'].includes(key)?key:'';
 }
 
 export function fieldValue(profile = {}, field) {
   const fullName = (profile.name || profile.linkedin?.fullName || '').trim(), parts = fullName.split(/\s+/), phone = phoneParts(profile);
   const entry = (profile.education || [])[field.educationIndex || 0] || {};
   const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
-  const values = {residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
+  const answers=profile.applicationAnswers||{};
+  const values = {citizenship:answers.citizenship??'Yes',workAuthorization:answers.workAuthorization??'Yes',
+    compensation:answers.compensation||'',residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
     phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
     phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,
     linkedinUrl:profile.linkedinUrl || '', location:profile.location || '', website:profile.website || '', github:profile.github || '',
@@ -56,7 +58,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     signature=next;
     $('form-fields').replaceChildren(...fields.map(field=>{
       const fromProfile=!field.kind&&Boolean(profileKind(field));
-      const value=!fromProfile&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
+      const useSaved=fromProfile&&profileKind(field)!=='compensation';
+      const value=!useSaved&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
       const title=fieldLabel(field.label,field.required);

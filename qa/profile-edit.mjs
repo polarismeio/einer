@@ -7,7 +7,7 @@ const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromiu
 try {
  const w=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const p=await c.newPage();
  let fail=false,hold=false,release;const saves=[];
- const defaults={compensation:'',referral:'N/A',hispanic:'No',sponsorship:'Yes',gender:'Man',race:'East Asian',orientation:'Decline',disability:'No',veteran:'No'};
+ const defaults={citizenship:'Yes',workAuthorization:'Yes',compensation:'',referral:'N/A',hispanic:'No',sponsorship:'Yes',gender:'Man',race:'East Asian',orientation:'Decline',disability:'No',veteran:'No'};
  const education={institution:'Example University',degree:'BSc',fieldOfStudy:'Computing',gpa:'3.8',startDate:'2018',endDate:'2022',description:'Honors'};
  const workHistory=[{company:'Example',title:'Engineer',location:'Berlin',startDate:'2022',endDate:'Present',description:'Robotics'}];
  await p.route('https://e-astra.duckdns.org/**',async route=>{
@@ -47,6 +47,9 @@ try {
  await p.locator('#application-answers summary').click();
  assert.equal(await p.locator('#answer-transgender').inputValue(),'');
  assert.equal(await p.locator('#answer-race').inputValue(),'East Asian');
+ assert.equal(await p.locator('#answer-citizenship').inputValue(),'Yes');
+ await p.locator('#answer-citizenship').selectOption('No');
+ assert.equal(await p.locator('#answer-workAuthorization').inputValue(),'Yes');
  assert.equal(await p.locator('#answer-hispanic').inputValue(),'No');
  assert.equal(await p.locator('#answer-veteran').inputValue(),'No');
  await p.locator('#answer-referral').fill('Taylor');
@@ -64,6 +67,8 @@ try {
  assert.equal(await p.locator('#project-examples').count(),0);
  fail=true;await p.locator('#save').click();await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Server unavailable'));assert.equal(await p.locator('#name').inputValue(),'Jane Updated');assert.equal(saves.length,1);
  fail=false;await p.locator('#save').click();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();
+ assert.equal(saves[1].applicationAnswers.citizenship,'No');
+ assert.equal(saves[1].applicationAnswers.workAuthorization,'Yes');
  assert.equal(saves[1].city,'London');
  assert.equal(saves[1].applicationAnswers.compensation,'155000');
  assert.equal(saves[1].applicationAnswers.referral,'Taylor');

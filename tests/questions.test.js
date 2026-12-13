@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {category,usLocation,prompt,answersFor} from '../extension/questions.js';
+import {category,usLocation,prompt,answersFor,mapQuestions} from '../extension/questions.js';
 
 test('only direct questions use personal preferences',()=>{
  for(const [label,key] of [
@@ -11,8 +11,8 @@ test('only direct questions use personal preferences',()=>{
   ['How do you identify racially?','race'],['Sexual orientation','orientation'],
   ['Disability status','disability'],['Are you a veteran or active member of the Armed Forces?','veteran']
  ])assert.equal(category(label),key,label);
- for(const label of ['Can you work without sponsorship?', 'Are you legally authorized to work in the US?',
-  'Are you a US citizen?', 'Are you outside the USA?', 'Are you located in California, US?', 'Are you located in the US or Canada?',
+ for(const label of ['Can you work without sponsorship?',
+   'Are you outside the USA?', 'Are you located in California, US?', 'Are you located in the US or Canada?',
   'Will you require disability accommodations?', 'Are you the spouse of a veteran?',
   'What type of sponsorship will you need?', 'Are you a permanent resident of the US?',
   'Do you require sponsorship or are you authorized to work here?', 'Have you ever had a disability?'])
@@ -141,4 +141,32 @@ test('salary midpoint wins and the profile amount is fallback only',async()=>{
  assert.deepEqual(await values(async()=>({midpoint:null})),[]);
  for(const label of ['Expected hourly compensation','Current salary','What is your expected total compensation?',
   'Is your desired salary within the posted range?', 'Desired salary (CAD)'])assert.equal(category(label),'',label);
+});
+
+test('work authorization, citizenship and compensation are independent',async()=>{
+ const labels=['Are you authorized to work lawfully in the United States for Stoke Space?',
+   'Are you a US citizen?', 'What are your compensation expectations for this role?'];
+ assert.deepEqual(labels.map(category),['workAuthorization','citizenship','compensation']);
+ assert.equal(category('Are you legally authorized to work in the US?'),'workAuthorization');
+ const fields=labels.map((label,id)=>({label,id,status:'manual'}));
+ const offline=()=>assert.fail('unexpected request');
+ const saved={citizenship:'No',workAuthorization:'Yes',compensation:'160000'};
+ const run=async applicationAnswers=>(await answersFor(fields,{applicationAnswers},null,offline)).answers.map(a=>a.value);
+ assert.deepEqual(await run(saved),['Yes','No','160000']);
+ assert.deepEqual(await run({}),['Yes','Yes']);
+ assert.deepEqual(await run({citizenship:'No',workAuthorization:''}),['No']);
+ assert.deepEqual(await run({citizenship:'',workAuthorization:'No'}),['No']);
+});
+
+test('label-only mapping handles unfamiliar pay wording and rejects conflicting suggestions',async()=>{
+ const fields=['What level of annual earnings would you seek?', 'Are you a US citizen?',
+ 'Expected hourly pay?', 'Can you work without sponsorship in the US?', 'What is your total compensation?',
+ 'Are you authorized to work in Canada?', 'Are you employed?'].map((label,id)=>({id,label,status:'manual'}));
+ const result=await mapQuestions([...fields,{label:'private',status:'manual',occupied:true}],async(path,payload)=>{
+  assert.equal(path,'/applications/map-questions');
+  assert.deepEqual(payload,{labels:fields.map(f=>f.label)});
+  return {keys:['compensation','workAuthorization','compensation','workAuthorization','compensation','workAuthorization','manual']};
+ });
+ assert.deepEqual([...result],[[fields[0].label,'compensation']]);
+ assert.equal((await mapQuestions(fields,async()=>{throw Error('offline')})).size,0);
 });

@@ -3,6 +3,8 @@ import {applicationRequest} from './backend.js';
 
 const binary=['Yes','No'];
 const fields=[
+ ['citizenship','U.S. citizen',binary],
+ ['workAuthorization','Authorized to work in the United States',binary],
  ['sponsorship','Require employment sponsorship',binary],
  ['location','Currently in the United States',['Auto',...binary]],
  ['residencyState','State of permanent residence',[...residencyStates.keys()]],
@@ -21,7 +23,7 @@ export function setupAnswers(container){
   const label=document.createElement('label'),select=document.createElement('select');
   select.id='answer-'+key;
   label.htmlFor=select.id;label.className='field';label.textContent=title;
-  const initial=['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
+  const initial=['citizenship','workAuthorization'].includes(key)?'Yes':['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
   const values=new Set([initial,'',...choices]);
   for(const value of values){
    const caption=key==='residencyState'&&value?residencyStates.get(value):display(value);
