@@ -19,11 +19,13 @@ export function usLocation(value=''){
  return '';
 }
 export function category(label){
- const q=label.split(' — ')[0].toLowerCase().replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
+ const q=label.split(' — ')[0].toLowerCase().replace(/\s*\((?:required|optional|select one|mark all that apply|select all that apply)\)|\*/g,'').replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
  if(/\b(not|without|never|outside|unwilling|except|exclud\w*|consent|certify|acknowledge|attest|signature|agree|explain|provide details|why|if yes)\b|n['’]t\b/.test(q))return '';
  if(/\b(describe|tell us about)\b/.test(q)&&!/(gender|racial|race\b|ethnic|sexual orientation)/.test(q))return '';
+ if(/^(?:do you identify as (?:a )?(?:transgender|trans)|are you transgender|transgender (?:identity|status))[? :]*$/.test(q))return 'transgender';
+ if(/^(?:(?:what is your |your )?(?:current |home |residential )?city(?: of residence)?|location \(city\)|city \(location\)|what city (?:are you (?:currently )?(?:based|located) in|do you (?:currently )?live in))[? :]*$/.test(q))return 'city';
  const kinds=[];
- if(!/what (?:kind|type)|which|how much|details|when |who |where |if you|exempt|independent|w o |already|currently have|able to|are you able/.test(q)&&/\bsponsor(?:ship|ed|ing)?\b/.test(q)&&/\b(require\w*|need\w*|visa|employment|work authorization)\b/.test(q)&&!/(authorized|eligible|legally|citizen|clearance|transfer|are you sponsored|have you)/.test(q))kinds.push('sponsorship');
+ if(!/what (?:kind|type)|which|how much|details|when |who |where |if you|exempt|independent|w o |already|currently have|able to|are you able/.test(q)&&/\bsponsor(?:ship|ed|ing)?\b/.test(q)&&/\b(require\w*|need\w*|visa|employment|work authorization|sponsorship required)\b/.test(q)&&!/(authorized|eligible|legally|citizen|clearance|transfer|are you sponsored|have you)/.test(q))kinds.push('sponsorship');
  if(/^(?:(?:are you|do you|are you currently|do you currently|are you presently|currently) )?(?:currently )?(?:located|based|residing|reside|living|live|physically present|a resident) (?:in|within|of) (?:the )?(?:us|usa|united states(?: of america)?)(?:\s*\((?:us|usa)\))?[?*:\s]*$/.test(q))kinds.push('location');
  if(/\bgender\b/.test(q)&&!/(transgender|nonbinary|non binary|pronoun|birth|minority|woman|female|cisgender|gender expression)/.test(q))kinds.push('gender');
  if(/\b(race|racial|ethnicity|ethnic|ethnicities|racially)\b/.test(q)&&!/(hispanic|latino|latinx|minority|indigenous)/.test(q))kinds.push('race');
@@ -37,9 +39,12 @@ export function prompt(field){
  const label=field.label;
  if(!field.required||!field.freeText||label.length<5||privatePrompt.test(label)||!(/\b(why|what|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
  if(/^(do|did|are|is|can|will|would|have|has|must) you\b/i.test(label)&&!/\b(explain|describe|elaborate)\b/i.test(label))return null;
- const words=Number(label.match(/\b(\d{1,4})[ -]*words?\b/i)?.[1]||200);
+ const range=label.match(/\b(\d{1,4})\s*(?:[-–—]|to)\s*(\d{1,4})\s*words?\b/i);
+ const minimum=Number(range?.[1]||label.match(/(?:minimum(?: of)?|at least)\s+(\d+)\s*words?/i)?.[1]||0);
+ const words=minimum&&!range?200:Number(label.match(/\b(\d{1,4})[ -]*words?\b/i)?.[1]||200);
  const chars=Number(label.match(/\b(\d{1,5})[ -]*characters?\b/i)?.[1]||4000);
- return {label,limit:Math.min(200,words),characters:Math.min(4000,chars,field.maxLength>0?field.maxLength:4000)};
+ if(minimum>Math.min(200,words))return null;
+ return {label,...(minimum&&{minimum}),limit:Math.min(200,words),characters:Math.min(4000,chars,field.maxLength>0?field.maxLength:4000)};
 }
 export async function answersFor(fields,profile,job,request){
  const pending=fields.filter(f=>!f.kind&&f.status==='manual'&&!f.occupied);
@@ -52,9 +57,13 @@ export async function answersFor(fields,profile,job,request){
  const answers=[];
  let failed=false;
  if(fixed.length){
-  const prefs=await request('/applications/preferences').catch(()=>{failed=true;return {};});
+  const saved=profile.applicationAnswers||{};
+  const needsDefault=key=>!['city','transgender','location'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
-   const value=key==='location'?usLocation(profile.location):prefs[key];
+   let value=needsDefault(key)?prefs[key]:saved[key];
+   if(key==='city')value=profile.city;
+   if(key==='location'&&(value===undefined||value==='Auto'))value=usLocation(profile.location);
    if(value)answers.push({id:field.id,label:field.label,key,value});
   }
  }
@@ -66,7 +75,7 @@ export async function answersFor(fields,profile,job,request){
    if(data.answers?.length!==batch.length)throw Error('Answer count changed.');
    batch.forEach(({field,q},index)=>{
     const value=data.answers[index]?.trim();
-    if(value&&value.split(/\s+/).length<=q.limit&&value.length<=q.characters)answers.push({id:field.id,label:field.label,key:'draft',value});
+    if(value&&value.split(/\s+/).length>=(q.minimum||0)&&value.split(/\s+/).length<=q.limit&&value.length<=q.characters)answers.push({id:field.id,label:field.label,key:'draft',value});
     else failed=true;
    });
   }catch{failed=true;}

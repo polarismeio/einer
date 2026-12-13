@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v13') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v14') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -29,7 +29,13 @@
   const clean = s => (s || '').replace(/\s+/g,' ').trim();
   function label(el) {
     const refs = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
-    const own = clean([...el.labels || []].map(l => l.textContent).join(' ') || refs || el.getAttribute('aria-label') || el.getAttribute('placeholder'));
+    const wrapper=el.closest('.select,.select__container,.input-wrapper,.text-input-wrapper,.textarea-wrapper,.question,.field');
+    const labels=wrapper?.querySelectorAll('label,.select__label,.input-label')||[];
+    const nearby=labels.length===1?labels[0].textContent:'';
+    const linked=clean([...el.labels||[]].map(l=>l.textContent).join(' ')||refs);
+    const aria=clean(el.getAttribute('aria-label'));
+    const informative=text=>text&&!/^(?:select|search|choose|select an option)[. …]*$/i.test(text);
+    const own=clean([linked,nearby,aria,el.getAttribute('placeholder')].find(informative)||linked||aria);
     const group=el.closest('fieldset,[role="radiogroup"],[role="group"]');
     const legend=clean(group?.querySelector('legend')?.textContent||document.getElementById(group?.getAttribute('aria-labelledby'))?.textContent||group?.getAttribute('aria-label'));
     return clean((['radio','checkbox'].includes(el.type) && legend ? legend + ' — ' : '') + (own || el.name || el.id || 'Unlabelled field')).slice(0,500);
@@ -41,7 +47,7 @@
       'full name':'fullName','name':'fullName','email':'email','email address':'email','phone':'phone','phone number':'phone','mobile phone':'phone',
       'linkedin':'linkedinUrl','linkedin profile':'linkedinUrl','linkedin url':'linkedinUrl','linkedin profile url':'linkedinUrl',
       'website':'website','portfolio':'website','website or portfolio link':'website','website url':'website','github':'github','github url':'github',
-      'location':'location','current location':'location','location (city)':'location',
+      'location':'location','current location':'location',
     };
     if (/^(?:country|country code|phone country code|dial code)$/.test(normalized) &&
         (el.id === 'country' || /phone|dial|country_code/.test(el.id+' '+el.name) || el.closest('.phone-input,.phone-field'))) return 'phoneCountry';
@@ -94,13 +100,13 @@
     let id = ids.get(el); if (!id) { id = String(++sequence); ids.set(el,id); elements.set(id,el); }
     const title=label(el), key=kind(el,title), choice=isCombo(el)||el.tagName==='SELECT';
     const automatic=Boolean(key && (choice ? comboKinds.has(key) : el.tagName==='INPUT' && ['text','email','tel','url','number'].includes(el.type) && !el.getAttribute('aria-autocomplete')));
-    const unavailable=el.disabled||el.readOnly, own=filled.get(el), current=selected(el);
+    const unavailable=el.disabled||el.getAttribute('aria-disabled')==='true'||(el.readOnly&&!isCombo(el)), own=filled.get(el), current=selected(el);
     const valid=(!el.validity||el.validity.valid) && el.getAttribute('aria-invalid')!=='true';
     const success=Boolean(own?.token && current.token===own.token && valid);
     const occupied=el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
     const freeText=el.tagName==='TEXTAREA'||(el.type==='text'&&!choice&&!el.hasAttribute('aria-autocomplete'));
     return {occupied,freeText,maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
-      required:el.required||el.getAttribute('aria-required')==='true'||/\*/.test(title),automatic:automatic&&!unavailable,
+      required:el.required||el.getAttribute('aria-required')==='true'||/\*|\(required\)/i.test(title)||!!el.closest('.required,[aria-required="true"]'),automatic:automatic&&!unavailable,
       status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
       message:own?.error || (own?.token===current.token&&!valid?'The page reports a validation error. Update Profile.':'') || (success?'':unavailable?'Unavailable on this page':!automatic?'Complete on the job page':occupied&&!success?'Existing value preserved':'')};
@@ -442,7 +448,9 @@
     if(exact.length)return exact.length===1?exact[0]:null;
     const matches=options.filter(({text})=>{
       const option=norm(text);
-      if(key==='orientation')return option==='prefer not to answer'||option==='i prefer not to respond'||option==='prefer not to disclose'||option==='i do not wish to provide this information'|| /^(?:i )?(?:prefer (?:not to|to not)|do not wish to|dont wish to|decline to|choose not to) (?:say|answer|respond|disclose|identify|self identify|specify|share)(?: .*)?$/.test(option)||option==='decline to state';
+      if(value==='Decline')return option==='prefer not to answer'||option==='i prefer not to respond'||option==='prefer not to disclose'||option==='i do not wish to provide this information'|| /^(?:i )?(?:prefer (?:not to|to not)|do not wish to|dont wish to|decline to|choose not to) (?:say|answer|respond|disclose|identify|self identify|specify|share)(?: .*)?$/.test(option)||option==='decline to state';
+      if(key==='city')return text.split(',').length>1&&norm(text.split(',')[0])===norm(value);
+      if(key==='gender'&&value==='Woman')return /^(female|woman female|female woman|woman she her)$/.test(option);
       if(key==='gender'&&value==='Man')return /^(male|man male|male man|man he him|man he him his)$/.test(option);
       if(key==='race'&&value==='East Asian')return /^(asian|asian east asian|east asian(?: e g | including | chinese | japanese ).+)$/.test(option);
       if(key==='veteran'&&value==='No')return /^(?:i am |im )?(?:not a (?:protected )?veteran|no i am not a (?:protected )?veteran|i do not identify as a protected veteran)$/.test(option);
@@ -482,29 +490,42 @@
         retained=()=>el.value===option.value;
       }else if(isCombo(el)){
         if(el.value||shell(el)?.querySelector('[class*="multiValue"],.select__multi-value'))continue;
+        const box=shell(el);
         el.focus({preventScroll:true});
+        if(key==='city'&&el.tagName==='INPUT'&&!el.readOnly)setText(el,value,false);
         if(el.getAttribute('aria-expanded')!=='true'){
           const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
           if(toggle)toggle.click();
-          else for(const type of ['keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{key:'ArrowDown',code:'ArrowDown',bubbles:true}));
+          else {
+            const control=box?.querySelector('.select__control,[class*="-control"]');
+            control?.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,cancelable:true}));
+            if(!optionsFor(el).length&&el.getAttribute('aria-expanded')!=='true')
+              for(const type of ['keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
+          }
         }
-        for(let i=0;i<10&&!optionsFor(el).length;i++)await pause(100);
-        if(!validRequest(request,version)||document.activeElement!==el||el.value||selected(el).token)continue;
+        const deadline=Date.now()+(key==='city'?4000:2000);
+        if(key==='city')await pause(350);
+        while(Date.now()<deadline&&!optionsFor(el).length&&validRequest(request,version))await pause(100);
+        if(!validRequest(request,version)||document.activeElement!==el||(el.value&&!(key==='city'&&el.value===value))||selected(el).token)continue;
         const option=match(optionsFor(el));
-        if(!option){el.blur();continue;}
+        if(!option){
+          if(key==='city'&&el.value===value)setText(el,'',false);
+          el.blur();continue;
+        }
         const text=clean(option.textContent);
         option.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));option.click();
+        if(el.getAttribute('aria-expanded')==='true')el.blur();
         retained=()=>selected(el).text===text||[...shell(el).querySelectorAll('[class*="multiValue"],.select__multi-value')].some(n=>clean(n.textContent)===text);
       }else if(field.freeText){
         if(key!=='draft'&&/\b(details|describe your disability|please explain|please specify|if other|what kind|give examples)\b/i.test(field.label))continue;
-        const text=key==='orientation'?'I prefer not to answer':value;
+        const text=value==='Decline'?'I prefer not to answer':value;
         if(el.maxLength>=0&&text.length>el.maxLength)continue;
         setText(el,text);
         retained=()=>el.value===text;
       }else continue;
       await pause(100);
       if(validRequest(request,version)&&el.isConnected&&retained()&&selected(el).token){
-        filled.set(el,{owner:request.owner,question:true,value:key==='orientation'?'Prefer not to answer':value,token:selected(el).token});
+        filled.set(el,{owner:request.owner,question:true,value:value==='Decline'?'Prefer not to answer':value,token:selected(el).token});
       }
     }
     return scan();
@@ -625,5 +646,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v13'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v14'};
 })();
