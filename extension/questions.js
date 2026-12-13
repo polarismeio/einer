@@ -1,6 +1,19 @@
 // Runs in the service worker. Only professional text prompts go to the model.
-const states=new Set('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC'.split(' '));
-const stateNames=new Set('alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|district of columbia'.split('|'));
+const byCode=new Map(Object.entries({
+  AL:'alabama', AK:'alaska', AZ:'arizona', AR:'arkansas', CA:'california',
+  CO:'colorado', CT:'connecticut', DE:'delaware', FL:'florida', GA:'georgia',
+  HI:'hawaii', ID:'idaho', IL:'illinois', IN:'indiana', IA:'iowa',
+  KS:'kansas', KY:'kentucky', LA:'louisiana', ME:'maine', MD:'maryland',
+  MA:'massachusetts', MI:'michigan', MN:'minnesota', MS:'mississippi', MO:'missouri',
+  MT:'montana', NE:'nebraska', NV:'nevada', NH:'new hampshire', NJ:'new jersey',
+  NM:'new mexico', NY:'new york', NC:'north carolina', ND:'north dakota', OH:'ohio',
+  OK:'oklahoma', OR:'oregon', PA:'pennsylvania', RI:'rhode island', SC:'south carolina',
+  SD:'south dakota', TN:'tennessee', TX:'texas', UT:'utah', VT:'vermont',
+  VA:'virginia', WA:'washington', WV:'west virginia', WI:'wisconsin', WY:'wyoming',
+  DC:'district of columbia'
+}));
+const states=new Set(byCode.keys());
+const stateNames=new Set(byCode.values());
 const regionNames=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
 const countries=new Set();
 for(let i=0;i<676;i++){
@@ -18,12 +31,21 @@ export function usLocation(value=''){
  if(stateNames.has(end)||(place.includes(',')&&states.has(end.toUpperCase()))||/^(san francisco bay area|new york city metropolitan area|greater seattle area)$/.test(place))return 'Yes';
  return '';
 }
+export function cityRegions(location='',city=''){
+ const parts=(location||'').split(',').map(x=>x.trim().toLowerCase().replace(/\s+\d{5}(-\d{4})?$/,''));
+ if(parts[0]===city.toLowerCase())parts.shift();
+ const region=parts[0];
+ if(!region)return [];
+ const name=byCode.get(region.toUpperCase())||region;
+ const code=[...byCode].find(([,state])=>state===name)?.[0];
+ return code?[name,code.toLowerCase()]:[name];
+}
 export function category(label){
  const q=label.split(' — ')[0].toLowerCase().replace(/\s*\((?:required|optional|select one|mark all that apply|select all that apply)\)|\*/g,'').replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
  if(/\b(not|without|never|outside|unwilling|except|exclud\w*|consent|certify|acknowledge|attest|signature|agree|explain|provide details|why|if yes)\b|n['’]t\b/.test(q))return '';
  if(/\b(describe|tell us about)\b/.test(q)&&!/(gender|racial|race\b|ethnic|sexual orientation)/.test(q))return '';
  if(/^(?:do you identify as (?:a )?(?:transgender|trans)|are you transgender|transgender (?:identity|status))[? :]*$/.test(q))return 'transgender';
- if(/^(?:(?:what is your |your )?(?:current |home |residential )?city(?: of residence)?|location \(city\)|city \(location\)|what city (?:are you (?:currently )?(?:based|located) in|do you (?:currently )?live in))[? :]*$/.test(q))return 'city';
+ if(/^(?:(?:what is your |your )?(?:current |home |residential )?city(?: of residence)?|(?:current )?location *\(city\)|city town|town city|(?:what|which) city do you (?:currently )?reside in|in (?:what|which) city do you (?:currently )?live|city \(location\)|what city (?:are you (?:currently )?(?:based|located) in|do you (?:currently )?live in))[? :]*$/.test(q))return 'city';
  const kinds=[];
  if(!/what (?:kind|type)|which|how much|details|when |who |where |if you|exempt|independent|w o |already|currently have|able to|are you able/.test(q)&&/\bsponsor(?:ship|ed|ing)?\b/.test(q)&&/\b(require\w*|need\w*|visa|employment|work authorization|sponsorship required)\b/.test(q)&&!/(authorized|eligible|legally|citizen|clearance|transfer|are you sponsored|have you)/.test(q))kinds.push('sponsorship');
  if(/^(?:(?:are you|do you|are you currently|do you currently|are you presently|currently) )?(?:currently )?(?:located|based|residing|reside|living|live|physically present|a resident) (?:in|within|of) (?:the )?(?:us|usa|united states(?: of america)?)(?:\s*\((?:us|usa)\))?[?*:\s]*$/.test(q))kinds.push('location');
@@ -64,7 +86,7 @@ export async function answersFor(fields,profile,job,request){
    let value=needsDefault(key)?prefs[key]:saved[key];
    if(key==='city')value=profile.city;
    if(key==='location'&&(value===undefined||value==='Auto'))value=usLocation(profile.location);
-   if(value)answers.push({id:field.id,label:field.label,key,value});
+   if(value)answers.push({id:field.id,label:field.label,key,value,...(key==='city'&&{regions:cityRegions(profile.location,value)})});
   }
  }
  if(open.length&&!job)failed=true;

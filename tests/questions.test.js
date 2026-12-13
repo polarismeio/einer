@@ -68,3 +68,14 @@ test('intersect employer word range with personal cap',()=>{
  }
  assert.equal(prompt({label:'Describe your project (250 to 300 words)',required:true,freeText:true}),null);
 });
+
+test('city wording and state hints stay local',async()=>{
+ const fields=['Location (City)*','Current location (city)','Town / City','Which city do you reside in?'].map((label,id)=>({label,id,status:'manual'}));
+ const result=await answersFor(fields,{city:'Austin',location:'Austin, TX'},null,()=>assert.fail('unexpected network request'));
+ assert.equal(result.answers.length,fields.length);
+ for(const answer of result.answers){
+  assert.equal(answer.value,'Austin');
+  assert.deepEqual(answer.regions,['texas','tx']);
+ }
+ assert.equal(category('Which city would you relocate to?'),'');
+});
