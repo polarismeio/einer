@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v12') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v13') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -30,7 +30,8 @@
   function label(el) {
     const refs = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
     const own = clean([...el.labels || []].map(l => l.textContent).join(' ') || refs || el.getAttribute('aria-label') || el.getAttribute('placeholder'));
-    const legend = clean(el.closest('fieldset')?.querySelector('legend')?.textContent);
+    const group=el.closest('fieldset,[role="radiogroup"],[role="group"]');
+    const legend=clean(group?.querySelector('legend')?.textContent||document.getElementById(group?.getAttribute('aria-labelledby'))?.textContent||group?.getAttribute('aria-label'));
     return clean((['radio','checkbox'].includes(el.type) && legend ? legend + ' — ' : '') + (own || el.name || el.id || 'Unlabelled field')).slice(0,500);
   }
   function kind(el, title) {
@@ -83,8 +84,10 @@
       const option=shell(el)?.querySelector('.select__single-value,[class*="-singleValue"]');
       const flag=[...option?.querySelector('.iti__flag')?.classList||[]].find(c=>/^iti__[a-z]{2}$/.test(c));
       const country=flag?.slice(5)||'';
-      return {text:clean(option?.textContent),token:(country?country+':':'')+clean(option?.textContent),country};
+      const text=clean(option?.textContent||shell(el)?.querySelector('[class*="multiValue"],.select__multi-value')?.textContent);
+      return {text,token:(country?country+':':'')+text,country};
     }
+    if(['checkbox','radio'].includes(el.type))return {text:'',token:el.checked?'checked':''};
     return {text:el.value||'',token:el.type==='tel'?(/^[+0-9\s().-]+$/.test(el.value||'')?(el.value||'').replace(/[^0-9+]/g,''):(el.value||'')):el.value||''};
   }
   function describe(el) {
@@ -95,11 +98,12 @@
     const valid=(!el.validity||el.validity.valid) && el.getAttribute('aria-invalid')!=='true';
     const success=Boolean(own?.token && current.token===own.token && valid);
     const occupied=el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
-    return {id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
+    const freeText=el.tagName==='TEXTAREA'||(el.type==='text'&&!choice&&!el.hasAttribute('aria-autocomplete'));
+    return {occupied,freeText,maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
       required:el.required||el.getAttribute('aria-required')==='true'||/\*/.test(title),automatic:automatic&&!unavailable,
-      status:success?'filled':unavailable?'unavailable':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
+      status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
-      message:own?.error || (own?.token===current.token&&!valid?'The page reports a validation error. Update Profile.':'') || (unavailable?'Unavailable on this page':!automatic?'Complete on the job page':occupied&&!success?'Existing value preserved':'')};
+      message:own?.error || (own?.token===current.token&&!valid?'The page reports a validation error. Update Profile.':'') || (success?'':unavailable?'Unavailable on this page':!automatic?'Complete on the job page':occupied&&!success?'Existing value preserved':'')};
   }
   function scan() {
     reset();
@@ -115,7 +119,7 @@
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
   function validRequest(request,version) {return location.href===request.url && documentKey===request.documentKey && operation===version;}
   function setText(el,value,blur=true) {
-    const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+    const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);
     el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
     if(blur){el.dispatchEvent(new FocusEvent('blur',{bubbles:false}));el.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));}
@@ -432,6 +436,79 @@
     return fill({...request,fields});
   }
 
+  function questionMatch(key,value,options){
+    const norm=text=>clean(text).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+    const exact=options.filter(o=>norm(o.text)===norm(value));
+    if(exact.length)return exact.length===1?exact[0]:null;
+    const matches=options.filter(({text})=>{
+      const option=norm(text);
+      if(key==='orientation')return option==='prefer not to answer'||option==='i prefer not to respond'||option==='prefer not to disclose'||option==='i do not wish to provide this information'|| /^(?:i )?(?:prefer (?:not to|to not)|do not wish to|dont wish to|decline to|choose not to) (?:say|answer|respond|disclose|identify|self identify|specify|share)(?: .*)?$/.test(option)||option==='decline to state';
+      if(key==='gender'&&value==='Man')return /^(male|man male|male man|man he him|man he him his)$/.test(option);
+      if(key==='race'&&value==='East Asian')return /^(asian|asian east asian|east asian(?: e g | including | chinese | japanese ).+)$/.test(option);
+      if(key==='veteran'&&value==='No')return /^(?:i am |im )?(?:not a (?:protected )?veteran|no i am not a (?:protected )?veteran|i do not identify as a protected veteran)$/.test(option);
+      if(key==='disability'&&value==='No')return /^(?:no )?i (?:do not|dont) have a disability\b/.test(option);
+      if(key==='sponsorship'&&value==='No')return /^no i (?:do not|will not|dont|wont) (?:need|require)\b/.test(option);
+      if(key==='location')return option.startsWith(value.toLowerCase()+' i ')&&!/citizen|authorized|visa|relocate/.test(option);
+      return false;
+    });
+    return matches.length===1?matches[0]:null;
+  }
+  async function answerQuestions(request){
+    reset();
+    const version=operation;
+    for(const answer of request.answers){
+      await checkBackground(request);
+      if(!validRequest(request,version))throw Error('Application changed.');
+      const el=elements.get(answer.id);
+      if(!el||!controls().includes(el))continue;
+      const field=describe(el);
+      if(field.kind||field.label!==answer.label||field.occupied||field.status!=='manual')continue;
+      const {key,value}=answer;
+      const match=list=>questionMatch(key,value,list.map(node=>({node,text:node.textContent})))?.node;
+      let retained;
+      if(['radio','checkbox'].includes(el.type)){
+        const group=el.closest('fieldset,[role="radiogroup"],[role="group"]');
+        if(!group)continue;
+        const peers=[...group.querySelectorAll('input[type="'+el.type+'"]')].filter(n=>n.closest('fieldset,[role="radiogroup"],[role="group"]')===group);
+        if(peers.length<2||peers.some(n=>n.checked))continue;
+        const hit=questionMatch(key,value,peers.filter(n=>!n.disabled).map(node=>({node,text:node.labels?.[0]?.innerText||node.getAttribute('aria-label')})));
+        if(hit?.node!==el)continue;
+        el.click();
+        retained=()=>el.checked;
+      }else if(el.tagName==='SELECT'){
+        const option=match([...el.options].filter(n=>n.value&&!n.disabled));
+        if(!option||el.multiple)continue;
+        setText(el,option.value);
+        retained=()=>el.value===option.value;
+      }else if(isCombo(el)){
+        if(el.value||shell(el)?.querySelector('[class*="multiValue"],.select__multi-value'))continue;
+        el.focus({preventScroll:true});
+        if(el.getAttribute('aria-expanded')!=='true'){
+          const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
+          if(toggle)toggle.click();
+          else for(const type of ['keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{key:'ArrowDown',code:'ArrowDown',bubbles:true}));
+        }
+        for(let i=0;i<10&&!optionsFor(el).length;i++)await pause(100);
+        if(!validRequest(request,version)||document.activeElement!==el||el.value||selected(el).token)continue;
+        const option=match(optionsFor(el));
+        if(!option){el.blur();continue;}
+        const text=clean(option.textContent);
+        option.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));option.click();
+        retained=()=>selected(el).text===text||[...shell(el).querySelectorAll('[class*="multiValue"],.select__multi-value')].some(n=>clean(n.textContent)===text);
+      }else if(field.freeText){
+        if(key!=='draft'&&/\b(details|describe your disability|please explain|please specify|if other|what kind|give examples)\b/i.test(field.label))continue;
+        const text=key==='orientation'?'I prefer not to answer':value;
+        if(el.maxLength>=0&&text.length>el.maxLength)continue;
+        setText(el,text);
+        retained=()=>el.value===text;
+      }else continue;
+      await pause(100);
+      if(validRequest(request,version)&&el.isConnected&&retained()&&selected(el).token){
+        filled.set(el,{owner:request.owner,question:true,value:key==='orientation'?'Prefer not to answer':value,token:selected(el).token});
+      }
+    }
+    return scan();
+  }
   function resumeInputs() {
     return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
       const name=clean(label(el)+' '+el.name+' '+el.id).toLowerCase();
@@ -548,5 +625,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,resumeScan,attachResume,submitApplication,version:'drive-resume-v12'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v13'};
 })();

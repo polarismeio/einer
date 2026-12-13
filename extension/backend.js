@@ -185,3 +185,12 @@ export async function tailoringRequest(action,payload) {
  if((await backendConnection())?.token!==config.token)throw Error('Your session changed. Try again.');
  return result;
 }
+
+export async function applicationRequest(path,payload){
+  if(!['/applications/preferences','/applications/questions'].includes(path))throw Error('Invalid application operation.');
+  const config=await backendConnection();
+  if(!config?.token)throw Error('Sign in to Astra.');
+  const response=await request(config,path,payload&&JSON.stringify(payload),'application/json');
+  if((await backendConnection())?.token!==config.token)throw Error('Your session changed.');
+  return response;
+}
