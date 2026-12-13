@@ -36,6 +36,11 @@ try{
  await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['greenhouse-form.js']}),tabId);
  const [snapshot]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>einerGreenhouse.scan()}),tabId);
  const message={type:'einer-tailored-apply',tabId,documentId:snapshot.documentId,frameId:0,topUrl:job.url(),url:job.url(),profileId:'jane',request:{url:job.url(),documentKey:snapshot.result.documentKey,owner:'jane',values:{'firstName:0':{value:'Jane'}},count:0}};
+ const preview=await ui.evaluate(async()=>{
+  const {fieldValue}=await import('./autofill.js');
+  return fieldValue({city:'Austin',location:'Austin, TX'},{kind:'',label:'Location (City)'}).value;
+ });
+ assert.equal(preview,'Austin');
  await job.bringToFront();
  await job.evaluate(()=>{
   const form=document.querySelector('form');
@@ -79,8 +84,8 @@ try{
   city.oninput=()=>{
    if(city.value!=='Austin')return;
    const list=document.querySelector('#suggestions');
-   list.innerHTML='<div role="option">Austin, Texas</div>';
-   list.firstChild.onclick=()=>{city.value='';list.innerHTML='<div class="select__single-value">Austin, Texas</div>';};
+   list.innerHTML='<div role="option">Austin, Minnesota</div><div role="option">Austin, Texas</div>';
+   list.lastChild.onclick=()=>{city.value='';list.innerHTML='<div class="select__single-value">Austin, Texas</div>';};
   };
   const input=document.querySelector('#gender');
   input.onkeydown=()=>{

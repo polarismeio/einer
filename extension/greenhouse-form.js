@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v16') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v17') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -452,7 +452,7 @@
     return fill({...request,fields});
   }
 
-  function questionMatch(key,value,options){
+  function questionMatch(key,value,options,regions=[]){
     const norm=text=>clean(text).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
     const exact=options.filter(o=>norm(o.text)===norm(value));
     if(exact.length)return exact.length===1?exact[0]:null;
@@ -474,6 +474,11 @@
       if(key==='location')return option.startsWith(value.toLowerCase()+' i ')&&!/citizen|authorized|visa|relocate/.test(option);
       return false;
     });
+    if(key==='city'&&regions.length){
+      const local=matches.filter(({text})=>regions.some(region=>norm(text.split(',')[1])===norm(region)));
+      if(local.length)return local.length===1?local[0]:null;
+      if(regions.length===2)return null;
+    }
     return matches.length===1?matches[0]:null;
   }
   async function answerQuestions(request){
@@ -487,7 +492,7 @@
       const field=describe(el);
       if(field.kind||field.label!==answer.label||field.occupied||field.status!=='manual')continue;
       const {key,value}=answer;
-      const match=list=>questionMatch(key,value,list.map(node=>({node,text:node.textContent})))?.node;
+      const match=list=>questionMatch(key,value,list.map(node=>({node,text:node.textContent})),answer.regions)?.node;
       let retained;
       if(['radio','checkbox'].includes(el.type)){
         const group=el.closest('fieldset,[role="radiogroup"],[role="group"]');
@@ -507,7 +512,7 @@
         if(el.value||shell(el)?.querySelector('[class*="multiValue"],.select__multi-value'))continue;
         const box=shell(el);
         el.focus({preventScroll:true});
-        if(request.inputToken&&key!=='city'&&document.activeElement===el&&el.getAttribute('aria-expanded')!=='true'){
+        if(request.inputToken&&document.activeElement===el&&el.getAttribute('aria-expanded')!=='true'){
           await browserInput(request,version,'key',{key:'ArrowDown'});
           await pause(100);
           if(!validRequest(request,version)||document.activeElement!==el)continue;
@@ -673,5 +678,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,focusMissing,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v16'};
+  globalThis.einerGreenhouse = {scan,focusMissing,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v17'};
 })();
