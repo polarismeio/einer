@@ -16,6 +16,7 @@ try{
   if(path==='/api/auth/session')return r.fulfill({json:{email:'winter@astra.ai'}});
   if(path==='/health'||path==='/api/auth/logout')return r.fulfill({json:{ok:true}});
   if(path==='/applications/search')return r.fulfill({json:{state:'ready',company:'Example',since:'2026-09-11',results:[]}});
+  if(path==='/applications/preferences')return r.fulfill({json:{}});
   if(path==='/profiles/save'){saves.push(r.request().postDataJSON());return r.fulfill({json:{ok:true,sourceDigest:null}})}
   if(path==='/google/connections')return r.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});
   if(path==='/jobs/status')return r.fulfill({json:{saved:false}});
