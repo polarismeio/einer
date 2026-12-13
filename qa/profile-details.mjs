@@ -13,6 +13,7 @@ try {
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
   if(path==='/health')return route.fulfill({json:{ok:true}});
   if(path==='/linkedin-pdfs/openai')return route.fulfill({json:{fullName:'Jane Doe',title:'Software Engineer',location:'Berlin',phone:'+49 555 0100',workHistory:[],education:[{institution:'Example University',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8/4.0',startDate:'2018',endDate:'2022',description:''}]}});
+  if(path==='/applications/preferences')return route.fulfill({json:{}});
   if(path==='/profiles/save'){saved=route.request().postDataJSON();return route.fulfill({json:{ok:true}});}
   if(path==='/profiles/remove'){removes++;assert.equal(route.request().postDataJSON().id,saved.id);return route.fulfill(failRemove?{status:502,json:{detail:'Drive rename failed; retry.'}}:{json:{ok:true}});}
   if(path==='/google/connections')return route.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});

@@ -6,14 +6,18 @@ await writeFile(temp+'/profile.pdf','%PDF-fixture');
 const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
 try {
  const w=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const p=await c.newPage();
- let fail=false;const saves=[];
+ let fail=false,hold=false,release;const saves=[];
+ const defaults={sponsorship:'Yes',gender:'Man',race:'East Asian',orientation:'Decline',disability:'No',veteran:'No'};
  const education={institution:'Example University',degree:'BSc',fieldOfStudy:'Computing',gpa:'3.8',startDate:'2018',endDate:'2022',description:'Honors'};
  const workHistory=[{company:'Example',title:'Engineer',location:'Berlin',startDate:'2022',endDate:'Present',description:'Robotics'}];
- await p.route('https://e-astra.duckdns.org/**',route=>{
+ await p.route('https://e-astra.duckdns.org/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/auth/login')return route.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
-  if(path==='/applications/preferences')return route.fulfill({json:{sponsorship:'Yes'}});
+  if(path==='/applications/preferences'){
+   if(hold)await new Promise(resolve=>{release=resolve;});
+   return route.fulfill({json:defaults});
+  }
   if(path==='/health')return route.fulfill({json:{ok:true}});
   if(path==='/linkedin-pdfs/openai')return route.fulfill({json:{fullName:'Jane Doe',title:'Engineer',location:'Berlin',phone:'123',email:'jane@example.test',linkedinUrl:'https://www.linkedin.com/in/jane-example',workHistory,education:[education]}});
   if(path==='/profiles/save'){
@@ -28,6 +32,8 @@ try {
  await p.goto(new URL('popup.html',w.url()).href);await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
  await p.locator('#add').click();await p.locator('#linkedin-export').setInputFiles(temp+'/profile.pdf');await p.waitForFunction(()=>document.querySelector('#name').value==='Jane Doe');await p.locator('#save').click();await p.locator('.profile-edit').waitFor();
  const original=structuredClone(saves[0]);
+ assert.deepEqual(original.applicationAnswers,{...defaults,location:'Auto',transgender:''});
+ defaults.race='Decline';
  assert(await p.locator('.profile-details').isHidden());
  await p.locator('.profile-disclosure summary').focus();await p.keyboard.press('Enter');
  assert(await p.locator('.profile-details').isVisible());
@@ -40,6 +46,8 @@ try {
  await p.locator('#city').fill('London');
  await p.locator('#application-answers summary').click();
  assert.equal(await p.locator('#answer-transgender').inputValue(),'');
+ assert.equal(await p.locator('#answer-race').inputValue(),'East Asian');
+ await p.locator('#answer-veteran').selectOption('');
  await p.locator('#answer-sponsorship').selectOption('No');
  if(process.env.EINER_ANSWER_SCREENSHOT){
   await p.locator('#application-answers').evaluate(el=>el.scrollIntoView({block:'start'}));
@@ -50,6 +58,7 @@ try {
  fail=true;await p.locator('#save').click();await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Server unavailable'));assert.equal(await p.locator('#name').inputValue(),'Jane Updated');assert.equal(saves.length,1);
  fail=false;await p.locator('#save').click();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();
  assert.equal(saves[1].city,'London');
+ assert.equal(saves[1].applicationAnswers.veteran,'');
  assert.equal(saves[1].applicationAnswers.sponsorship,'No');
  assert(!('projectExamples' in saves[1]));
  assert.equal(saves[1].email,'updated@example.test');assert.equal(saves[1].linkedinUrl,'https://www.linkedin.com/in/updated-example');assert.equal(saves[1].id,original.id);assert.equal(saves[1].sourceDigest,original.sourceDigest);assert.deepEqual(saves[1].workHistory,workHistory);assert.equal(saves[1].education[0].description,'Honors');assert.equal(saves[1].education[0].gpa,'3.9');
@@ -67,6 +76,24 @@ try {
  const records=await p.evaluate(async()=>{return (await import('./store.js')).listProfiles()});assert.equal(records[0].sourceDigest,'c'.repeat(64));assert.equal(records[0].serverSaved,true);
  await p.locator('#add').click();await p.locator('#name').fill('Second Profile');await p.locator('#title').fill('Engineer');await p.locator('#location').fill('Paris');await p.locator('#save').click();await p.getByRole('heading',{name:'Second Profile'}).waitFor();
  assert.equal(await p.locator('.profile-disclosure').count(),2);
+ assert.deepEqual(saves[3].applicationAnswers,{...defaults,location:'Auto',transgender:''});
+ const profiles=await p.evaluate(async()=> (await import('./store.js')).listProfiles());
+ assert.deepEqual(profiles.find(pr=>pr.id===original.id).applicationAnswers,saves[1].applicationAnswers);
+ assert.deepEqual(profiles.find(pr=>pr.id!==original.id).applicationAnswers,saves[3].applicationAnswers);
  await p.locator('.profile-disclosure summary').first().click();assert(await p.locator('.profile-details').first().isVisible());assert(await p.locator('.profile-details').nth(1).isHidden());
- console.log('PASS: email/LinkedIn extraction and editing, collapsed defaults, keyboard toggle, independent cards; edit icon placement, prefilled fields, cancel, failed-save recovery, same ID/PDF/work history, persisted edits, legacy source linkage.');
+ // Changing an answer during a delayed defaults request must win, even when saving immediately.
+ hold=true;
+ await p.locator('#add').click();
+ await p.locator('#name').fill('Third Profile');
+ await p.locator('#title').fill('Engineer');
+ await p.locator('#location').fill('Dublin');
+ await p.locator('#application-answers summary').click();
+ await p.locator('#answer-sponsorship').selectOption('No');
+ await p.locator('#save').click();
+ await p.waitForFunction(()=>document.querySelector('#save').disabled);
+ assert.equal(saves.length,4);
+ release();
+ await p.getByRole('heading',{name:'Third Profile'}).waitFor();
+ assert.deepEqual(saves[4].applicationAnswers,{...defaults,location:'Auto',transgender:'',sponsorship:'No'});
+ console.log('PASS: independent answer copies, delayed defaults, email/LinkedIn extraction and editing, collapsed defaults, keyboard toggle, independent cards; edit icon placement, prefilled fields, cancel, failed-save recovery, same ID/PDF/work history, persisted edits, legacy source linkage.');
 } finally {await c.close();await rm(temp,{recursive:true,force:true});}

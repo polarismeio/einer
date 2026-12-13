@@ -497,6 +497,7 @@ function setExpanded(open) {
   if (open) $("composer").scrollTop = 0;
 }
 function resetEditor() {
+  profileAnswers.reset();
   showPhone();
   $("application-answers").open=false;
   editingProfileId = null;
@@ -624,11 +625,12 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, city:$("city").value.trim(), applicationAnswers:profileAnswers.read(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
+  const details = {...importedDetails, city:$("city").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;
   try {
+    details.applicationAnswers = await profileAnswers.read();
     if (editingProfileId) await updateProfile(editingProfileId, title, location, name, details);
     else await saveProfile(title, location, name, details);
     resetEditor();

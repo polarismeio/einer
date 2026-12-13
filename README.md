@@ -93,7 +93,7 @@ Existing page answers are preserved. Einer selects the first matching city sugge
 
 ### Greenhouse questions
 
-In **Profile**, enter **City** below **Location**. Expand **Application answers** to configure each profile separately. Choose an account default, a specific response or **Leave blank**. The U.S. residence setting can use the profile location or an explicit answer. Transgender identity stays blank unless you choose an answer. Saved choices are matched locally and applied before drafting begins. Keep the application tab active while the menus open. Some Greenhouse menus require foreground keyboard input. If you switch away during selection, return to the form and press Apply again for any remaining menus.
+In **Profile**, enter **City** below **Location**. Expand **Application answers** to configure each profile separately. New profiles start with a copy of the current account answers. Edit any response or select **Leave blank**. Saving changes only this profile. Older profiles that used account defaults copy those values the next time you save them. The U.S. residence setting can use the profile location or an explicit answer. Transgender identity stays blank unless you choose an answer. Saved choices are matched locally and applied before drafting begins. Keep the application tab active while the menus open. Some Greenhouse menus require foreground keyboard input. If you switch away during selection, return to the form and press Apply again for any remaining menus.
 
 ![Application answers in the profile editor](docs/screenshots/profile-answers.png)
 
