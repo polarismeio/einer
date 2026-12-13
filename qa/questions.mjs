@@ -82,10 +82,13 @@ try{
   };
   const city=document.querySelector('#location-city');
   city.oninput=()=>{
-   if(city.value!=='Austin')return;
+   (window.cityQueries??=[]).push(city.value);
+   if(city.value!=='Aus')return;
+   setTimeout(()=>{
    const list=document.querySelector('#suggestions');
    list.innerHTML='<div role="option">Austin, Minnesota</div><div role="option">Austin, Texas</div>';
    list.lastChild.onclick=()=>{city.value='';list.innerHTML='<div class="select__single-value">Austin, Texas</div>';};
+   },250);
   };
   const input=document.querySelector('#gender');
   input.onkeydown=()=>{
@@ -99,6 +102,7 @@ try{
  for(let i=0;i<150&&!await worker.evaluate(()=>!!globalThis.releaseDraft);i++)await job.waitForTimeout(100);
  assert.equal(await job.locator('#city').inputValue(),'Austin');
  assert.equal(await job.locator('#essay').inputValue(),'');
+ assert.deepEqual(await job.evaluate(()=>window.cityQueries),['Aus']);
  assert.equal(await job.locator('#suggestions .select__single-value').innerText(),'Austin, Texas');
  assert.equal(await job.locator('.select__control .select__single-value').innerText(),'Yes');
  await worker.evaluate(()=>globalThis.releaseDraft());

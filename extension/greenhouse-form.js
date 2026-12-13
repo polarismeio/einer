@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v18') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v19') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -54,6 +54,7 @@
     const education = {'school':'institution','university':'institution','school / university':'institution','institution':'institution',
       'degree':'degree','discipline':'discipline','field of study':'discipline','major':'discipline','gpa':'gpa'};
     if (education[normalized]) return education[normalized];
+    if (names[normalized]==='location' && isCombo(el)) return '';
     if (names[normalized]) return names[normalized];
     // Legacy Greenhouse controls sometimes omit labels but retain standard identifiers.
     if (!el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')) {
@@ -517,7 +518,7 @@
           await pause(100);
           if(!validRequest(request,version)||document.activeElement!==el)continue;
         }
-        if(key==='city'&&el.tagName==='INPUT'&&!el.readOnly)setText(el,value,false);
+        const searchable=key==='city'&&el.tagName==='INPUT'&&!el.readOnly;
         if(el.getAttribute('aria-expanded')!=='true'){
           const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
           if(toggle)toggle.click();
@@ -528,13 +529,27 @@
               for(const type of ['keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true}));
           }
         }
-        const deadline=Date.now()+(key==='city'?4000:2000);
-        if(key==='city')await pause(350);
-        while(Date.now()<deadline&&!optionsFor(el).length&&validRequest(request,version))await pause(100);
-        if(!validRequest(request,version)||document.activeElement!==el||(el.value&&!(key==='city'&&el.value===value))||selected(el).token)continue;
-        const option=match(optionsFor(el));
-        if(!option){
-          if(key==='city'&&el.value===value)setText(el,'',false);
+        // Search in short prefixes. Stop as soon as the actual city and region match.
+        let query='',option=match(optionsFor(el));
+        const current=()=>validRequest(request,version)&&document.activeElement===el&&!selected(el).token&&(el.value||'')===query;
+        const letters=Array.from(value);
+        const lengths=searchable?[...new Set([3,6,letters.length].map(n=>Math.min(n,letters.length)))]:[0];
+        for(const length of lengths){
+          if(option||!current())break;
+          if(searchable){
+            query=letters.slice(0,length).join('');
+            setText(el,query,false);
+          }
+          const deadline=Date.now()+(searchable?(length===letters.length?4000:1200):2000);
+          while(current()){
+            option=match(optionsFor(el));
+            if(option||Date.now()>=deadline)break;
+            await pause(75);
+          }
+        }
+        if(!current())continue;
+        if(!option||!option.isConnected){
+          if(searchable)setText(el,'',false);
           el.blur();continue;
         }
         const text=clean(option.textContent);
@@ -669,5 +684,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v18'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v19'};
 })();
