@@ -16,6 +16,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/drive/resume/choose-folder')return {url:'https://accounts.google.com/o/oauth2/v2/auth?allow_folder_selection=true'};
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
+  if(path==='/applications/compensation'){globalThis.payCalls=(globalThis.payCalls||0)+1;return {midpoint:150000};}
   if(path==='/applications/preferences')return {gender:'Woman',orientation:'Decline',race:'East Asian',veteran:'No',disability:'Yes',sponsorship:'No'};
   if(path==='/applications/questions'){await new Promise(r=>globalThis.releaseDraft=r);globalThis.asked=JSON.parse(file).questions;return {answers:['I built Python APIs.']};}
   if(path==='/resume/tailor')return {id:'task',state:'complete'};
@@ -72,7 +73,10 @@ try{
    <label for="essay">Describe your experience with Python (100 words)</label><textarea id="essay" required></textarea>
    <label for="existing">Why this company?</label><textarea id="existing" required>Manual response</textarea>
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
-   <label for="pay">What is your expected compensation?</label><input id="pay" required>
+   <label for="hispanic">Are you Hispanic/Latino?*</label><select id="hispanic"><option value="">Select</option><option>Yes</option><option>No</option></select>
+   <label for="referral">Who referred you?</label><input id="referral">
+   <label for="pay-band">Expected annual salary</label><select id="pay-band"><option value="">Select</option><option>$100k-$125k</option><option>$140k-$160k</option></select>
+   <label for="pay">What is your expected compensation?</label><input id="pay" type="number" required>
   `);
   window.visibleFocus=[];
   form.addEventListener('focusin',event=>{
@@ -125,6 +129,10 @@ try{
  assert.equal(await job.locator('#essay').inputValue(),'');
  assert.equal(await job.locator('#state').inputValue(),'CA');
  assert.equal(await job.locator('#state-options').innerText(),'California (CA)');
+ assert.equal(await job.locator('#hispanic').inputValue(),'No');
+ assert.equal(await job.locator('#referral').inputValue(),'N/A');
+ assert.equal(await job.locator('#pay-band').inputValue(),'$140k-$160k');
+ assert.equal(await worker.evaluate(()=>globalThis.payCalls),1);
  assert.equal(await job.locator('#contract').inputValue(),'N/A');
  assert.deepEqual(await job.evaluate(()=>window.cityQueries),['Aus']);
  assert.equal(await job.locator('#suggestions .select__single-value').innerText(),'Austin, Texas');
@@ -133,14 +141,14 @@ try{
  const reply=await pending;
  assert.equal(reply.ok,true,reply.error);
  assert.deepEqual(await job.evaluate(()=>['city','orientation','disability','veteran','essay','existing','auth','pay'].map(id=>document.getElementById(id).value)),
-  ['Austin',"I don't wish to answer",'Yes','No, I am not a veteran or active member','I built Python APIs.','Manual response','','']);
+  ['Austin',"I don't wish to answer",'Yes','No, I am not a veteran or active member','I built Python APIs.','Manual response','','150000']);
  assert.equal(await job.locator('#trans').inputValue(),'');
  assert.equal(await job.locator('.select__control .select__single-value').innerText(),'Yes');
  assert.equal(await job.locator('[name=usa]:checked').inputValue(),'Y');
  assert(await job.locator('#race').isChecked());
  assert(!await job.locator('#other').isChecked());
  assert.equal(await job.locator('#choices').innerText(),'Woman');
- assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,13);
+ assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,17);
  assert.deepEqual(await worker.evaluate(()=>globalThis.asked),[{label:'Describe your experience with Python (100 words)',limit:100,characters:4000}]);
  const [verification]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{
    const scan=einerGreenhouse.scan();
@@ -149,6 +157,6 @@ try{
    try{einerGreenhouse.submitApplication(scan);}catch(e){blocked=e.message.includes('Complete or correct');}
    return {missing,blocked};
  }}),tabId);
- assert.deepEqual(verification.result,{missing:['Are you legally authorized to work without sponsorship?','What is your expected compensation?'],blocked:true});
+ assert.deepEqual(verification.result,{missing:['Are you legally authorized to work without sponsorship?'],blocked:true});
  console.log('PASS: seven personal questions, professional draft, existing answers, ambiguous questions and model input boundaries.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

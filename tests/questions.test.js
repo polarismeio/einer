@@ -109,3 +109,36 @@ test('contract N/A respects employer, saved exclusions and current work',async()
  assert.equal(result.answers[0].value,'N/A');
  assert.deepEqual((await answersFor([field],{},job,async()=>({currentContractRole:false}))).answers,[]);
 });
+
+test('referrals, Hispanic/Latino and veteran defaults are independent and editable',async()=>{
+ const fields=['Referrals','Were you referred by an employee?','Are you Hispanic/Latino?', 'Veteran status']
+   .map((label,id)=>({id,label,status:'manual'}));
+ const get=async applicationAnswers=>(await answersFor(fields,{applicationAnswers},null,()=>assert.fail('local only'))).answers.map(a=>a.value);
+ assert.deepEqual(await get({}),['N/A','No','No','No']);
+ assert.deepEqual(await get({referral:'Taylor',hispanic:'Yes',veteran:'Decline'}),['Taylor','Yes','Yes','Decline']);
+ assert.deepEqual(await get({referral:'',hispanic:'',veteran:''}),[]);
+ assert.equal(category("Referrer's name"),'referral');
+ assert.equal(category('Referrer email'),'');
+ assert.equal(category('How did you hear about us?'),'');
+});
+
+test('salary midpoint wins and the profile amount is fallback only',async()=>{
+ const fields=['What is your expected compensation?', 'Desired annual base salary (USD)'].map((label,id)=>({label,id,status:'manual'}));
+ const profile={applicationAnswers:{compensation:'145000'}};
+ const job={description:'Annual base salary $140k to $180k',company:'Example'};
+ const values=async fn=>(await answersFor(fields,profile,job,fn)).answers.map(a=>a.value);
+ let calls=0;
+ assert.deepEqual(await values(async(path,data)=>{
+  calls++;
+  assert.equal(path,'/applications/compensation');
+  assert.deepEqual(data,{description:job.description});
+  return {midpoint:160000};
+ }),['160000','160000']);
+ assert.equal(calls,1);
+ assert.deepEqual(await values(async()=>({midpoint:null})),['145000','145000']);
+ assert.deepEqual(await values(async()=>{throw Error('offline')}),['145000','145000']);
+ profile.applicationAnswers.compensation='';
+ assert.deepEqual(await values(async()=>({midpoint:null})),[]);
+ for(const label of ['Expected hourly compensation','Current salary','What is your expected total compensation?',
+  'Is your desired salary within the posted range?', 'Desired salary (CAD)'])assert.equal(category(label),'',label);
+});

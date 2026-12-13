@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v22') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v23') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -472,11 +472,26 @@
       if(regions.length===2)return cities.find(({text})=>norm(text)===norm(value))||null;
       return cities[0]||null;
     }
+    if(key==='compensation'){
+      const amount=Number(value);
+      const hits=options.filter(({text})=>{
+        const label=clean(text).replace(/USD|[$,]/gi,'').trim();
+        const range=label.match(/^(\d+)(k)?(?:\s*(?:[-–—]|to)\s*(\d+)(k)?)?$/i);
+        if(!range)return false;
+        const low=Number(range[1])*(range[2]||range[4]&&Number(range[1])<1000?1000:1);
+        const high=range[3]?Number(range[3])*(range[4]?1000:1):low;
+        return low<=amount&&amount<=high;
+      });
+      return hits.length===1?hits[0]:null;
+    }
     const exact=options.filter(o=>norm(o.text)===norm(value));
     if(exact.length)return exact.length===1?exact[0]:null;
     const matches=options.filter(({text})=>{
       const option=norm(text);
       if(value==='Decline')return option==='prefer not to answer'||option==='i prefer not to respond'||option==='prefer not to disclose'||option==='i do not wish to provide this information'|| /^(?:i )?(?:prefer (?:not to|to not)|do not wish to|dont wish to|decline to|choose not to) (?:say|answer|respond|disclose|identify|self identify|specify|share)(?: .*)?$/.test(option)||option==='decline to state';
+      if(key==='hispanic'&&value==='No')return /^(?:no )?(?:i am |im )?not hispanic (?:or )?latino$/.test(option);
+      if(key==='hispanic'&&value==='Yes')return /^(?:yes )?(?:i am |im )?hispanic (?:or )?latino$/.test(option);
+      if(key==='referral'&&value==='N/A')return /^(?:none|not applicable|no referral)$/.test(option);
       if(key==='gender'&&value==='Woman')return /^(female|woman female|female woman|woman she her)$/.test(option);
       if(key==='gender'&&value==='Man')return /^(male|man male|male man|man he him|man he him his)$/.test(option);
       if(key==='race'&&value==='East Asian')return /^(asian|asian east asian|east asian(?: e g | including | chinese | japanese ).+)$/.test(option);
@@ -581,7 +596,7 @@
         option.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));option.click();
         if(el.getAttribute('aria-expanded')==='true')el.blur();
         retained=()=>selected(el).text===text||[...shell(el).querySelectorAll('[class*="multiValue"],.select__multi-value')].some(n=>clean(n.textContent)===text);
-      }else if(field.freeText){
+      }else if(field.freeText||(key==='compensation'&&el.type==='number')){
         if(key!=='draft'&&/\b(details|describe your disability|please explain|please specify|if other|what kind|give examples)\b/i.test(field.label))continue;
         const text=value==='Decline'?'I prefer not to answer':value;
         if(el.maxLength>=0&&text.length>el.maxLength)continue;
@@ -709,5 +724,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v22'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v23'};
 })();
