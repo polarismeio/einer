@@ -5,7 +5,7 @@ import {readView,saveView} from './popup-view.js';
 import {sessionStatus} from './connection.js';
 import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
 import {setupResume} from "./resume-ui.js";
-import {setupAutofill} from "./autofill.js";
+import {fieldLabel,setupAutofill} from "./autofill.js";
 import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications, googleConnections, googleConnectionAction } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
@@ -272,10 +272,10 @@ async function restoreApplication(cache,epoch) {
     $("form-fields").replaceChildren(...cached.fields.map(field=>{
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
-      const label=document.createElement('span');label.className='form-field-name';label.textContent=field.label;
-      const state=document.createElement('span');state.className='field-state'+(field.success?' success':'');state.textContent=field.status;state.title='Last known status; checking the current page';
+      const label=fieldLabel(field.label);
+      const state=document.createElement('span');state.className='field-state'+(field.success?' success':'');state.textContent=field.status==='Required'?'':field.status;state.title='Last known status; checking the current page';
       const value=document.createElement('p');value.className='field-value';value.textContent=field.value;
-      heading.append(label,state);card.append(heading,value);return card;
+      heading.append(label,state);card.append(heading);if(field.value&&field.value!=='Complete on the job page')card.append(value);return card;
     }));
     $("apply").disabled=true;
     restoreScroll('application');

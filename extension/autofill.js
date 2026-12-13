@@ -16,13 +16,27 @@ export function fieldValue(profile = {}, field) {
   return {value:values[field.kind || (field.label && category(field.label)==='city'?'city':'')] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
 }
 
+export function fieldLabel(label,required=false) {
+  const title=document.createElement('span');
+  title.className='form-field-name';
+  title.textContent=label.replace(/(?:\s*\*+|\s*\(required\))+$/i,'').trim();
+  if(required || /\*$/.test(label)){
+    const mark=document.createElement('span');
+    mark.className='required-mark';
+    mark.textContent=' *';
+    mark.setAttribute('role','img');
+    mark.setAttribute('aria-label','Required');
+    title.append(mark);
+  }
+  return title;
+}
+
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   function reset() {
-    $('review-required').hidden=true;
     $('submit-application').disabled=true;$('submit-status').textContent='';
     generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -34,36 +48,22 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     const next=JSON.stringify([profile,fields.map(f=>[f.key,f.label,f.required,f.missing,f.automatic,f.status,f.owner,f.filledValue,f.message])]);
     if (!force && signature===next) return;
     signature=next;
-    const review=$('review-required');
-    const missing=fields.filter(f=>f.missing);
-    review.hidden=!missing.length;
-    review.disabled=filling||submitting;
-    review.textContent='Review required fields →';
-    review.onclick=async()=>{
-      const first=missing[0]?.snapshot;
-      if(!hasAccess()||!first||filling||submitting)return;
-      const {url,documentKey}=first.result;
-      try{
-        const [focused]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[first.documentId]},
-          func:request=>globalThis.einerGreenhouse?.focusMissing(request),args:[{url,documentKey}]});
-        if(focused?.result)window.close();
-        else await scan();
-      }catch{await scan();}
-    };
     $('form-fields').replaceChildren(...fields.map(field=>{
       const city=!field.kind&&category(field.label)==='city';
       const value=!city&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
-      const title=document.createElement('span');title.className='form-field-name';title.textContent=field.label+(field.required?' *':'');
+      const title=fieldLabel(field.label,field.required);
       const status=document.createElement('span');status.className='field-state';
       const success=field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
       status.textContent=success?'✓':field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!city?'Manual':!value?'Missing':'Pending';
-      if(field.missing){card.classList.add('missing');status.textContent='Required';}
+      if(field.missing)status.textContent='';
       if(success&&!field.missing){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
-      const text=document.createElement('p');text.className='field-value';text.textContent=value||(!field.automatic&&!city?'Complete on the job page':'Not set in Profile');card.append(text);
-      if(field.message&&!(city&&field.status==='manual')){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
+      if(value||field.automatic||city){
+        const text=document.createElement('p');text.className='field-value';text.textContent=value||'Not set in Profile';card.append(text);
+      }
+      if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
       return card;
     }));
     updateButton();onRender(currentUrl);
