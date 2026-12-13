@@ -1,19 +1,25 @@
-import {category} from './questions.js';
+import {category,residencyStates} from './questions.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
 import {phoneParts, displayPhone} from './phone.js';
 
+function profileKind(field){
+  if(field.kind)return field.kind;
+  const key=field.label&&category(field.label);
+  return ['city','residencyState'].includes(key)?key:'';
+}
+
 export function fieldValue(profile = {}, field) {
   const fullName = (profile.name || profile.linkedin?.fullName || '').trim(), parts = fullName.split(/\s+/), phone = phoneParts(profile);
   const entry = (profile.education || [])[field.educationIndex || 0] || {};
   const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
-  const values = {city:profile.city || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
+  const values = {residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
     phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
     phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,
     linkedinUrl:profile.linkedinUrl || '', location:profile.location || '', website:profile.website || '', github:profile.github || '',
     institution:entry.institution || '', degree:entry.degree || '', discipline:entry.fieldOfStudy || '', gpa:entry.gpa || ''};
-  return {value:values[field.kind || (field.label && category(field.label)==='city'?'city':'')] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
+  return {value:values[profileKind(field)] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
 }
 
 export function fieldLabel(label,required=false) {
@@ -49,18 +55,18 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if (!force && signature===next) return;
     signature=next;
     $('form-fields').replaceChildren(...fields.map(field=>{
-      const city=!field.kind&&category(field.label)==='city';
-      const value=!city&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
+      const fromProfile=!field.kind&&Boolean(profileKind(field));
+      const value=!fromProfile&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
       const title=fieldLabel(field.label,field.required);
       const status=document.createElement('span');status.className='field-state';
       const success=field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
-      status.textContent=success?'✓':field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!city?'Manual':!value?'Missing':'Pending';
+      status.textContent=success?'✓':field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!fromProfile?'Manual':!value?'Missing':'Pending';
       if(field.missing)status.textContent='';
       if(success&&!field.missing){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
-      if(value||field.automatic||city){
+      if(value||field.automatic||fromProfile){
         const text=document.createElement('p');text.className='field-value';text.textContent=value||'Not set in Profile';card.append(text);
       }
       if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}

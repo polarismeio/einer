@@ -26,12 +26,12 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
 const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
- await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Engineer at Example</title><h1>Engineer at Example</h1><div class="job__description">Build Python APIs with FastAPI and MongoDB. Work with a team of engineers on reliable services and maintain production infrastructure on AWS.</div><form id="application-form"><label>First name<input id="first_name"></label><label for="resume">Resume/CV</label><input id="resume" type="file"><label for="cover">Cover letter</label><input id="cover" type="file"><button>Submit</button></form>'}));
+ await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Engineer at Maven Clinic</title><h1>Engineer at Maven Clinic</h1><div class="job__description">Build Python APIs with FastAPI and MongoDB. Work with a team of engineers on reliable services and maintain production infrastructure on AWS.</div><form id="application-form"><label>First name<input id="first_name"></label><label for="resume">Resume/CV</label><input id="resume" type="file"><label for="cover">Cover letter</label><input id="cover" type="file"><button>Submit</button></form>'}));
  const job=await c.newPage();await job.goto('https://job-boards.greenhouse.io/example/jobs/1');
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
- await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane',location:'Austin, TX',city:'Austin',applicationAnswers:{sponsorship:'Yes'},email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane',location:'Austin, TX',city:'Austin',applicationAnswers:{sponsorship:'Yes',residencyState:'CA'},email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
  await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['greenhouse-form.js']}),tabId);
  const [snapshot]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>einerGreenhouse.scan()}),tabId);
@@ -63,6 +63,12 @@ try{
    <label for="orientation">Sexual orientation</label><select id="orientation"><option value="">Select</option><option>I don't wish to answer</option></select>
    <label for="disability">Do you have a disability?</label><select id="disability"><option value="">Select</option><option>Yes</option><option>No</option></select>
    <label for="veteran">Protected veteran status</label><select id="veteran"><option value="">Select</option><option>No, I am not a veteran or active member</option></select>
+   <label for="state">In which state do you hold permanent residency?*</label>
+   <select required id="state"><option value="">Select...</option><option>TX</option><option>CA</option></select>
+   <div class="select"><label for="state-combo">State of permanent residence*</label>
+    <div class="select-shell"><input role="combobox" id="state-combo" aria-controls="state-options"><div id="state-options"></div></div>
+   </div>
+   <label for="contract">Are you currently employed by Maven Clinic in a contracted capacity? If so, please list current role.*</label><textarea required id="contract"></textarea>
    <label for="essay">Describe your experience with Python (100 words)</label><textarea id="essay" required></textarea>
    <label for="existing">Why this company?</label><textarea id="existing" required>Manual response</textarea>
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
@@ -95,6 +101,13 @@ try{
    list.children[1].onclick=()=>{city.value='';list.innerHTML='<div class="select__single-value">Austin, Texas</div><div role="option">Austin, TX, United States</div>';};
    },250);
   };
+  const state=document.querySelector('#state-combo');
+  state.oninput=()=>{
+   if(state.value!=='Cal')return;
+   const list=document.querySelector('#state-options');
+   list.innerHTML='<div role="option">Colorado</div><div role="option">California (CA)</div>';
+   list.lastChild.onclick=()=>{state.value='';list.innerHTML='<div class="select__single-value">California (CA)</div>';};
+  };
   const input=document.querySelector('#gender');
   input.onkeydown=()=>{
    const list=document.querySelector('#choices');
@@ -110,6 +123,9 @@ try{
  assert(!focused.includes('trans'));
  assert.equal(await job.locator('#city').inputValue(),'Austin');
  assert.equal(await job.locator('#essay').inputValue(),'');
+ assert.equal(await job.locator('#state').inputValue(),'CA');
+ assert.equal(await job.locator('#state-options').innerText(),'California (CA)');
+ assert.equal(await job.locator('#contract').inputValue(),'N/A');
  assert.deepEqual(await job.evaluate(()=>window.cityQueries),['Aus']);
  assert.equal(await job.locator('#suggestions .select__single-value').innerText(),'Austin, Texas');
  assert.equal(await job.locator('.select__control .select__single-value').innerText(),'Yes');
@@ -124,7 +140,7 @@ try{
  assert(await job.locator('#race').isChecked());
  assert(!await job.locator('#other').isChecked());
  assert.equal(await job.locator('#choices').innerText(),'Woman');
- assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,10);
+ assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,13);
  assert.deepEqual(await worker.evaluate(()=>globalThis.asked),[{label:'Describe your experience with Python (100 words)',limit:100,characters:4000}]);
  const [verification]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{
    const scan=einerGreenhouse.scan();

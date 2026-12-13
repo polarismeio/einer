@@ -99,6 +99,10 @@ Existing page answers are preserved. Einer selects the first matching city sugge
 
 In **Profile**, enter **City** below **Location**. Expand **Application answers** to configure each profile separately. New profiles start with a copy of the current account answers. Edit any response or select **Leave blank**. Saving changes only this profile. Older profiles that used account defaults copy those values the next time you save them. The U.S. residence setting can use the profile location or an explicit answer. Transgender identity stays blank unless you choose an answer. Saved choices are matched locally and applied before drafting begins. Keep the application tab active while the menus open. Some Greenhouse menus require foreground keyboard input. If you switch away during selection, return to the form and press Apply again for any remaining menus.
 
+Set **State of permanent residence** yourself. It starts blank and stays independent of your city. Greenhouse can show the state name, abbreviation or both.
+
+**Use N/A for current contract roles at** lists companies separated by semicolons. The initial entry is Maven Clinic. Clear it to answer manually. A matching current or undated role in your profile also leaves the question for review. For unfamiliar wording, Astra sends only the company name and question text to OpenAI for classification.
+
 ![Application answers in the profile editor](docs/screenshots/profile-answers.png)
 
 A red asterisk marks required fields. Checkmarks indicate values retained by the page. Check answers before clicking **Submit**, particularly if you change profiles.

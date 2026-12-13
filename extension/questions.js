@@ -12,6 +12,10 @@ const byCode=new Map(Object.entries({
   VA:'virginia', WA:'washington', WV:'west virginia', WI:'wisconsin', WY:'wyoming',
   DC:'district of columbia'
 }));
+export const residencyStates=new Map([...byCode].map(([code,name])=>[code,
+ name.replace(/\b\w/g,c=>c.toUpperCase()).replace(' Of ',' of ')]));
+export const defaultContractNA='Maven Clinic';
+
 const states=new Set(byCode.keys());
 const stateNames=new Set(byCode.values());
 const regionNames=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
@@ -42,10 +46,12 @@ export function cityRegions(location='',city=''){
 }
 export function category(label){
  const q=label.split(' — ')[0].toLowerCase().replace(/\s*\((?:required|optional|select one|mark all that apply|select all that apply)\)|\*/g,'').replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
+ if(/\bcontract(?:or|ed|ing|ual)?\b/.test(q)&&/\bcurrent(?:ly)?\b/.test(q)&&/\b(role|title|position)\b/.test(q))return 'contractRole';
  if(/\b(not|without|never|outside|unwilling|except|exclud\w*|consent|certify|acknowledge|attest|signature|agree|explain|provide details|why|if yes)\b|n['’]t\b/.test(q))return '';
  if(/\b(describe|tell us about)\b/.test(q)&&!/(gender|racial|race\b|ethnic|sexual orientation)/.test(q))return '';
  if(/^(?:do you identify as (?:a )?(?:transgender|trans)|are you transgender|transgender (?:identity|status))[? :]*$/.test(q))return 'transgender';
  if(/^(?:(?:what is your |your )?(?:current |home |residential )?city(?: of residence)?|(?:current )?location(?: *\(city\))?|city town|town city|(?:what|which) city do you (?:currently )?reside in|in (?:what|which) city do you (?:currently )?live|city \(location\)|what city (?:are you (?:currently )?(?:based|located) in|do you (?:currently )?live in))[? :]*$/.test(q))return 'city';
+ if(/^(?:(?:in )?(?:which|what) (?:us )?state do you (?:hold|have|maintain) permanent residen(?:ce|cy)(?: in)?|(?:what is your |your )?(?:us )?state of permanent residen(?:ce|cy)|permanent residen(?:ce|cy) state)[? :]*$/.test(q))return 'residencyState';
  const kinds=[];
  if(!/what (?:kind|type)|which|how much|details|when |who |where |if you|exempt|independent|w o |already|currently have|able to|are you able/.test(q)&&/\bsponsor(?:ship|ed|ing)?\b/.test(q)&&/\b(require\w*|need\w*|visa|employment|work authorization|sponsorship required)\b/.test(q)&&!/(authorized|eligible|legally|citizen|clearance|transfer|are you sponsored|have you)/.test(q))kinds.push('sponsorship');
  if(/^(?:(?:are you|do you|are you currently|do you currently|are you presently|currently) )?(?:currently )?(?:located|based|residing|reside|living|live|physically present|a resident) (?:in|within|of) (?:the )?(?:us|usa|united states(?: of america)?)(?:\s*\((?:us|usa)\))?[?*:\s]*$/.test(q))kinds.push('location');
@@ -68,6 +74,23 @@ export function prompt(field){
  if(minimum>Math.min(200,words))return null;
  return {label,...(minimum&&{minimum}),limit:Math.min(200,words),characters:Math.min(4000,chars,field.maxLength>0?field.maxLength:4000)};
 }
+const companyKey=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+async function contractAnswer(field,profile,job,request){
+ if(!job?.company||!field.freeText||privatePrompt.test(field.label))return '';
+ const company=companyKey(job.company);
+ const approved=profile.applicationAnswers?.contractNA??defaultContractNA;
+ if(!company||!approved.split(';').some(name=>companyKey(name)===company))return '';
+ // An ongoing or undated role at the named company needs review.
+ if(profile.workHistory?.some(role=>companyKey(role.company||'')===company&&
+   (!role.endDate?.trim()||/present|current|ongoing|now/i.test(role.endDate))))return '';
+ const label=field.label.trim().replace(/\s+/g,' ');
+ if(/\b(previously|ever|former|future|prior|past|salary|dates)\b/i.test(label))return '';
+ const direct=label.match(/^are you currently employed by (.+?) in a contracted capacity\? if so,? please list (?:your )?current role[.?! *]*$/i);
+ if(direct)return companyKey(direct[1])===company?'N/A':'';
+ const result=await request('/applications/contract-question',{company:job.company,label});
+ return result?.currentContractRole===true?'N/A':'';
+}
+
 export async function answersFor(fields,profile,job,request){
  const pending=fields.filter(f=>!f.kind&&f.status==='manual'&&!f.occupied);
  const fixed=[],open=[];
@@ -80,13 +103,17 @@ export async function answersFor(fields,profile,job,request){
  let failed=false;
  if(fixed.length){
   const saved=profile.applicationAnswers||{};
-  const needsDefault=key=>!['city','transgender','location'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>!['city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
+   if(key==='contractRole'){
+    try{value=await contractAnswer(field,profile,job,request);}catch{failed=true;continue;}
+   }
+   if(key==='residencyState')value=residencyStates.get(saved.residencyState);
    if(key==='city')value=profile.city;
    if(key==='location'&&(value===undefined||value==='Auto'))value=usLocation(profile.location);
-   if(value)answers.push({id:field.id,label:field.label,key,value,...(key==='city'&&{regions:cityRegions(profile.location,value)})});
+   if(value)answers.push({id:field.id,label:field.label,key,value,...(key==='city'&&{regions:cityRegions(profile.location,value)}),...(key==='residencyState'&&{regions:[saved.residencyState]})});
   }
  }
  if(open.length&&!job)failed=true;

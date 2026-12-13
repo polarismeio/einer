@@ -1,9 +1,11 @@
+import {residencyStates,defaultContractNA} from './questions.js';
 import {applicationRequest} from './backend.js';
 
 const binary=['Yes','No'];
 const fields=[
  ['sponsorship','Require employment sponsorship',binary],
  ['location','Currently in the United States',['Auto',...binary]],
+ ['residencyState','State of permanent residence',[...residencyStates.keys()]],
  ['gender','Gender identity',['Man','Woman','Non-binary','Decline']],
  ['race','Race or ethnicity',['East Asian','South Asian','Southeast Asian','Asian','Black or African American','Hispanic or Latino','White','Middle Eastern or North African','American Indian or Alaska Native','Native Hawaiian or Other Pacific Islander','Two or more races','Decline']],
  ['orientation','Sexual orientation',['Decline','Straight','Gay','Lesbian','Bisexual','Asexual','Pansexual','Queer']],
@@ -18,12 +20,13 @@ export function setupAnswers(container){
   const label=document.createElement('label'),select=document.createElement('select');
   select.id='answer-'+key;
   label.htmlFor=select.id;label.className='field';label.textContent=title;
-  const initial=key==='location'?'Auto':key==='transgender'?'':'Default';
+  const initial=key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
   const values=new Set([initial,'',...choices]);
-  for(const value of values)select.add(new Option(value==='Default'?'Loading default…':display(value),value,value===initial,value===initial));
+  for(const value of values)select.add(new Option(value==='Default'?'Loading default…':key==='residencyState'&&value?residencyStates.get(value):display(value),value,value===initial,value===initial));
   selects.set(key,select);
   container.append(label,select);
  }
+ const contracts=document.getElementById('contract-na');
  let revision=0,pending;
  const unresolved=()=>[...selects.values()].filter(select=>select.value==='Default');
  async function resolveDefaults(version){
@@ -45,6 +48,7 @@ export function setupAnswers(container){
   reset(){revision++;pending=null;},
   load(profile={}){
    const version=++revision;
+   contracts.value=profile.applicationAnswers?.contractNA??defaultContractNA;
    for(const [key,select] of selects){
     const first=select.options[0];
     if(first.value==='Default'){
@@ -64,7 +68,7 @@ export function setupAnswers(container){
     pending=null;
     if(unresolved().length)throw Error('Could not load default answers. Save again to retry or choose the missing answers.');
    }
-   return Object.fromEntries([...selects].map(([key,select])=>[key,select.value]));
+   return {...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA:contracts.value.trim()};
   }
  };
 }
