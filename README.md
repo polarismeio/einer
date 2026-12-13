@@ -99,7 +99,7 @@ In **Profile**, enter **City** below **Location**. Expand **Application answers*
 
 Checkmarks indicate values retained by the page. Check answers before clicking **Submit**, particularly if you change profiles.
 
-Einer sends supported required professional text questions and the job posting to Astra. Astra uses OpenAI with the profile headline, work and education history, and any **Project and incident examples** you entered to draft and review answers of up to 200 words each. For a 150–250 word request, Einer accepts 150–200 words. Incompatible ranges remain manual. The model receives no fixed answer preferences. Existing answers, unavailable options, unclear locations, authorization, citizenship, compensation and unsupported questions remain for manual review. Drafts appear on the job page and in the Application tab.
+Einer sends supported required professional text questions and the job posting to Astra. Astra uses OpenAI with the profile headline, work history and education to draft and review answers of up to 200 words each. Project answers draw on descriptions under the relevant company and position. When those descriptions lack the requested experience, complete the answer manually. For a 150–250 word request, Einer accepts 150–200 words. Incompatible ranges remain manual. The model receives no fixed answer preferences. Existing answers, unavailable options, unclear locations, authorization, citizenship, compensation and unsupported questions remain for manual review. Drafts appear on the job page and in the Application tab.
 
 Run `node --test tests/questions.test.js` and `node qa/questions.mjs` to check phrasing, sensitive question handling, field matching, preservation of manual answers and response limits with simulated services.
 

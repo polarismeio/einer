@@ -46,12 +46,12 @@ try {
   await p.locator('body').screenshot({path:process.env.EINER_ANSWER_SCREENSHOT});
  }
  await p.locator('#answer-gender').selectOption('Decline');
- await p.locator('#project-examples').fill('Resolved a queue backlog.');
+ assert.equal(await p.locator('#project-examples').count(),0);
  fail=true;await p.locator('#save').click();await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Server unavailable'));assert.equal(await p.locator('#name').inputValue(),'Jane Updated');assert.equal(saves.length,1);
  fail=false;await p.locator('#save').click();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();
  assert.equal(saves[1].city,'London');
  assert.equal(saves[1].applicationAnswers.sponsorship,'No');
- assert.equal(saves[1].projectExamples,'Resolved a queue backlog.');
+ assert(!('projectExamples' in saves[1]));
  assert.equal(saves[1].email,'updated@example.test');assert.equal(saves[1].linkedinUrl,'https://www.linkedin.com/in/updated-example');assert.equal(saves[1].id,original.id);assert.equal(saves[1].sourceDigest,original.sourceDigest);assert.deepEqual(saves[1].workHistory,workHistory);assert.equal(saves[1].education[0].description,'Honors');assert.equal(saves[1].education[0].gpa,'3.9');
  await p.reload();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();assert.equal(await p.locator('.profile-card').count(),1);assert.match(await p.locator('.profile-card').textContent(),/456/);
  if(process.env.EINER_UPDATE_SCREENSHOT){await p.locator('.profile-card').hover();await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});}
@@ -59,7 +59,7 @@ try {
  assert.equal(await p.locator('#city').inputValue(),'London');
  assert.equal(await p.locator('#answer-sponsorship').inputValue(),'No');
  assert.equal(await p.locator('#answer-gender').inputValue(),'Decline');
- assert.equal(await p.locator('#project-examples').inputValue(),'Resolved a queue backlog.');
+ assert.equal(await p.locator('#project-examples').count(),0);
  await p.locator('#cancel-profile').click();
  // Simulate a pre-server browser record and confirm editing passes its original identity.
  await p.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');const store=tx.objectStore('profiles');const r=store.getAll();r.onsuccess=()=>{const profile=r.result[0];delete profile.sourceDigest;delete profile.serverSaved;store.put(profile)};tx.oncomplete=resolve});db.close()});
