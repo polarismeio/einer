@@ -86,8 +86,8 @@ try{
    if(city.value!=='Aus')return;
    setTimeout(()=>{
    const list=document.querySelector('#suggestions');
-   list.innerHTML='<div role="option">Austin, Minnesota</div><div role="option">Austin, Texas</div>';
-   list.lastChild.onclick=()=>{city.value='';list.innerHTML='<div class="select__single-value">Austin, Texas</div>';};
+   list.innerHTML='<div role="option">Austin, Minnesota</div><div role="option">Austin, Texas</div><div role="option">Austin, TX, United States</div>';
+   list.children[1].onclick=()=>{city.value='';list.innerHTML='<div class="select__single-value">Austin, Texas</div><div role="option">Austin, TX, United States</div>';};
    },250);
   };
   const input=document.querySelector('#gender');

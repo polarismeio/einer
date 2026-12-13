@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v19') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v20') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -164,7 +164,11 @@
         normalize(option.textContent)===normalize(new Intl.DisplayNames(['en'],{type:'region'}).of(item.country)+item.code));
     }
     const names=new Set(candidatesFor(item.value,key).map(normalize));
-    return options.filter(option=>names.has(normalize(option.textContent)));
+    const first=options.find(option=>names.has(normalize(option.textContent)));
+    return first?[first]:[];
+  }
+  function enabledOptions(el){
+    return [...el.options].filter(option=>!option.matches(':disabled, [hidden], optgroup[hidden] option'));
   }
   function optionsFor(el) {
     const control=el.getAttribute('aria-controls')||el.getAttribute('aria-owns');
@@ -294,12 +298,12 @@
   async function choose(el,item,key,request,version) {
     if(key==='phoneCountry'&&!item.country)return 'Choose the phone country in Profile.';
     if(el.tagName==='SELECT') {
-      const hits=matching([...el.options].filter(o=>o.value&&!o.disabled),item,key);
-      if(hits.length!==1)return 'No unique matching option. Update Profile or choose on the page.';
+      const hits=matching(enabledOptions(el).filter(o=>o.value),item,key);
+      if(hits.length!==1)return 'No matching option selected. Update Profile or choose on the page.';
       if(request.inputToken) {
         if(!await clickControl(el,request,version))return 'The dropdown is not reachable.';
         await browserInput(request,version,'key',{key:'Home'});
-        const enabled=[...el.options].filter(option=>!option.disabled&&!option.hidden);
+        const enabled=enabledOptions(el);
         const index=enabled.indexOf(hits[0]);
         if(index<0||index>200)return 'Choose this option on the page.';
         for(let i=0;i<index;i++)await browserInput(request,version,'key',{key:'ArrowDown'});
@@ -345,11 +349,11 @@
       if(hits.length>1)break;
       await pause(150);
     }
-    if(request.inputToken)return 'No unique matching option. Review the field.';
+    if(request.inputToken)return 'No matching option selected. Review the field.';
     if(el.isConnected && validRequest(request,version)) {
       setText(el,oldQuery,false);el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));el.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',code:'Escape',bubbles:true}));el.blur();
     }
-    return 'No unique matching option. Update Profile or choose on the page.';
+    return 'No matching option selected. Update Profile or choose on the page.';
   }
   async function prepareEducation(request) {
     reset();const version=operation;
@@ -455,12 +459,19 @@
 
   function questionMatch(key,value,options,regions=[]){
     const norm=text=>clean(text).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+    if(key==='city'){
+      const cities=options.filter(({text})=>norm(text)===norm(value)||norm(text.split(',')[0])===norm(value));
+      const local=cities.find(({text})=>regions.some(region=>norm(text.split(',')[1])===norm(region)));
+      if(local)return local;
+      // A known US state has both its full name and postal code. Never select another state.
+      if(regions.length===2)return cities.find(({text})=>norm(text)===norm(value))||null;
+      return cities[0]||null;
+    }
     const exact=options.filter(o=>norm(o.text)===norm(value));
     if(exact.length)return exact.length===1?exact[0]:null;
     const matches=options.filter(({text})=>{
       const option=norm(text);
       if(value==='Decline')return option==='prefer not to answer'||option==='i prefer not to respond'||option==='prefer not to disclose'||option==='i do not wish to provide this information'|| /^(?:i )?(?:prefer (?:not to|to not)|do not wish to|dont wish to|decline to|choose not to) (?:say|answer|respond|disclose|identify|self identify|specify|share)(?: .*)?$/.test(option)||option==='decline to state';
-      if(key==='city')return text.split(',').length>1&&norm(text.split(',')[0])===norm(value);
       if(key==='gender'&&value==='Woman')return /^(female|woman female|female woman|woman she her)$/.test(option);
       if(key==='gender'&&value==='Man')return /^(male|man male|male man|man he him|man he him his)$/.test(option);
       if(key==='race'&&value==='East Asian')return /^(asian|asian east asian|east asian(?: e g | including | chinese | japanese ).+)$/.test(option);
@@ -475,11 +486,6 @@
       if(key==='location')return option.startsWith(value.toLowerCase()+' i ')&&!/citizen|authorized|visa|relocate/.test(option);
       return false;
     });
-    if(key==='city'&&regions.length){
-      const local=matches.filter(({text})=>regions.some(region=>norm(text.split(',')[1])===norm(region)));
-      if(local.length)return local.length===1?local[0]:null;
-      if(regions.length===2)return null;
-    }
     return matches.length===1?matches[0]:null;
   }
   async function answerQuestions(request){
@@ -505,7 +511,7 @@
         el.click();
         retained=()=>el.checked;
       }else if(el.tagName==='SELECT'){
-        const option=match([...el.options].filter(n=>n.value&&!n.disabled));
+        const option=match(enabledOptions(el).filter(n=>n.value));
         if(!option||el.multiple)continue;
         setText(el,option.value);
         retained=()=>el.value===option.value;
@@ -684,5 +690,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v19'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v20'};
 })();

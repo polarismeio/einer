@@ -29,8 +29,19 @@ try {
  }
  await setup(['University of California - Los Angeles']);
  result=await fill({institution:'UC Berkeley'});assert.notEqual(result.fields.find(f=>f.kind==='institution').status,'filled');
- await setup(['UC Berkeley','University of California - Berkeley']);
- result=await fill({institution:'UC Berkeley'});assert.notEqual(result.fields.find(f=>f.kind==='institution').status,'filled');
+ for(const schools of [['UC Berkeley','University of California - Berkeley'],['University of California - Berkeley','UC Berkeley']]){
+  await setup(schools);
+  result=await fill({institution:'UC Berkeley'});
+  assert.equal(result.fields.find(f=>f.kind==='institution').status,'filled');
+  assert.equal(await page.locator('#school--0').evaluate(el=>el.closest('.select-shell').querySelector('.select__single-value').textContent),schools[0]);
+ }
+ await setup();
+ await page.evaluate(()=>{
+  document.querySelector('#degree--0').closest('.select-shell').remove();
+  document.querySelector('.education--form').insertAdjacentHTML('beforeend',`<label for="native-degree">Degree</label><select id="native-degree"><option value="">Select</option><option disabled value="disabled">BSc</option><option value="first">Bachelor's Degree</option><option value="second">BSc</option></select>`);
+ });
+ await fill({degree:'BSc'});
+ assert.equal(await page.locator('#native-degree').inputValue(),'first');
  await setup();result=await fill({degree:'Doctorate'});assert.notEqual(result.fields.find(f=>f.kind==='degree').status,'filled');
  await setup();
  await page.evaluate(()=>document.querySelector('#school--0').addEventListener('beforeinput',event=>{if(event.data==='B')event.preventDefault()}));
@@ -46,5 +57,5 @@ try {
  assert.notEqual(result.fields.find(f=>f.kind==='degree').status,'filled');
  assert.equal(await page.locator('#school--0').inputValue(),'Be');
  assert.equal(await page.evaluate(()=>Boolean(window.submitted)),false);
- console.log('PASS: Berkeley alias commits school and dependent education, ten degree categories, wrong-campus/ambiguous-option rejection, ambiguous doctorate review, progressive input, cancelled input and focus interruption, no submission.');
+ console.log('PASS: Berkeley alias commits school and dependent education, ten degree categories, wrong-campus rejection, first matching school and degree, ambiguous doctorate review, progressive input, cancelled input and focus interruption, no submission.');
 } finally {await browser.close()}
