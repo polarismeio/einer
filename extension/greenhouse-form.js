@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v15') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v16') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -105,8 +105,13 @@
     const success=Boolean(own?.token && current.token===own.token && valid);
     const occupied=el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
     const freeText=el.tagName==='TEXTAREA'||(el.type==='text'&&!choice&&!el.hasAttribute('aria-autocomplete'));
-    return {occupied,freeText,maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
-      required:el.required||el.getAttribute('aria-required')==='true'||/\*|\(required\)/i.test(title)||!!el.closest('.required,[aria-required="true"]'),automatic:automatic&&!unavailable,
+    const required=el.required||el.getAttribute('aria-required')==='true'||/\*|\(required\)/i.test(title)||!!el.closest('.required,[aria-required="true"]');
+    const answered=el.type==='radio'&&el.name?[...el.form.elements].some(other=>other.type==='radio'&&other.name===el.name&&other.checked):
+      el.type==='checkbox'&&el.closest('fieldset[aria-required=true],[role=group][aria-required=true]')&&!el.required?
+        !!el.closest('fieldset[aria-required=true],[role=group][aria-required=true]').querySelector('input[type=checkbox]:checked'):!!current.token.trim();
+    const missing=required&&!el.disabled&&(!answered||!valid);
+    return {required,missing,occupied,freeText,combobox:isCombo(el),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
+      automatic:automatic&&!unavailable,
       status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
       message:own?.error || (own?.token===current.token&&!valid?'The page reports a validation error. Update Profile.':'') || (success?'':unavailable?'Unavailable on this page':!automatic?'Complete on the job page':occupied&&!success?'Existing value preserved':'')};
@@ -428,6 +433,11 @@
     }
     applying=true;
     try{
+      // Open custom menus while the original tab still owns keyboard focus.
+      if(request.menuAnswers?.length){
+        await answerQuestions({...request,background:true,answers:request.menuAnswers});
+        if(lastRun.version!==operation)throw Error('Filling cancelled.');
+      }
       const result=await runFields(request);
       if(request.runId&&lastRun.version!==operation)throw Error('Filling cancelled.');
       return result;
@@ -453,7 +463,7 @@
       if(key==='gender'&&value==='Woman')return /^(female|woman female|female woman|woman she her)$/.test(option);
       if(key==='gender'&&value==='Man')return /^(male|man male|male man|man he him|man he him his)$/.test(option);
       if(key==='race'&&value==='East Asian')return /^(asian|asian east asian|east asian(?: e g | including | chinese | japanese ).+)$/.test(option);
-      if(key==='veteran'&&value==='No')return /^(?:i am |im )?(?:not a (?:protected )?veteran|no i am not a (?:protected )?veteran|i do not identify as a protected veteran)$/.test(option);
+      if(key==='veteran'&&value==='No')return option==='no i am not a veteran or active member'||/^(?:i am |im )?(?:not a (?:protected )?veteran|no i am not a (?:protected )?veteran|i do not identify as a protected veteran)$/.test(option);
       if(key==='disability'){
         // Match only direct equivalents. A non-disclosure answer is never a negative answer.
         if(value==='No')return /^(?:no )?i (?:do not|dont) (?:have (?:a |any )?|identify as (?:a person|an individual) with (?:a )?)(?:disability|disabilities|chronic condition)(?: or (?:a )?chronic condition)?$/.test(option)
@@ -497,6 +507,11 @@
         if(el.value||shell(el)?.querySelector('[class*="multiValue"],.select__multi-value'))continue;
         const box=shell(el);
         el.focus({preventScroll:true});
+        if(request.inputToken&&key!=='city'&&document.activeElement===el&&el.getAttribute('aria-expanded')!=='true'){
+          await browserInput(request,version,'key',{key:'ArrowDown'});
+          await pause(100);
+          if(!validRequest(request,version)||document.activeElement!==el)continue;
+        }
         if(key==='city'&&el.tagName==='INPUT'&&!el.readOnly)setText(el,value,false);
         if(el.getAttribute('aria-expanded')!=='true'){
           const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
@@ -607,6 +622,15 @@
     if(widget)throw Error('Greenhouse has not confirmed the upload. Check Resume/CV before retrying. The PDF is in Downloads/Einer.');
     return {name:file.name,size:file.size,status:'selected'};
   }
+  function focusMissing(request){
+    reset();
+    if(request.documentKey!==documentKey||request.url!==location.href)return false;
+    const el=controls().find(el=>describe(el).missing);
+    if(!el)return false;
+    (isCombo(el)?shell(el):el).scrollIntoView({block:'center'});
+    el.focus({preventScroll:true});
+    return true;
+  }
   let submittedForm=null;
   function submitApplication(request){
     reset();
@@ -624,9 +648,7 @@
     }
     for(const el of controls().filter(el=>el.form===form&&!el.disabled)){
       const field=describe(el);
-      const answered=el.type==='radio'?[...form.elements].some(other=>other.type==='radio'&&other.name===el.name&&other.checked):
-       el.type==='checkbox'?el.checked:Boolean(selected(el).token.trim());
-      if((field.required&&!answered)||el.getAttribute('aria-invalid')==='true'||el.validity?.valid===false)missing.push(field.label);
+      if(field.missing||el.getAttribute('aria-invalid')==='true'||el.validity?.valid===false)missing.push(field.label);
     }
     for(const group of form.querySelectorAll('[role=group][aria-required=true],fieldset[aria-required=true],[role=radiogroup][aria-required=true]')){
       if(visible(group)&&group.querySelector('input[type=radio],input[type=checkbox]')&&!group.querySelector(':checked'))
@@ -651,5 +673,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v15'};
+  globalThis.einerGreenhouse = {scan,focusMissing,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v16'};
 })();

@@ -75,7 +75,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    chrome.runtime.onMessage.addListener(guard);
    try{
     if(frameId===0&&await foreground()){
-     try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId}},sender);}
+     const [scan]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
+     const menus=scan.result.fields.filter(f=>f.combobox&&category(f.label)&&category(f.label)!=='city');
+     const {answers:menuAnswers}=await answersFor(menus,selected,null,applicationRequest);
+     await check();
+     try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId,menuAnswers}},sender);}
      catch(error){
       await check();
       if(await foreground())throw error;

@@ -21,6 +21,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   function reset() {
+    $('review-required').hidden=true;
     $('submit-application').disabled=true;$('submit-status').textContent='';
     generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -29,9 +30,25 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   function rows() { return snapshots.flatMap(s=>s.result.fields.map(field=>({...field, snapshot:s, key:s.documentId+':'+s.result.documentKey+':'+field.id}))); }
   function render(force=false) {
     const fields=rows(), profile=selected();
-    const next=JSON.stringify([profile,fields.map(f=>[f.key,f.label,f.required,f.automatic,f.status,f.owner,f.filledValue,f.message])]);
+    const next=JSON.stringify([profile,fields.map(f=>[f.key,f.label,f.required,f.missing,f.automatic,f.status,f.owner,f.filledValue,f.message])]);
     if (!force && signature===next) return;
     signature=next;
+    const review=$('review-required');
+    const missing=fields.filter(f=>f.missing);
+    review.hidden=!missing.length;
+    review.disabled=filling||submitting;
+    review.textContent='Review required fields →';
+    review.onclick=async()=>{
+      const first=missing[0]?.snapshot;
+      if(!hasAccess()||!first||filling||submitting)return;
+      const {url,documentKey}=first.result;
+      try{
+        const [focused]=await chrome.scripting.executeScript({target:{tabId:getTabId(),documentIds:[first.documentId]},
+          func:request=>globalThis.einerGreenhouse?.focusMissing(request),args:[{url,documentKey}]});
+        if(focused?.result)window.close();
+        else await scan();
+      }catch{await scan();}
+    };
     $('form-fields').replaceChildren(...fields.map(field=>{
       const value=field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
@@ -40,7 +57,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const status=document.createElement('span');status.className='field-state';
       const success=field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
       status.textContent=success?'✓':field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic?'Manual':!value?'Missing':'Pending';
-      if(success){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
+      if(field.missing){card.classList.add('missing');status.textContent='Required';}
+      if(success&&!field.missing){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
       const text=document.createElement('p');text.className='field-value';text.textContent=value||(!field.automatic?'Complete on the job page':'Not set in Profile');card.append(text);
       if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}

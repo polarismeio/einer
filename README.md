@@ -93,13 +93,13 @@ Existing page answers are preserved. Einer fills City when an exact option or un
 
 ### Greenhouse questions
 
-In **Profile**, enter **City** below **Location**. Expand **Application answers** to configure each profile separately. Choose an account default, a specific response or **Leave blank**. The U.S. residence setting can use the profile location or an explicit answer. Transgender identity stays blank unless you choose an answer. Saved choices are matched locally and applied before drafting begins.
+In **Profile**, enter **City** below **Location**. Expand **Application answers** to configure each profile separately. Choose an account default, a specific response or **Leave blank**. The U.S. residence setting can use the profile location or an explicit answer. Transgender identity stays blank unless you choose an answer. Saved choices are matched locally and applied before drafting begins. Keep the application tab active while the menus open. Some Greenhouse menus require foreground keyboard input. If you switch away during selection, return to the form and press Apply again for any remaining menus.
 
 ![Application answers in the profile editor](docs/screenshots/profile-answers.png)
 
-Checkmarks indicate values retained by the page. Check answers before clicking **Submit**, particularly if you change profiles.
+Use **Review required fields** to jump to the first unanswered or invalid required field. Checkmarks indicate values retained by the page. Check answers before clicking **Submit**, particularly if you change profiles.
 
-Einer sends supported required professional text questions and the job posting to Astra. Astra uses OpenAI with the profile headline, work history and education to draft and review answers of up to 200 words each. Project answers draw on descriptions under the relevant company and position. When those descriptions lack the requested experience, complete the answer manually. For a 150–250 word request, Einer accepts 150–200 words. Incompatible ranges remain manual. The model receives no fixed answer preferences. Existing answers, unavailable options, unclear locations, authorization, citizenship, compensation and unsupported questions remain for manual review. Drafts appear on the job page and in the Application tab.
+Einer sends supported required professional text questions and the job posting to Astra. Astra uses OpenAI with the profile headline, work history and education to draft and review answers of up to 200 words each. Project answers draw on descriptions under the relevant company and position. Astra reviews answers individually and retries rejected drafts once. When a past incident is missing, a draft may describe a proposed approach in conditional language. Verify each draft and supply any missing facts before submitting. For a 150–250 word request, Einer accepts 150–200 words. Incompatible ranges remain manual. The model receives no fixed answer preferences. Existing answers, unavailable options, unclear locations, authorization, citizenship, compensation and unsupported questions remain for manual review. Drafts appear on the job page and in the Application tab.
 
 Run `node --test tests/questions.test.js` and `node qa/questions.mjs` to check phrasing, sensitive question handling, field matching, preservation of manual answers and response limits with simulated services.
 
