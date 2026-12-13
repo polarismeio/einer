@@ -34,6 +34,11 @@ try{
  await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'james',name:'James Han',title:'Engineer',location:'Toronto',email:'james@example.test',linkedinUrl:'https://www.linkedin.com/in/einer-fixture',phone:'+1 416 555 0198',createdAt:1,education:[{institution:'Example University',degree:'BSc',fieldOfStudy:'Computer Science',gpa:'3.8',startDate:'2018',endDate:'2022',description:''},{institution:'Second University',degree:'MSc',fieldOfStudy:'Physics',gpa:'4.0',startDate:'2022',endDate:'2024',description:''}],workHistory:[]});tx.oncomplete=resolve});db.close()});
  console.log('Fixture profile ready');
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();await ui.locator('.form-field').first().waitFor();
+ const mark=ui.locator('.form-field-name').filter({hasText:'First Name'}).locator('.required-mark');
+ assert.equal(await mark.innerText().then(t=>t.trim()),'*');
+ assert.equal(await mark.evaluate(el=>getComputedStyle(el).color),'rgb(185, 28, 28)');
+ assert.equal(await ui.locator('#review-required').count(),0);
+ assert.doesNotMatch(await ui.locator('#form-fields').innerText(),/Complete on the job page|\bRequired\b/);
  console.log('Form discovered');
  assert.equal(await ui.locator('#scan-fields,#fill-fields').count(),0);
  assert(await ui.locator('#history-error').isHidden());

@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v17') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v18') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -114,7 +114,7 @@
       automatic:automatic&&!unavailable,
       status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
-      message:own?.error || (own?.token===current.token&&!valid?'The page reports a validation error. Update Profile.':'') || (success?'':unavailable?'Unavailable on this page':!automatic?'Complete on the job page':occupied&&!success?'Existing value preserved':'')};
+      message:own?.error || (own?.token===current.token&&!valid?'The page reports a validation error. Update Profile.':'') || (success?'':unavailable?'Unavailable on this page':!automatic?'':occupied&&!success?'Existing value preserved':'')};
   }
   function scan() {
     reset();
@@ -627,15 +627,6 @@
     if(widget)throw Error('Greenhouse has not confirmed the upload. Check Resume/CV before retrying. The PDF is in Downloads/Einer.');
     return {name:file.name,size:file.size,status:'selected'};
   }
-  function focusMissing(request){
-    reset();
-    if(request.documentKey!==documentKey||request.url!==location.href)return false;
-    const el=controls().find(el=>describe(el).missing);
-    if(!el)return false;
-    (isCombo(el)?shell(el):el).scrollIntoView({block:'center'});
-    el.focus({preventScroll:true});
-    return true;
-  }
   let submittedForm=null;
   function submitApplication(request){
     reset();
@@ -678,5 +669,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,focusMissing,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v17'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v18'};
 })();

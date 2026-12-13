@@ -117,11 +117,10 @@ try{
  const [verification]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{
    const scan=einerGreenhouse.scan();
    const missing=scan.fields.filter(f=>f.missing).map(f=>f.label);
-   const focused=einerGreenhouse.focusMissing(scan);
    let blocked=false;
    try{einerGreenhouse.submitApplication(scan);}catch(e){blocked=e.message.includes('Complete or correct');}
-   return {missing,focused,id:document.activeElement.id,blocked};
+   return {missing,blocked};
  }}),tabId);
- assert.deepEqual(verification.result,{missing:['Are you legally authorized to work without sponsorship?','What is your expected compensation?'],focused:true,id:'auth',blocked:true});
+ assert.deepEqual(verification.result,{missing:['Are you legally authorized to work without sponsorship?','What is your expected compensation?'],blocked:true});
  console.log('PASS: seven personal questions, professional draft, existing answers, ambiguous questions and model input boundaries.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
