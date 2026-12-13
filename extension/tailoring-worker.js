@@ -1,4 +1,4 @@
-import {answersFor} from './questions.js';
+import {answersFor,category,prompt} from './questions.js';
 import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
 import {waitForDownload,localResume} from './local-resume.js';
@@ -90,20 +90,28 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      if(frameId===0)await chrome.storage.session.set({['input-result:'+tabId]:{documentId,status:'complete',message:''}});
     }
     await check();
-    const fields=filled.result.fields;
-    if(fields.some(f=>!f.kind&&f.status==='manual')){
-     await record({status:'running',message:'Checking application questions…'});
+    // Handle profile selections first. Slow or unavailable generation must not delay them.
+    for(const drafting of [false,true]){
+     const fields=filled.result.fields.filter(field=>{
+      if(field.kind||field.status!=='manual'||field.occupied)return false;
+      const known=category(field.label);
+      return drafting?!known&&prompt(field):!!known;
+     });
+     if(!fields.length)continue;
+     await record({status:'running',message:drafting?'Drafting written answers…':'Applying saved answers…'});
      const {answers,failed}=await answersFor(fields,selected,job,applicationRequest);
      if(failed)questionWarning=' Review unanswered questions on the page.';
      await check();
-     if(answers.length){
-      const [response]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async data=>{
-       if(data.job&&globalThis.einerJobDescription.capture().description!==data.job.description)return null;
-       return globalThis.einerGreenhouse.answerQuestions(data);
-      },args:[{answers,runId,url,job:job||null,documentKey:request.documentKey,owner:profileId,background:true}]});
-      if(response?.result)filled.result=response.result;
-      else questionWarning=' Review application questions.';
-     }
+     if(!answers.length)continue;
+     const [response]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async data=>{
+      if(data.job){
+       const posting=globalThis.einerJobDescription.capture();
+       if(['url','title','company','description'].some(key=>posting[key]!==data.job[key]))return null;
+      }
+      return globalThis.einerGreenhouse.answerQuestions(data);
+     },args:[{answers,runId,url,job:job||null,documentKey:request.documentKey,owner:profileId,background:true}]});
+     if(response?.result)filled.result=response.result;
+     else questionWarning=' Review application questions.';
     }
    }finally{
     chrome.tabs.onActivated.removeListener(activated);

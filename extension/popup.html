@@ -73,6 +73,8 @@
           <input id="title" type="text" required maxlength="220" placeholder="e.g. Product designer">
           <label class="field" for="location">Location</label>
           <input id="location" type="text" required maxlength="120" placeholder="e.g. Berlin, Germany">
+          <label class="field" for="city">City</label>
+          <input id="city" type="text" maxlength="120" placeholder="e.g. Berlin" autocomplete="address-level2">
           <label class="field" for="phone-country">Phone country code</label>
           <select id="phone-country" aria-label="Phone country code"></select>
           <label class="field" for="phone">Phone number (without country code)</label>
@@ -84,6 +86,13 @@
           <h3>Education</h3>
           <div id="education-fields"></div>
           <button type="button" id="add-education">+ Add education</button>
+          <details id="application-answers">
+            <summary>Application answers</summary>
+            <div id="answer-fields"></div>
+            <label class="field" for="project-examples">Project and incident examples</label>
+            <textarea id="project-examples" maxlength="8000" rows="5" placeholder="What happened, what you did, how you verified it and the result"></textarea>
+            <small>OpenAI uses these examples for written answers. Keep confidential details out.</small>
+          </details>
           <button type="submit" id="save">Save profile</button>
           <button type="button" id="cancel-profile">Cancel</button>
         </form>

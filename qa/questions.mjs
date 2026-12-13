@@ -17,7 +17,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/drive/resume/choose-folder')return {url:'https://accounts.google.com/o/oauth2/v2/auth?allow_folder_selection=true'};
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
   if(path==='/applications/preferences')return {gender:'Woman',orientation:'Decline',race:'East Asian',veteran:'No',disability:'Yes',sponsorship:'No'};
-  if(path==='/applications/questions'){globalThis.asked=JSON.parse(file).questions;return {answers:['I built Python APIs.']};}
+  if(path==='/applications/questions'){await new Promise(r=>globalThis.releaseDraft=r);globalThis.asked=JSON.parse(file).questions;return {answers:['I built Python APIs.']};}
   if(path==='/resume/tailor')return {id:'task',state:'complete'};
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   throw Error('Unexpected fixture API '+path);
@@ -31,7 +31,7 @@ try{
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
- await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane',location:'Austin, TX',email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane',location:'Austin, TX',city:'Austin',applicationAnswers:{sponsorship:'Yes'},email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
  await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['greenhouse-form.js']}),tabId);
  const [snapshot]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>einerGreenhouse.scan()}),tabId);
@@ -40,8 +40,15 @@ try{
  await job.evaluate(()=>{
   const form=document.querySelector('form');
   form.insertAdjacentHTML('beforeend',`
-   <label for="sponsor">Will you require visa sponsorship now or in the future?</label>
-   <select id="sponsor"><option value="">Select</option><option>Yes</option><option>No</option></select>
+   <div class="select">
+    <label>If selected for this role, will you require sponsorship in order to be employed? *</label>
+    <div class="select-shell"><div class="select__control"><input id="sponsor" readonly aria-label="Select..." role="combobox" aria-controls="sponsor-choices"></div></div>
+   </div>
+   <label for="city">City</label><input id="city">
+   <div class="select"><label for="location-city">Location (City)</label><div class="select-shell">
+    <input id="location-city" role="combobox" aria-controls="suggestions"><div id="suggestions"></div>
+   </div></div>
+   <label for="trans">Do you identify as transgender?</label><select id="trans"><option value="">Select</option><option>No</option><option>Yes</option></select>
    <fieldset><legend>Are you located within the United States of America?</legend>
    <label><input type="radio" name="usa" value="Y">Yes</label><label><input type="radio" name="usa" value="N">No</label></fieldset>
    <label for="gender">Gender identity</label>
@@ -56,6 +63,24 @@ try{
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
    <label for="pay">What is your expected compensation?</label><input id="pay" required>
   `);
+  const sponsor=document.querySelector('#sponsor');
+  sponsor.parentElement.onmousedown=()=>{
+   sponsor.focus();
+   const options=document.createElement('div');options.id='sponsor-choices';
+   document.body.append(options);
+   options.innerHTML='<div role="option">No</div><div role="option">Yes</div>';
+   options.onclick=e=>{
+    const choice=document.createElement('div');choice.className='select__single-value';
+    choice.textContent=e.target.textContent;sponsor.parentElement.append(choice);options.remove();
+   };
+  };
+  const city=document.querySelector('#location-city');
+  city.oninput=()=>{
+   if(city.value!=='Austin')return;
+   const list=document.querySelector('#suggestions');
+   list.innerHTML='<div role="option">Austin, Texas</div>';
+   list.firstChild.onclick=()=>{city.value='';list.innerHTML='<div class="select__single-value">Austin, Texas</div>';};
+  };
   const input=document.querySelector('#gender');
   input.onkeydown=()=>{
    const list=document.querySelector('#choices');
@@ -64,15 +89,24 @@ try{
   };
  });
  await job.bringToFront();
- const reply=await ui.evaluate(message=>chrome.runtime.sendMessage(message),{...message,request:{...message.request,values:{}}});
+ const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),{...message,request:{...message.request,values:{}}});
+ for(let i=0;i<150&&!await worker.evaluate(()=>!!globalThis.releaseDraft);i++)await job.waitForTimeout(100);
+ assert.equal(await job.locator('#city').inputValue(),'Austin');
+ assert.equal(await job.locator('#essay').inputValue(),'');
+ assert.equal(await job.locator('#suggestions .select__single-value').innerText(),'Austin, Texas');
+ assert.equal(await job.locator('.select__control .select__single-value').innerText(),'Yes');
+ await worker.evaluate(()=>globalThis.releaseDraft());
+ const reply=await pending;
  assert.equal(reply.ok,true,reply.error);
- assert.deepEqual(await job.evaluate(()=>['sponsor','orientation','disability','veteran','essay','existing','auth','pay'].map(id=>document.getElementById(id).value)),
-  ['No',"I don't wish to answer",'Yes','I am not a protected veteran','I built Python APIs.','Manual response','','']);
+ assert.deepEqual(await job.evaluate(()=>['city','orientation','disability','veteran','essay','existing','auth','pay'].map(id=>document.getElementById(id).value)),
+  ['Austin',"I don't wish to answer",'Yes','I am not a protected veteran','I built Python APIs.','Manual response','','']);
+ assert.equal(await job.locator('#trans').inputValue(),'');
+ assert.equal(await job.locator('.select__control .select__single-value').innerText(),'Yes');
  assert.equal(await job.locator('[name=usa]:checked').inputValue(),'Y');
  assert(await job.locator('#race').isChecked());
  assert(!await job.locator('#other').isChecked());
  assert.equal(await job.locator('#choices').innerText(),'Woman');
- assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,8);
+ assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,10);
  assert.deepEqual(await worker.evaluate(()=>globalThis.asked),[{label:'Describe your experience with Python (100 words)',limit:100,characters:4000}]);
  console.log('PASS: seven personal questions, professional draft, existing answers, ambiguous questions and model input boundaries.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

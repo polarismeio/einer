@@ -23,7 +23,9 @@ try {
  await p.goto(new URL('popup.html',w.url()).href);await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
  await p.locator('#add').click();await p.locator('#linkedin-export').setInputFiles(temp+'/profile.pdf');
  await p.waitForFunction(()=>document.querySelector('#name').value==='Jane Doe');
- assert.equal(await p.locator('#phone').inputValue(),'+49 555 0100');
+ assert.equal(await p.locator('#phone-country').inputValue(),'DE');
+ assert.equal(await p.locator('#phone').inputValue(),'5550100');
+ await p.locator('#city').fill('Berlin');
  assert.equal(await p.locator('[data-education=gpa]').inputValue(),'3.8/4.0');
  await p.locator('[data-education=gpa]').fill('3.9/4.0');
  await p.locator('#add-education').click();
@@ -32,9 +34,10 @@ try {
  await second.locator('[data-education=degree]').fill('MSc');
  await second.locator('[data-education=fieldOfStudy]').fill('Robotics');
  await p.locator('#save').click();await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
+ assert.equal(saved.phoneCountryCode,'+49');assert.equal(saved.phone,'5550100');assert.equal(saved.city,'Berlin');
  assert.equal(saved.education.length,2);assert.equal(saved.education[0].gpa,'3.9/4.0');assert.equal(saved.education[1].fieldOfStudy,'Robotics');assert.match(saved.sourceDigest,/^[a-f0-9]{64}$/);
  await p.reload();await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
- const text=await p.locator('.profile-card').textContent();for(const value of ['+49 555 0100','Example University','Computer Science','BSc','3.9/4.0','Second University','Robotics','MSc'])assert(text.includes(value));
+ const text=await p.locator('.profile-card').textContent();for(const value of ['+49 5550100','Berlin','Example University','Computer Science','BSc','3.9/4.0','Second University','Robotics','MSc'])assert(text.includes(value));
  if(process.env.EINER_UPDATE_SCREENSHOT)await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});
  await p.locator('.profile-delete').click();await p.locator('.profile-delete').click();await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Drive rename failed'));
  assert.equal(await p.locator('.profile-card').count(),1);

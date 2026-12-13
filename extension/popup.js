@@ -1,3 +1,4 @@
+import {setupAnswers} from './profile-answers.js';
 import {setupSavedJob} from './saved-job-ui.js';
 import {setupVerification} from './verification-ui.js';
 import {readView,saveView} from './popup-view.js';
@@ -21,6 +22,7 @@ function connectPopup() {
 connectPopup();
 
 const $ = id => document.getElementById(id);
+const profileAnswers=setupAnswers($("answer-fields"));
 const countryOptions = phoneCountries();
 function showPhone(profile = {}) {
   const parts = phoneParts(profile);
@@ -395,6 +397,9 @@ async function refreshProfiles(cached = false) {
       $("name").value = name;
       $("title").value = profile.title || "";
       $("location").value = profile.location || "";
+      $("city").value = profile.city || "";
+      $("project-examples").value = profile.projectExamples || "";
+      profileAnswers.load(profile);
       showPhone(profile);
       $("email").value = profile.email || "";
       $("linkedin-url").value = profile.linkedinUrl || "";
@@ -451,6 +456,7 @@ async function refreshProfiles(cached = false) {
       description.textContent = value || "Not provided";
       details.append(term, description);
     };
+    detail("City",profile.city);
     detail("Phone", displayPhone(profile));
     detail("Email", profile.email);
     detail("LinkedIn", profile.linkedinUrl);
@@ -493,6 +499,7 @@ function setExpanded(open) {
 }
 function resetEditor() {
   showPhone();
+  $("application-answers").open=false;
   editingProfileId = null;
   importedDetails = {};
   importVersion++;
@@ -515,7 +522,7 @@ $("cancel-profile").onclick = cancelEditor;
 $("add").onclick = () => {
   if (!authenticated || saving) return;
   if (!$("form").hidden) cancelEditor();
-  else { resetEditor(); setExpanded(true); }
+  else { resetEditor(); profileAnswers.load(); setExpanded(true); }
 };
 
 function addEducation(entry = {}) {
@@ -556,7 +563,7 @@ function educationValues() {
 function setImporting(busy) {
   importing = busy;
   $("form").setAttribute("aria-busy", String(busy));
-  for (const field of $("form").querySelectorAll("input, select, button")) field.disabled = busy;
+  for (const field of $("form").querySelectorAll("input, textarea, select, button")) field.disabled = busy;
 }
 
 $("pdf-drop").onclick = () => $("linkedin-export").click();
@@ -589,7 +596,7 @@ async function importProfile(file) {
   const version = ++importVersion;
   importedDetails = {};
   $("save").disabled = true;
-  for (const field of ["name", "title", "location", "phone", "email", "linkedin-url"]) $(field).value = "";
+  for (const field of ["name", "title", "location", "city", "phone", "email", "linkedin-url"]) $(field).value = "";
   $("education-fields").replaceChildren();
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
@@ -618,7 +625,7 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
+  const details = {...importedDetails, city:$("city").value.trim(), applicationAnswers:profileAnswers.read(), projectExamples:$("project-examples").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;

@@ -35,3 +35,36 @@ test('only required professional free text enters generation, with strict limits
  });
  assert.equal(failed,true);assert.deepEqual(answers.map(a=>a.key),['gender']);
 });
+
+test('Greenhouse wording, per-profile choices, opt-out and local city',async()=>{
+ const labels=[
+  'If selected for this role, will you require sponsorship in order to be employed?',
+  'Are you located within the United States of America?',
+  'How would you describe your gender identity? (mark all that apply)',
+  'How would you describe your racial/ethnic background? (mark all that apply)',
+  'How would you describe your sexual orientation? (mark all that apply)',
+  'Do you identify as transgender?',
+  'Do you have a disability or chronic condition (physical, visual, auditory, cognitive, mental, emotional, or other) that substantially limits one or more of your major life activities, including mobility, communication (seeing, hearing, speaking), and learning?',
+  'Are you a veteran or active member of the United States Armed Forces?',
+  'Location (City)'
+ ];
+ assert.deepEqual(labels.map(category),['sponsorship','location','gender','race','orientation','transgender','disability','veteran','city']);
+ const fields=labels.map((label,id)=>({id,label,status:'manual'}));
+ const choices={sponsorship:'Yes',location:'Auto',gender:'Woman',race:'',orientation:'Decline',disability:'',veteran:'No'};
+ const profile={city:'Toronto',location:'Ontario, Canada',applicationAnswers:choices};
+ const local=()=>{assert.fail('A profile answer must not need a network request');};
+ const first=await answersFor(fields,profile,null,local);
+ assert.deepEqual(first.answers.map(a=>a.value),['Yes','No','Woman','Decline','No','Toronto']);
+ const second=await answersFor(fields,{...profile,applicationAnswers:{...choices,transgender:'Decline',location:'Yes'}},null,local);
+ assert.equal(second.answers.find(a=>a.key==='location').value,'Yes');
+ assert.equal(second.answers.find(a=>a.key==='transgender').value,'Decline');
+});
+test('intersect employer word range with personal cap',()=>{
+ for(const label of [
+  'Describe a recent change you shipped to production using Claude Code or another agentic coding tool. What did you ask the tool to do, what did it get wrong or miss, and how did you catch it before it shipped? (150–250 words)',
+  'Tell us about a production issue you personally helped resolve in a Rails, React, or similar web application. What was the first sign something was wrong, how did you narrow down the cause, and what did you change afterward so it wouldn’t happen again? (150-250 words)'
+ ]){
+  assert.deepEqual(prompt({label,required:true,freeText:true}),{label,minimum:150,limit:200,characters:4000});
+ }
+ assert.equal(prompt({label:'Describe your project (250 to 300 words)',required:true,freeText:true}),null);
+});
