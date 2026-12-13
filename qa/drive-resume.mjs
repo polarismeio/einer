@@ -10,6 +10,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
  if(path==='/api/auth/login')return {email:'winter@astra.ai',access_token:'fixture'};
  if(config?.token==='fixture'){
   if(path==='/api/auth/session')return {email:'winter@astra.ai'};
+  if(path==='/openai/usage')return {configured:true,model:'gpt-6-luna',firstUsage:'2026-12-10',today:{estimatedUsd:0.0024},month:{estimatedUsd:0.12,requests:12,inputTokens:20000,outputTokens:1000}};
   if(path==='/health'||path==='/api/auth/logout')return {ok:true};
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};

@@ -18,7 +18,8 @@ try {
    if(!path.startsWith('/api/auth/')) {assert.match(req.headers()['x-einer-browser']||'',/^[a-f0-9]{64}$/);calls.push(req.headers()['x-einer-browser']);}
    if(path==='/api/auth/login')return r.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
    if(path==='/api/auth/session')return r.fulfill({json:{email:'winter@astra.ai'}});
-   if(path==='/api/auth/logout'||path==='/health')return r.fulfill({json:{ok:true}});
+   if(path==='/openai/usage')return r.fulfill({json:{configured:true,model:'gpt-6-luna',firstUsage:'2026-12-10',today:{estimatedUsd:0.0024},month:{estimatedUsd:0.12,requests:12,inputTokens:20000,outputTokens:1000}}});
+  if(path==='/api/auth/logout'||path==='/health')return r.fulfill({json:{ok:true}});
    if(path==='/google/connections')return r.fulfill({json:{configured:true,...Object.fromEntries(['drive','gmail'].map(service=>[service,{connected:connected[service],pending:false,email:service+i+'@example.test'}]))}});
    if(path==='/google/connect'){connected[req.postDataJSON().service]=true;return r.fulfill({json:{url:'https://accounts.google.com/o/oauth2/v2/auth?state=fixture'}})}
    if(path==='/google/disconnect'){connected[req.postDataJSON().service]=false;return r.fulfill({json:{ok:true}})}
@@ -30,7 +31,15 @@ try {
   await p.goto(new URL('popup.html',worker.url()).href);
   assert(await p.locator('#account-features').isHidden());
   await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
-  await p.locator('#settings-tab').click();await p.locator('#google-drive-connect').waitFor();
+  await p.locator('#settings-tab').click();
+  await p.locator('#usage-totals').waitFor();
+  assert.equal(await p.locator('#usage-today').textContent(),'$0.0024');
+  assert.equal(await p.locator('#usage-month').textContent(),'$0.12');
+  assert.match(await p.locator('#usage-count').textContent(),/21,000 tokens/);
+  await p.locator('#usage-refresh').click();
+  await p.locator('#usage-refresh:enabled').waitFor();
+  if(i===0)await p.locator('#usage-card').screenshot({path:'docs/screenshots/openai-usage.png'});
+  await p.locator('#google-drive-connect').waitFor();
   await p.waitForFunction(()=>document.querySelector('#google-drive-status').textContent==='Not connected');
   await p.locator('#google-drive-connect').click();
   await p.waitForFunction(()=>document.querySelector('#google-drive-status').textContent.includes('@example.test'));

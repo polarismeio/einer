@@ -6,7 +6,7 @@ import {sessionStatus} from './connection.js';
 import {phoneParts, phoneCountries, displayPhone} from "./phone.js";
 import {setupResume} from "./resume-ui.js";
 import {fieldLabel,setupAutofill} from "./autofill.js";
-import { backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications, googleConnections, googleConnectionAction } from "./backend.js";
+import { applicationRequest, backendConnection, requireAccess, signIn, signOut, saveJob, searchApplications, googleConnections, googleConnectionAction } from "./backend.js";
 import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, cachedProfiles, saveProfile, updateProfile } from "./store.js";
@@ -69,7 +69,38 @@ const resumeUI = setupResume({hasAccess:()=>authenticated,getTabId:()=>activeTab
 const savedJobUI = setupSavedJob({hasAccess:()=>authenticated,getTabId:()=>activeTabId,notify,onChanged:()=>void loadApplications(true)});
 const formUI = setupAutofill({onApply:()=>showTab("application"),getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
 
+function paintUsage(data) {
+  const usd=value=>!Number.isFinite(value)?'Unavailable':value>0&&value<0.0001?'<$0.0001':
+    value.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4});
+  $('usage-model').textContent=data?(data.configured?'Key configured':'Key missing')+' · '+data.model:'Checking usage…';
+  $('usage-totals').hidden=!data;
+  $('usage-today').textContent=data?usd(data.today.estimatedUsd):'';
+  $('usage-month').textContent=data?usd(data.month.estimatedUsd):'';
+  const m=data?.month;
+  $('usage-count').textContent=m?'Month · '+m.requests.toLocaleString()+' requests · '+(m.inputTokens+m.outputTokens).toLocaleString()+' tokens':'';
+  $('usage-period').textContent=data?'All profiles · UTC'+(data.firstUsage?' · Since '+data.firstUsage:' · No usage yet'):'';
+}
+async function refreshUsage(){
+  const epoch=uiEpoch, button=$('usage-refresh');
+  if(!authenticated||button.disabled)return;
+  button.disabled=true;
+  try{
+    const data=await applicationRequest('/openai/usage');
+    if(epoch!==uiEpoch||!authenticated)return;
+    paintUsage(data);
+    await sessionStatus(statusSession,{usage:data}).catch(()=>{});
+  }catch{
+    if(epoch===uiEpoch){
+      paintUsage(null);
+      $('usage-model').textContent='Usage unavailable';
+    }
+  }finally{if(epoch===uiEpoch)button.disabled=false;}
+}
+$('usage-refresh').onclick=refreshUsage;
+
 function lockWorkspace() {
+  paintUsage(null);
+  $('usage-refresh').disabled=false;
   uiEpoch++;
   preview = false;
   if (statusSession) void sessionStatus(statusSession,null).catch(()=>{});
@@ -211,7 +242,7 @@ function showTab(id,remember=true) {
   }
   if(remember&&(authenticated||preview)){viewState.tab=id;persistView();}
   if(id==='settings'||(id==='profile'&&($('profiles').childElementCount||!$('empty').hidden))||(id==='application'&&$('form-fields').childElementCount))restoreScroll(id);
-  if(id==='settings'&&authenticated){void formUI.refresh();void resumeUI.refresh();}
+  if(id==='settings'&&authenticated){void refreshUsage();void formUI.refresh();void resumeUI.refresh();}
   notify();
 }
 for (const id of tabNames) {
@@ -683,6 +714,7 @@ async function showBackend() {
       if (cache?.identity?.email) {
         preview = true;
         showWorkspace(cache.identity);
+        if (cache.usage) paintUsage(cache.usage);
         if (cache.google) paintGoogleConnections(cache.google);
         setPendingAccess(true);
         showTab(viewState.tab || "profile",false);
@@ -704,6 +736,7 @@ async function showBackend() {
       void refreshGoogleConnections();void resumeUI.refresh();void savedJobUI.refresh();
       if (newlySignedIn) {
         if (!hadPreview) showTab(await initialTab());
+        else if (!$("settings").hidden) void refreshUsage();
         document.body.removeAttribute('data-starting');
         await refreshProfiles();void loadApplications();
       }

@@ -28,6 +28,7 @@ try {
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/auth/login')return route.fulfill({json:{email:'winter@astra.ai',access_token:'fixture'}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
+  if(path==='/openai/usage')return route.fulfill({json:{configured:true,model:'gpt-6-luna',firstUsage:'2026-12-10',today:{estimatedUsd:0.0024},month:{estimatedUsd:0.12,requests:12,inputTokens:20000,outputTokens:1000}}});
   if(path==='/api/auth/logout'||path==='/health')return route.fulfill({json:{ok:true}});
   if(path==='/applications/search'){calls.push(route.request().postDataJSON());return route.fulfill(fail?{status:503,json:{detail:'Notion unavailable; retry.'}}:{json:result});}
   if(path==='/google/connections')return route.fulfill({json:{configured:true,drive:{connected:false},gmail:{connected:false}}});

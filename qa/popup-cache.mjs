@@ -17,6 +17,7 @@ try {
    if(offline)return r.abort('failed');
    return r.fulfill({status:expired?401:200,json:expired?{}:{email:'winter@astra.ai'}});
   }
+  if(path==='/openai/usage')return r.fulfill({json:{configured:true,model:'gpt-6-luna',firstUsage:'2026-12-10',today:{estimatedUsd:0.0024},month:{estimatedUsd:0.12,requests:12,inputTokens:20000,outputTokens:1000}}});
   if(path==='/health'||path==='/api/auth/logout')return r.fulfill({json:{ok:true}});
   if(path==='/google/connections') {
    connections++;if(googleGate)await googleGate;

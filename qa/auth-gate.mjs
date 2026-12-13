@@ -14,6 +14,7 @@ try {
   if(path==='/api/auth/login'){valid=true;return route.fulfill({json:{email:'winter@astra.ai',access_token:'session'}});}
   if(!valid)return route.fulfill({status:401,json:{}});
   if(path==='/api/auth/session')return route.fulfill({json:{email:'winter@astra.ai'}});
+  if(path==='/openai/usage')return route.fulfill({json:{configured:true,model:'gpt-6-luna',firstUsage:'2026-12-10',today:{estimatedUsd:0.0024},month:{estimatedUsd:0.12,requests:12,inputTokens:20000,outputTokens:1000}}});
   if(path==='/health')return route.fulfill({status:deny?403:200,json:{ok:true}});
   if(path==='/applications/preferences')return route.fulfill({json:{}});
   if(path==='/profiles/save')return route.fulfill({json:{ok:true}});
