@@ -1,4 +1,4 @@
-// Runs in the service worker. Only professional text prompts go to the model.
+// Classification uses question labels only. Resolve saved answers locally.
 const byCode=new Map(Object.entries({
   AL:'alabama', AK:'alaska', AZ:'arizona', AR:'arkansas', CA:'california',
   CO:'colorado', CT:'connecticut', DE:'delaware', FL:'florida', GA:'georgia',
@@ -44,16 +44,26 @@ export function cityRegions(location='',city=''){
  const code=[...byCode].find(([,state])=>state===name)?.[0];
  return code?[name,code.toLowerCase()]:[name];
 }
+const us=/\b(?:usa|united states(?: of america)?|us (?:citizen|citizenship|employment|work)|(?:in|within|of) (?:the )?us)\b/;
+const unsafeEligibility=/\b(?:or|and|not|without|except|visa|sponsor\w*|residen\w*|clearance|restrictions?|unrestricted|permanent\w*|future|proof|provide|verify|confirm|agree|certify|attest|outside|canada|uk|citizenship status)\b|n['’]t\b/;
+const excludedPay=/\b(?:hour\w*|hr|week\w*|month\w*|daily|per day|total|ote|equity|bonus|commission|current\w*|past|previous|history|last|minimum|maximum|currency|cad|gbp|eur|inr|aud|nzd|jpy|sgd|chf|brl|mxn|canadian|canada|australian|agree|comfortable|acceptable|align\w*|within|confirm|negotiable|open to|does|is your|are you willing)\b|[£€₹]/;
+function normalized(label){
+ return label.split(' — ')[0].toLowerCase().replace(/\s*\((?:required|optional|select one|mark all that apply|select all that apply)\)|\*/g,'').replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
+}
 export function category(label){
- const q=label.split(' — ')[0].toLowerCase().replace(/\s*\((?:required|optional|select one|mark all that apply|select all that apply)\)|\*/g,'').replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
+ const q=normalized(label);
+ if((us.test(q)||q.startsWith('us citizen'))&&!unsafeEligibility.test(q)){
+  if(/^(?:are you (?:currently )?(?:a )?(?:(?:us|usa|united states) citizen|citizen of (?:the )?(?:us|usa|united states(?: of america)?))|(?:us|usa|united states) citizen|do you hold us citizenship)[? :]*$/.test(q))return 'citizenship';
+  if(/^(?:are you|are you currently|are you presently|are you now) (?:legally |lawfully )?(?:authori[sz]ed|eligible|permitted) to work (?:legally |lawfully )?in (?:the )?(?:us|usa|united states(?: of america)?)(?: for [^?]+)?[? :]*$/.test(q))return 'workAuthorization';
+ }
  if(/^(?:(?:are you|do you identify as|do you consider yourself) (?:a |as )?)?hispanic(?: (?:or )?latin[oax])?(?: origin| ethnicity)?[? :]*$/.test(q))return 'hispanic';
  if(!/\b(email|phone|code|url|bonus|source|hear|relationship|agency)\b/.test(q)){
   if(/^(?:employee )?referrals?(?:['’]s)?(?: name)?[? :]*$|^(?:name of )?(?:the |your )?referrer(?:['’]s)?(?: name)?[? :]*$|\bwho referred you\b|\b(?:referred|referral|referrer)\b.*\b(?:name|who)\b|\bname\b.*\b(?:referred|referrer)\b/.test(q))return 'referral';
   if(/^(?:were you referred|have you been referred|do you have (?:an? )?(?:employee )?referral)\b/.test(q))return 'hasReferral';
  }
- if(/\b(?:salary|compensation|base pay|annual pay|pay expectations?)\b/.test(q)&&
+ if(/\b(?:salary|compensation|base pay|annual pay|pay expectations?|pay requirements?|base comp|remuneration)\b/.test(q)&&
     /\b(?:expect\w*|desired|target\w*|seeking|looking for|requirement\w*|requested)\b|^(?:annual |base )?(?:salary|compensation|base pay)[? :]*$/.test(q)&&
-    !/\b(?:hour\w*|hr|week\w*|month\w*|daily|per day|total|ote|equity|bonus|commission|current\w*|past|previous|history|last|minimum|maximum|currency|cad|gbp|eur|inr|aud|nzd|jpy|sgd|chf|brl|mxn|canadian|canada|australian|agree|comfortable|acceptable|align\w*|within|confirm|negotiable|open to|does|is your|are you willing)\b|[£€₹]/.test(q.replace(/^what is your /,'')))return 'compensation';
+    !excludedPay.test(q.replace(/^what is your /,'')))return 'compensation';
  if(/\bcontract(?:or|ed|ing|ual)?\b/.test(q)&&/\bcurrent(?:ly)?\b/.test(q)&&/\b(role|title|position)\b/.test(q))return 'contractRole';
  if(/\b(not|without|never|outside|unwilling|except|exclud\w*|consent|certify|acknowledge|attest|signature|agree|explain|provide details|why|if yes)\b|n['’]t\b/.test(q))return '';
  if(/\b(describe|tell us about)\b/.test(q)&&!/(gender|racial|race\b|ethnic|sexual orientation)/.test(q))return '';
@@ -99,11 +109,48 @@ async function contractAnswer(field,profile,job,request){
  return result?.currentContractRole===true?'N/A':'';
 }
 
-export async function answersFor(fields,profile,job,request){
+// Only labels enter the classifier. Bind its suggestions to the exact text scanned.
+function allowedMapping(label,key){
+ const q=normalized(label);
+ if(/\b(?:not|never|except|without|attest|consent|certify|agree|signature|explain|why|if yes)\b/.test(q))return false;
+ if(key==='compensation')return /\b(?:salary|compensation|pay|earnings|remuneration|base|comp)\b/.test(q)&&!excludedPay.test(q.replace(/^what is your /,''));
+ if(key==='workAuthorization')return us.test(q)&&!unsafeEligibility.test(q)&&!q.includes('citizen')&&/authori[zs]|legally|lawful|eligible|right to|permission|permit/.test(q)&&/\b(?:work|employment)\b/.test(q);
+ if(key==='citizenship')return us.test(q)&&!unsafeEligibility.test(q)&&/\bcitizen(ship)?\b/.test(q)&&!q.includes('work');
+ const hints={
+  city:/\b(city|town)\b/, residencyState:/\bstate\b.*\bpermanent\b|\bpermanent\b.*\bstate\b/,
+  location:/\b(located|live|reside|based)\b/, sponsorship:/\b(need|require)\b.*sponsor/,
+  referral:/referr.*name|name.*referr/, hasReferral:/referr/, contractRole:/contract.*(role|title|position)/,
+  gender:/\bgender\b/, hispanic:/hispanic|latino/, race:/\brace\b|ethnic/,
+  transgender:/transgender/, orientation:/sexual orientation/, disability:/disabilit/, veteran:/veteran/
+ };
+ if(key==='location'&&(!us.test(q)||unsafeEligibility.test(q)))return false;
+ if(/accommodation|spouse|family|relative|history of|ever had|veteran.*disab|birth|minority|email|phone|code|relocat|\bor canada\b/.test(q))return false;
+ return Object.hasOwn(hints,key)&&hints[key].test(q);
+}
+
+export async function mapQuestions(fields,request){
+ const labels=[...new Set(fields.filter(f=>!f.kind&&!f.occupied&&f.status==='manual')
+   .map(f=>f.label).filter(label=>label&&label.length<=500&&!/password|verification code|social security|@/i.test(label)))];
+ const mapping=new Map();
+ for(let i=0;i<labels.length;i+=24){
+  const batch=labels.slice(i,i+24);
+  try{
+   const {keys}=await request('/applications/map-questions',{labels:batch});
+   if(!Array.isArray(keys)||keys.length!==batch.length)continue;
+   batch.forEach((label,index)=>{
+    const key=keys[index];
+    if(!category(label)&&allowedMapping(label,key))mapping.set(label,key);
+   });
+  }catch{/* Local answers still work if the classifier is offline. */}
+ }
+ return mapping;
+}
+
+export async function answersFor(fields,profile,job,request,mapping=new Map()){
  const pending=fields.filter(f=>!f.kind&&f.status==='manual'&&!f.occupied);
  const fixed=[],open=[];
  for(const field of pending){
-  const key=category(field.label);
+  const key=category(field.label)||mapping.get(field.label);
   if(key)fixed.push({field,key});
   else {const q=prompt(field);if(q)open.push({field,q});}
  }
@@ -118,10 +165,12 @@ export async function answersFor(fields,profile,job,request){
     if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
    }catch{/* Use the profile fallback when extraction is unavailable. */}
   }
-  const needsDefault=key=>!['referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>!['citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
+   if(['citizenship','workAuthorization'].includes(key)&&(value==null||value==='Default'))value='Yes';
+   if(key==='workAuthorization'&&!['Yes','No'].includes(value))continue;
    if(['veteran','hispanic'].includes(key)&&(value==null||value==='Default'))value='No';
    if(key==='referral'||key==='hasReferral'){
     const referral=(saved.referral??'N/A').trim();

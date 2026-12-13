@@ -1,4 +1,4 @@
-import {answersFor,category,prompt} from './questions.js';
+import {answersFor,category,prompt,mapQuestions} from './questions.js';
 import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
 import {waitForDownload,localResume} from './local-resume.js';
@@ -78,9 +78,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    chrome.windows.onFocusChanged.addListener(focusChanged);
    chrome.runtime.onMessage.addListener(guard);
    try{
+    const [scan]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
+    const mappingTask=mapQuestions(scan.result.fields,requestAnswer);
+    if(job?.description&&scan.result.fields.some(f=>!f.occupied&&category(f.label)==='compensation')){
+     void requestAnswer('/applications/compensation',{description:job.description}).catch(()=>{});
+    }
     if(frameId===0&&await foreground()){
-     const [scan]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
-     const menus=scan.result.fields.filter(f=>f.choiceControl&&category(f.label));
+     const menus=scan.result.fields.filter(f=>f.choiceControl&&category(f.label)&&category(f.label)!=='compensation');
      const {answers:menuAnswers}=await answersFor(menus,selected,job,requestAnswer);
      await check();
      try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId,menuAnswers}},sender);}
@@ -98,16 +102,17 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      if(frameId===0)await chrome.storage.session.set({['input-result:'+tabId]:{documentId,status:'complete',message:''}});
     }
     await check();
-    // Handle profile selections first. Slow or unavailable generation must not delay them.
+    const mapping=await mappingTask;
+    await check();
     for(const drafting of [false,true]){
      const fields=filled.result.fields.filter(field=>{
       if(field.kind||field.status!=='manual'||field.occupied)return false;
-      const known=category(field.label);
+      const known=category(field.label)||mapping.get(field.label);
       return drafting?!known&&prompt(field):!!known;
      });
      if(!fields.length)continue;
      await record({status:'running',message:drafting?'Drafting written answers…':'Applying saved answers…'});
-     const {answers,failed}=await answersFor(fields,selected,job,requestAnswer);
+     const {answers,failed}=await answersFor(fields,selected,job,requestAnswer,mapping);
      if(failed)questionWarning=' Review unanswered questions on the page.';
      await check();
      if(!answers.length)continue;
