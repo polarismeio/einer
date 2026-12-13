@@ -7,6 +7,7 @@ const fields=[
  ['location','Currently in the United States',['Auto',...binary]],
  ['residencyState','State of permanent residence',[...residencyStates.keys()]],
  ['gender','Gender identity',['Man','Woman','Non-binary','Decline']],
+ ['hispanic','Are you Hispanic/Latino?',[...binary,'Decline']],
  ['race','Race or ethnicity',['East Asian','South Asian','Southeast Asian','Asian','Black or African American','Hispanic or Latino','White','Middle Eastern or North African','American Indian or Alaska Native','Native Hawaiian or Other Pacific Islander','Two or more races','Decline']],
  ['orientation','Sexual orientation',['Decline','Straight','Gay','Lesbian','Bisexual','Asexual','Pansexual','Queer']],
  ['transgender','Identify as transgender',[...binary,'Decline']],
@@ -20,12 +21,17 @@ export function setupAnswers(container){
   const label=document.createElement('label'),select=document.createElement('select');
   select.id='answer-'+key;
   label.htmlFor=select.id;label.className='field';label.textContent=title;
-  const initial=key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
+  const initial=['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
   const values=new Set([initial,'',...choices]);
-  for(const value of values)select.add(new Option(value==='Default'?'Loading default…':key==='residencyState'&&value?residencyStates.get(value):display(value),value,value===initial,value===initial));
+  for(const value of values){
+   const caption=key==='residencyState'&&value?residencyStates.get(value):display(value);
+   select.add(new Option(value==='Default'?'Loading default…':caption,value,value===initial,value===initial));
+  }
   selects.set(key,select);
   container.append(label,select);
  }
+ const referral=document.getElementById('answer-referral');
+ const compensation=document.getElementById('answer-compensation');
  const contracts=document.getElementById('contract-na');
  let revision=0,pending;
  const unresolved=()=>[...selects.values()].filter(select=>select.value==='Default');
@@ -48,6 +54,8 @@ export function setupAnswers(container){
   reset(){revision++;pending=null;},
   load(profile={}){
    const version=++revision;
+   referral.value=profile.applicationAnswers?.referral??'N/A';
+   compensation.value=profile.applicationAnswers?.compensation??'';
    contracts.value=profile.applicationAnswers?.contractNA??defaultContractNA;
    for(const [key,select] of selects){
     const first=select.options[0];
@@ -56,7 +64,8 @@ export function setupAnswers(container){
      first.disabled=true;
      first.textContent='Loading default…';
     }
-    select.value=profile.applicationAnswers?.[key]??first.value;
+    const saved=profile.applicationAnswers?.[key];
+    select.value=saved==null||saved==='Default'?first.value:saved;
    }
    pending=unresolved().length?resolveDefaults(version):null;
   },
@@ -68,7 +77,10 @@ export function setupAnswers(container){
     pending=null;
     if(unresolved().length)throw Error('Could not load default answers. Save again to retry or choose the missing answers.');
    }
-   return {...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA:contracts.value.trim()};
+   const raw=compensation.value.trim();
+   if(raw&&!/^\$?(?:[1-9]\d{0,8}|[1-9]\d{0,2}(?:,\d{3}){1,2})$/.test(raw))
+    throw Error('Enter annual base pay in whole US dollars, such as 150000.');
+   return {referral:referral.value.trim(),compensation:raw.replace(/[$,]/g,''),...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA:contracts.value.trim()};
   }
  };
 }

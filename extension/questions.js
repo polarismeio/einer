@@ -46,6 +46,14 @@ export function cityRegions(location='',city=''){
 }
 export function category(label){
  const q=label.split(' — ')[0].toLowerCase().replace(/\s*\((?:required|optional|select one|mark all that apply|select all that apply)\)|\*/g,'').replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
+ if(/^(?:(?:are you|do you identify as|do you consider yourself) (?:a |as )?)?hispanic(?: (?:or )?latin[oax])?(?: origin| ethnicity)?[? :]*$/.test(q))return 'hispanic';
+ if(!/\b(email|phone|code|url|bonus|source|hear|relationship|agency)\b/.test(q)){
+  if(/^(?:employee )?referrals?(?:['’]s)?(?: name)?[? :]*$|^(?:name of )?(?:the |your )?referrer(?:['’]s)?(?: name)?[? :]*$|\bwho referred you\b|\b(?:referred|referral|referrer)\b.*\b(?:name|who)\b|\bname\b.*\b(?:referred|referrer)\b/.test(q))return 'referral';
+  if(/^(?:were you referred|have you been referred|do you have (?:an? )?(?:employee )?referral)\b/.test(q))return 'hasReferral';
+ }
+ if(/\b(?:salary|compensation|base pay|annual pay|pay expectations?)\b/.test(q)&&
+    /\b(?:expect\w*|desired|target\w*|seeking|looking for|requirement\w*|requested)\b|^(?:annual |base )?(?:salary|compensation|base pay)[? :]*$/.test(q)&&
+    !/\b(?:hour\w*|hr|week\w*|month\w*|daily|per day|total|ote|equity|bonus|commission|current\w*|past|previous|history|last|minimum|maximum|currency|cad|gbp|eur|inr|aud|nzd|jpy|sgd|chf|brl|mxn|canadian|canada|australian|agree|comfortable|acceptable|align\w*|within|confirm|negotiable|open to|does|is your|are you willing)\b|[£€₹]/.test(q.replace(/^what is your /,'')))return 'compensation';
  if(/\bcontract(?:or|ed|ing|ual)?\b/.test(q)&&/\bcurrent(?:ly)?\b/.test(q)&&/\b(role|title|position)\b/.test(q))return 'contractRole';
  if(/\b(not|without|never|outside|unwilling|except|exclud\w*|consent|certify|acknowledge|attest|signature|agree|explain|provide details|why|if yes)\b|n['’]t\b/.test(q))return '';
  if(/\b(describe|tell us about)\b/.test(q)&&!/(gender|racial|race\b|ethnic|sexual orientation)/.test(q))return '';
@@ -62,7 +70,7 @@ export function category(label){
  if(/\b(veterans?|armed forces?|military service|active duty)\b/.test(q)&&!/(family|spouse|relative|dependent|reserve|clearance|disabled|national guard)/.test(q))kinds.push('veteran');
  return kinds.length===1?kinds[0]:'';
 }
-const privatePrompt=/sponsor|visa\b|authori[sz]|citizen|naturaliz|eligib|immigra|residen|locat|relocat|gender|sexual|ethnic|rac(e\b|ial)|minority|veteran|military|armed forces|disab|accommodat|medical|health condition|religio|pregnan|marital|\bage\b|birthday|birth date|criminal|convict|salary|compensation|pay range|notice period|start date|availab|signature|consent|certify|attest|acknowledge|background check|passport|password|verification|security code|social security|\bssn\b|email|phone|address|url\b|linkedin|cover letter|upload|referral|hear about|reference|demographic|pronouns|\beeoc?\b/i;
+const privatePrompt=/sponsor|visa\b|authori[sz]|citizen|naturaliz|eligib|immigra|residen|locat|relocat|gender|sexual|ethnic|rac(e\b|ial)|minority|veteran|military|armed forces|disab|accommodat|medical|health condition|religio|pregnan|marital|\bage\b|birthday|birth date|criminal|convict|salary|compensation|pay range|hispanic|latino|notice period|start date|availab|signature|consent|certify|attest|acknowledge|background check|passport|password|verification|security code|social security|\bssn\b|email|phone|address|url\b|linkedin|cover letter|upload|referral|hear about|reference|demographic|pronouns|\beeoc?\b/i;
 export function prompt(field){
  const label=field.label;
  if(!field.required||!field.freeText||label.length<5||privatePrompt.test(label)||!(/\b(why|what|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
@@ -103,10 +111,23 @@ export async function answersFor(fields,profile,job,request){
  let failed=false;
  if(fixed.length){
   const saved=profile.applicationAnswers||{};
-  const needsDefault=key=>!['city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  let pay;
+  if(job?.description&&fixed.some(item=>item.key==='compensation')){
+   try{
+    const {midpoint}=await request('/applications/compensation',{description:job.description});
+    if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
+   }catch{/* Use the profile fallback when extraction is unavailable. */}
+  }
+  const needsDefault=key=>!['referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
+   if(['veteran','hispanic'].includes(key)&&(value==null||value==='Default'))value='No';
+   if(key==='referral'||key==='hasReferral'){
+    const referral=(saved.referral??'N/A').trim();
+    value=key==='referral'||!referral?referral:/^(n\/?a|none|no|not applicable)$/i.test(referral)?'No':'Yes';
+   }
+   if(key==='compensation')value=pay||saved.compensation;
    if(key==='contractRole'){
     try{value=await contractAnswer(field,profile,job,request);}catch{failed=true;continue;}
    }

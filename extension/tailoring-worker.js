@@ -59,7 +59,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    await record({status:'running',message:resumeError?'Filling application fields…':'Filling fields and preparing resume…'});
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
-   let questionWarning='';
+   let questionWarning='',payRequest;
+   const requestAnswer=(path,payload)=>{
+    if(path==='/applications/compensation')return payRequest??=applicationRequest(path,payload);
+    return applicationRequest(path,payload);
+   };
    let filled,switched=false;
    const activated=info=>{if(info.windowId===origin.windowId&&info.tabId!==tabId)switched=true;};
    // Closing the toolbar popup can briefly leave Chrome without a focused window.
@@ -77,7 +81,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(frameId===0&&await foreground()){
      const [scan]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
      const menus=scan.result.fields.filter(f=>f.choiceControl&&category(f.label));
-     const {answers:menuAnswers}=await answersFor(menus,selected,null,applicationRequest);
+     const {answers:menuAnswers}=await answersFor(menus,selected,job,requestAnswer);
      await check();
      try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId,menuAnswers}},sender);}
      catch(error){
@@ -103,7 +107,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      });
      if(!fields.length)continue;
      await record({status:'running',message:drafting?'Drafting written answers…':'Applying saved answers…'});
-     const {answers,failed}=await answersFor(fields,selected,job,applicationRequest);
+     const {answers,failed}=await answersFor(fields,selected,job,requestAnswer);
      if(failed)questionWarning=' Review unanswered questions on the page.';
      await check();
      if(!answers.length)continue;
