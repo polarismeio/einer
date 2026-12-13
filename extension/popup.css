@@ -164,3 +164,8 @@ body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-r
 #application-answers select { width: 100%; font: inherit; color: var(--ink); padding: 7px 9px; background: white; border: 1px solid var(--line); border-radius: 5px; }
 
 .required-mark { color: #b91c1c; font-weight: 700; }
+#usage-card { padding: 12px; background: #f1f6ee; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.usage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.usage-row strong { color: var(--green); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.usage-row a { color: var(--green); font-weight: 600; }
+#usage-refresh { color: var(--green); border: 1px solid var(--line); border-radius: 6px; background: white; padding: 5px 8px; }

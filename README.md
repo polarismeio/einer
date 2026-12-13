@@ -31,6 +31,10 @@ Both **Attach** buttons and the floating **+** send the current URL to the backe
 
 Einer uses the [Python backend in Astra](https://github.com/polarismeio/astra/tree/main/ops/einer) for PDF analysis, profile storage, Notion writes, and Google Drive authorization. Backend source, dependency updates, and service configuration are maintained there.
 
+**Settings → OpenAI API** shows the server key status, model and estimated USD spend for today and this month across all Einer profiles (UTC). Counts begin at the first tracked response. Estimates use standard short-context list rates with cached input discounts. They exclude other apps, credits, taxes and billing adjustments. Use **View balance** and **OpenAI usage** for official account figures.
+
+![Example OpenAI usage with simulated costs](docs/screenshots/openai-usage.png)
+
 On the sign-in screen, sign in with your Astra administrator email and password. No manual Einer token is needed. Only the administrator account can use the current shared Drive and Notion integrations. Sessions expire after seven days; Sign out revokes the session. The extension stores the session token, never your password. Until Astra verifies the session, only sign-in and Pin/Unpin are available. Profile viewing, creation, editing, deletion, PDF imports, and job attachment require authentication. The popup checks its session every 30 seconds and rechecks access before local profile operations; expired/revoked sessions lock the workspace. Einer connects directly to `https://e-astra.duckdns.org`; no SSH tunnel is needed.
 
 Astra stores extracted profile fields and uploads PDFs to the connected Google Drive. After verification, it clears the server PDF bytes and retains the Drive file ID. Reviewed profile edits are saved in the extension.

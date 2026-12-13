@@ -132,6 +132,20 @@
           <div class="google-actions"><button type="button" id="resume-folder" disabled>Select Resume folder</button></div>
           <p id="resume-status" role="status"></p>
         </div>
+      <h3>OpenAI API</h3>
+      <div id="usage-card">
+        <div class="usage-row"><strong id="usage-model" role="status">Checking usage…</strong><button type="button" id="usage-refresh">Refresh</button></div>
+        <div id="usage-totals" hidden>
+          <div class="usage-row"><span>Estimated today</span><strong id="usage-today"></strong></div>
+          <div class="usage-row"><span>Estimated this month</span><strong id="usage-month"></strong></div>
+          <p class="privacy" id="usage-count"></p>
+          <p class="privacy" id="usage-period"></p>
+        </div>
+        <div class="usage-row">
+          <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">View balance ↗</a>
+          <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer">OpenAI usage ↗</a>
+        </div>
+      </div>
       <h3>Notion job tracker</h3>
       <p>Attach or click + to save the date and job link to Remote Engineering Jobs through your server.</p>
       <p class="privacy">Reviewed profiles stay in this browser.</p>
