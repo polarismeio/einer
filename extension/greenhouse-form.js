@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v20') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v21') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -111,7 +111,7 @@
       el.type==='checkbox'&&el.closest('fieldset[aria-required=true],[role=group][aria-required=true]')&&!el.required?
         !!el.closest('fieldset[aria-required=true],[role=group][aria-required=true]').querySelector('input[type=checkbox]:checked'):!!current.token.trim();
     const missing=required&&!el.disabled&&(!answered||!valid);
-    return {required,missing,occupied,freeText,combobox:isCombo(el),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
+    return {required,missing,occupied,freeText,combobox:isCombo(el),choiceControl:choice||['radio','checkbox'].includes(el.type),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
       automatic:automatic&&!unavailable,
       status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
@@ -488,6 +488,13 @@
     });
     return matches.length===1?matches[0]:null;
   }
+  function focusAnswer(el,request,version){
+    if(!request.inputToken)return true;
+    el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    el.focus({preventScroll:true});
+    return validRequest(request,version)&&el.isConnected&&document.activeElement===el&&
+      !el.matches(':disabled')&&!describe(el).occupied;
+  }
   async function answerQuestions(request){
     reset();
     const version=operation;
@@ -507,18 +514,21 @@
         const peers=[...group.querySelectorAll('input[type="'+el.type+'"]')].filter(n=>n.closest('fieldset,[role="radiogroup"],[role="group"]')===group);
         if(peers.length<2||peers.some(n=>n.checked))continue;
         const hit=questionMatch(key,value,peers.filter(n=>!n.disabled).map(node=>({node,text:node.labels?.[0]?.innerText||node.getAttribute('aria-label')})));
-        if(hit?.node!==el)continue;
+        if(hit?.node!==el||!focusAnswer(el,request,version))continue;
         el.click();
         retained=()=>el.checked;
       }else if(el.tagName==='SELECT'){
         const option=match(enabledOptions(el).filter(n=>n.value));
-        if(!option||el.multiple)continue;
-        setText(el,option.value);
+        if(!option||el.multiple||!focusAnswer(el,request,version))continue;
+        if(match(enabledOptions(el).filter(n=>n.value))!==option)continue;
+        setText(el,option.value,!request.inputToken);
+        if(request.inputToken&&document.activeElement===el)el.blur();
         retained=()=>el.value===option.value;
       }else if(isCombo(el)){
         if(el.value||shell(el)?.querySelector('[class*="multiValue"],.select__multi-value'))continue;
         const box=shell(el);
-        el.focus({preventScroll:true});
+        if(!focusAnswer(el,request,version))continue;
+        if(!request.inputToken)el.focus({preventScroll:true});
         if(request.inputToken&&document.activeElement===el&&el.getAttribute('aria-expanded')!=='true'){
           await browserInput(request,version,'key',{key:'ArrowDown'});
           await pause(100);
@@ -557,6 +567,10 @@
         if(!option||!option.isConnected){
           if(searchable)setText(el,'',false);
           el.blur();continue;
+        }
+        if(request.inputToken){
+          option.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+          if(!current()||match(optionsFor(el))!==option)continue;
         }
         const text=clean(option.textContent);
         option.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));option.click();
@@ -690,5 +704,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v20'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v21'};
 })();

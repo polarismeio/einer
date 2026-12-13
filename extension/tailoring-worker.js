@@ -76,7 +76,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    try{
     if(frameId===0&&await foreground()){
      const [scan]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
-     const menus=scan.result.fields.filter(f=>f.combobox&&category(f.label));
+     const menus=scan.result.fields.filter(f=>f.choiceControl&&category(f.label));
      const {answers:menuAnswers}=await answersFor(menus,selected,null,applicationRequest);
      await check();
      try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId,menuAnswers}},sender);}
