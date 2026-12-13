@@ -56,7 +56,7 @@ try{
    <label for="trans">Do you identify as transgender?</label><select id="trans"><option value="">Select</option><option>No</option><option>Yes</option></select>
    <fieldset><legend>Are you located within the United States of America?</legend>
    <label><input type="radio" name="usa" value="Y">Yes</label><label><input type="radio" name="usa" value="N">No</label></fieldset>
-   <label for="gender">Gender identity</label>
+   <div style="height:1200px"></div><label for="gender">Gender identity</label>
    <div class="select-shell"><input id="gender" role="combobox" aria-controls="choices"><div id="choices"></div></div>
    <fieldset><legend>How would you describe your racial identity?</legend><label><input type="checkbox" id="race">East Asian</label>
    <label><input type="checkbox" id="other">Other</label></fieldset>
@@ -68,6 +68,11 @@ try{
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
    <label for="pay">What is your expected compensation?</label><input id="pay" required>
   `);
+  window.visibleFocus=[];
+  form.addEventListener('focusin',event=>{
+   const rect=event.target.getBoundingClientRect();
+   if(rect.top>=0&&rect.bottom<=innerHeight)window.visibleFocus.push(event.target.id);
+  });
   const sponsor=document.querySelector('#sponsor');
   sponsor.onkeydown=event=>{
    if(event.key!=='ArrowDown'||!event.isTrusted)return;
@@ -100,6 +105,9 @@ try{
  await job.bringToFront();
  const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),{...message,request:{...message.request,values:{}}});
  for(let i=0;i<150&&!await worker.evaluate(()=>!!globalThis.releaseDraft);i++)await job.waitForTimeout(100);
+ const focused=await job.evaluate(()=>window.visibleFocus);
+ for(const id of ['sponsor','location-city','gender','race','orientation','disability','veteran'])assert(focused.includes(id),id+' must be visible on focus');
+ assert(!focused.includes('trans'));
  assert.equal(await job.locator('#city').inputValue(),'Austin');
  assert.equal(await job.locator('#essay').inputValue(),'');
  assert.deepEqual(await job.evaluate(()=>window.cityQueries),['Aus']);
