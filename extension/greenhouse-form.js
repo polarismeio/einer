@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v24') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v25') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -38,7 +38,7 @@
     const own=clean([linked,nearby,aria,el.getAttribute('placeholder')].find(informative)||linked||aria);
     const group=el.closest('fieldset,[role="radiogroup"],[role="group"]');
     const legend=clean(group?.querySelector('legend')?.textContent||document.getElementById(group?.getAttribute('aria-labelledby'))?.textContent||group?.getAttribute('aria-label'));
-    return clean((['radio','checkbox'].includes(el.type) && legend ? legend + ' — ' : '') + (own || el.name || el.id || 'Unlabelled field')).slice(0,500);
+    return clean((['radio','checkbox'].includes(el.type) && legend ? legend + ' — ' : '') + (own || el.name || el.id || 'Unlabelled field')).slice(0,2000);
   }
   function kind(el, title) {
     const normalized = title.toLowerCase().replace(/\*/g,'').replace(/\s*\((?:required|optional)\)\s*/g,'').replace(/[:\s]+$/g,'').trim();
@@ -490,6 +490,7 @@
       const option=norm(text);
       if(value==='Decline')return option==='prefer not to answer'||option==='i prefer not to respond'||option==='prefer not to disclose'||option==='i do not wish to provide this information'|| /^(?:i )?(?:prefer (?:not to|to not)|do not wish to|dont wish to|decline to|choose not to) (?:say|answer|respond|disclose|identify|self identify|specify|share)(?: .*)?$/.test(option)||option==='decline to state';
       if(key==='workAuthorization'&&/^(yes i am|no i am not)( (legally |lawfully )?authorized to work( in (the )?(us|usa|united states))?)?$/.test(option))return option.startsWith(value.toLowerCase()+' ');
+      if(key==='usPerson'&&/^(yes i am|no i am not)( a (us|united states) person)?$/.test(option))return option.startsWith(value.toLowerCase()+' ');
       if(key==='citizenship'&&/^(yes i am|no i am not) a (us|united states) citizen$/.test(option))return option.startsWith(value.toLowerCase()+' ');
       if(key==='hispanic'&&value==='No')return /^(?:no )?(?:i am |im )?not hispanic (?:or )?latino$/.test(option);
       if(key==='hispanic'&&value==='Yes')return /^(?:yes )?(?:i am |im )?hispanic (?:or )?latino$/.test(option);
@@ -726,5 +727,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v24'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v25'};
 })();

@@ -50,8 +50,22 @@ const excludedPay=/\b(?:hour\w*|hr|week\w*|month\w*|daily|per day|total|ote|equi
 function normalized(label){
  return label.split(' — ')[0].toLowerCase().replace(/\s*\((?:required|optional|select one|mark all that apply|select all that apply)\)|\*/g,'').replace(/[.]/g,'').replace(/[-/]/g,' ').replace(/\s+/g,' ').trim();
 }
+// A long export-control definition may list several statuses before the actual question.
+function personLabel(label){
+ return normalized(label).replace(/["“”]/g,'').replace(/\bu s\b/g,'us');
+}
+const personTerm=/\b(?:us|united states) person\b/;
 export function category(label){
  const q=normalized(label);
+ const person=personLabel(label);
+ if(personTerm.test(person)){
+  if(/\b(tax|irs|fatca|attest|certify|consent|agree|penalty|signature|non us)\b/.test(person))return '';
+  const question=person.match(/\b(?:are you (?:currently )?a|do you qualify as a) (?:us|united states) person(?: (?:as defined (?:above|below)|under (?:the )?itar))?[? :]*$/);
+  if(!question)return '';
+  const prefix=person.slice(0,question.index);
+  if(!prefix||(/\b(?:itar|export|ear)\b/.test(prefix)&&!prefix.includes('?')))return 'usPerson';
+  return '';
+ }
  if((us.test(q)||q.startsWith('us citizen'))&&!unsafeEligibility.test(q)){
   if(/^(?:are you (?:currently )?(?:a )?(?:(?:us|usa|united states) citizen|citizen of (?:the )?(?:us|usa|united states(?: of america)?))|(?:us|usa|united states) citizen|do you hold us citizenship)[? :]*$/.test(q))return 'citizenship';
   if(/^(?:are you|are you currently|are you presently|are you now) (?:legally |lawfully )?(?:authori[sz]ed|eligible|permitted) to work (?:legally |lawfully )?in (?:the )?(?:us|usa|united states(?: of america)?)(?: for [^?]+)?[? :]*$/.test(q))return 'workAuthorization';
@@ -83,6 +97,7 @@ export function category(label){
 const privatePrompt=/sponsor|visa\b|authori[sz]|citizen|naturaliz|eligib|immigra|residen|locat|relocat|gender|sexual|ethnic|rac(e\b|ial)|minority|veteran|military|armed forces|disab|accommodat|medical|health condition|religio|pregnan|marital|\bage\b|birthday|birth date|criminal|convict|salary|compensation|pay range|hispanic|latino|notice period|start date|availab|signature|consent|certify|attest|acknowledge|background check|passport|password|verification|security code|social security|\bssn\b|email|phone|address|url\b|linkedin|cover letter|upload|referral|hear about|reference|demographic|pronouns|\beeoc?\b/i;
 export function prompt(field){
  const label=field.label;
+ if(personTerm.test(personLabel(label))||label.length>500)return null;
  if(!field.required||!field.freeText||label.length<5||privatePrompt.test(label)||!(/\b(why|what|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
  if(/^(do|did|are|is|can|will|would|have|has|must) you\b/i.test(label)&&!/\b(explain|describe|elaborate)\b/i.test(label))return null;
  const range=label.match(/\b(\d{1,4})\s*(?:[-–—]|to)\s*(\d{1,4})\s*words?\b/i);
@@ -130,7 +145,7 @@ function allowedMapping(label,key){
 
 export async function mapQuestions(fields,request){
  const labels=[...new Set(fields.filter(f=>!f.kind&&!f.occupied&&f.status==='manual')
-   .map(f=>f.label).filter(label=>label&&label.length<=500&&!/password|verification code|social security|@/i.test(label)))];
+   .map(f=>f.label).filter(label=>label&&label.length<=500&&!personTerm.test(personLabel(label))&&!/password|verification code|social security|@/i.test(label)))];
  const mapping=new Map();
  for(let i=0;i<labels.length;i+=24){
   const batch=labels.slice(i,i+24);
@@ -165,12 +180,12 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
    }catch{/* Use the profile fallback when extraction is unavailable. */}
   }
-  const needsDefault=key=>!['citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>!['usPerson','citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
-   if(['citizenship','workAuthorization'].includes(key)&&(value==null||value==='Default'))value='Yes';
-   if(key==='workAuthorization'&&!['Yes','No'].includes(value))continue;
+   if(['usPerson','citizenship','workAuthorization'].includes(key)&&(value==null||value==='Default'))value='Yes';
+   if(['usPerson','workAuthorization'].includes(key)&&!['Yes','No'].includes(value))continue;
    if(['veteran','hispanic'].includes(key)&&(value==null||value==='Default'))value='No';
    if(key==='referral'||key==='hasReferral'){
     const referral=(saved.referral??'N/A').trim();

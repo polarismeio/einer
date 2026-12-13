@@ -81,6 +81,8 @@ try{
    <label for="hispanic">Are you Hispanic/Latino?*</label><select id="hispanic"><option value="">Select</option><option>Yes</option><option>No</option></select>
    <label for="referral">Who referred you?</label><input id="referral">
    <label for="pay-band">Expected annual salary</label><select id="pay-band"><option value="">Select</option><option>$100k-$125k</option><option>$140k-$160k</option></select>
+   <div class="select"><label for="person">To conform to U.S. Government space technology export regulations, including the International Traffic in Arms Regulations (ITAR), in order to be eligible for this role you must be a U.S. person, defined as a U.S. citizen, lawful permanent resident of the U.S. (i.e., current Green Card holder), or protected individual as defined by 8 U.S.C. 1324b(a)(3). Please consult with a knowledgeable advisor if you are unsure whether you are a U.S. person. Are you a U.S. person?*</label>
+   <div class="select-shell"><input id="person" role="combobox" aria-required="true" aria-controls="person-options"><div id="person-options"></div></div></div>
    <label for="work-auth">Are you authorized to work lawfully in the United States for Stoke Space?*</label>
    <select required id="work-auth"><option value="">Select</option><option>No</option><option>Yes</option></select>
    <label for="citizen">Are you a U.S. citizen?</label><select id="citizen"><option value="">Select</option><option>Yes</option><option>No</option></select>
@@ -92,6 +94,12 @@ try{
    const rect=event.target.getBoundingClientRect();
    if(rect.top>=0&&rect.bottom<=innerHeight)window.visibleFocus.push(event.target.id);
   });
+  const person=document.querySelector('#person');
+  person.onkeydown=()=>{
+   const list=document.querySelector('#person-options');
+   list.innerHTML='<div role="option">No</div><div role="option">Yes</div>';
+   list.onclick=e=>{const answer=e.target.textContent;list.innerHTML='<div class="select__single-value"></div>';list.firstChild.textContent=answer;};
+  };
   const sponsor=document.querySelector('#sponsor');
   sponsor.onkeydown=event=>{
    if(event.key!=='ArrowDown'||!event.isTrusted)return;
@@ -131,6 +139,7 @@ try{
  await job.bringToFront();
  const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),{...message,request:{...message.request,values:{}}});
  await job.waitForFunction(()=>document.querySelector('#work-auth').value==='Yes'&&document.querySelector('#citizen').value==='No');
+ assert.equal(await job.locator('#person-options').innerText(),'Yes');
  assert.equal(await job.locator('#citizen').inputValue(),'No');
  assert.equal(await job.locator('#earnings').inputValue(),'');
  await worker.evaluate(()=>globalThis.releaseLabels());
@@ -162,7 +171,7 @@ try{
  assert(await job.locator('#race').isChecked());
  assert(!await job.locator('#other').isChecked());
  assert.equal(await job.locator('#choices').innerText(),'Woman');
- assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,20);
+ assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,21);
  assert.deepEqual(await worker.evaluate(()=>globalThis.asked),[{label:'Describe your experience with Python (100 words)',limit:100,characters:4000}]);
  const [verification]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{
    const scan=einerGreenhouse.scan();
