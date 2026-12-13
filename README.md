@@ -99,6 +99,8 @@ Existing page answers are preserved. Einer selects the first matching city sugge
 
 In **Profile**, enter **City** below **Location**. Expand **Application answers** to configure each profile separately. New profiles start with a copy of the current account answers. Edit any response or select **Leave blank**. Saving changes only this profile. Older profiles that used account defaults copy those values the next time you save them. The U.S. residence setting can use the profile location or an explicit answer. Transgender identity stays blank unless you choose an answer. Saved choices are matched locally and applied before drafting begins. Keep the application tab active while the menus open. Some Greenhouse menus require foreground keyboard input. If you switch away during selection, return to the form and press Apply again for any remaining menus.
 
+**U.S. person (export controls)** defaults to Yes. Review it separately for each profile. Direct U.S. person questions use this choice locally. Tax and certification questions require manual review.
+
 **U.S. citizen** and **Authorized to work in the United States** each default to Yes and can be changed independently. Check both for each profile. Sponsorship is a separate question.
 
 While simple fields fill, Astra sends batches of unfilled custom question labels to OpenAI to identify which profile fields they ask about. Saved personal answers stay out of the classification request. Clear local matches take priority. The extension checks unfamiliar matches against the wording before using a saved answer.

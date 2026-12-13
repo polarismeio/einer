@@ -170,3 +170,20 @@ test('label-only mapping handles unfamiliar pay wording and rejects conflicting 
  assert.deepEqual([...result],[[fields[0].label,'compensation']]);
  assert.equal((await mapQuestions(fields,async()=>{throw Error('offline')})).size,0);
 });
+
+test('U.S. person uses a separate local choice even after a long export definition',async()=>{
+ const label='For export controls, '+ 'eligibility information '.repeat(25)+'Are you a U.S. person?*';
+ const fields=[{label,status:'manual',id:'export'}];
+ const offline=()=>assert.fail('local only');
+ assert.equal((await mapQuestions(fields,offline)).size,0);
+ for(const choice of [undefined,'Yes','No','']){
+  const saved={citizenship:'No',workAuthorization:'No',usPerson:choice};
+  const {answers}=await answersFor(fields,{applicationAnswers:saved},null,offline);
+  assert.deepEqual(answers.map(a=>a.value),choice===''?[]:[choice??'Yes']);
+ }
+ for(const q of ['Are you a U.S. person?', 'Do you qualify as a “US person” under ITAR?'])
+  assert.equal(category(q),'usPerson');
+ for(const q of ['Are you a U.S. person for tax purposes?', 'Are you a non-U.S. person?',
+  'Do you certify that you are a U.S. person?', 'Are you a U.S. person or eligible for a license?',
+  'Will you need an export license if you are not a U.S. person?'])assert.equal(category(q),'',q);
+});
