@@ -89,7 +89,15 @@ Profiles now separate **Phone country code** (country + calling code) and **Phon
 
 Supported fields include name, email, phone, LinkedIn, plain-text location and available profile links. School, degree, discipline and GPA use the saved education entries. On modern Greenhouse forms, Einer adds the necessary education rows using the page's Add another button. Degree aliases cover associate, bachelor, master, MBA, MD, PhD, JD, engineer’s degree and high school; BEng stays a bachelor’s degree. A generic “Doctorate” requires review rather than guessing MD or PhD. UC Berkeley matches the full University of California - Berkeley name (including comma/“at” variants), searches by Berkeley, and retains that equivalence when filling its degree and discipline. Other campuses are not treated as equivalent. Searchable dropdowns focus and clear the search input, type the query character by character, wait for suggestions, then select and verify the committed value. Typing stops if focus moves, the user intervenes, the page cancels input, or the application changes. The embedded-form fallback uses extension events. Direct Greenhouse pages use Chrome’s input API. Schools and disciplines require a unique matching option; unavailable or ambiguous options are marked for review instead of silently choosing another qualification.
 
-Existing page answers are preserved. City autocomplete, custom questions, consent, CV uploads and submission remain manual. Filling does not mark an application as applied in Notion. Embedded forms may request permission for their Greenhouse origin; hidden and unrelated frames are excluded. No application-form content is sent to Astra or OpenAI.
+Existing page answers are preserved. City autocomplete, consent and ambiguous questions remain manual. **Apply** never submits the form or marks a job applied in Notion. Embedded forms may request permission for their Greenhouse origin. Hidden and unrelated frames are excluded.
+
+### Greenhouse questions
+
+**Apply** uses the signed-in administrator’s private preferences for sponsorship, gender, racial identity, sexual orientation, disability and veteran status across profiles. The selected profile’s location determines the answer to direct U.S. residence questions. Checkmarks indicate values retained by the page. Check answers before clicking **Submit**, particularly if you change profiles.
+
+Einer sends supported required professional text questions and the job posting to Astra. Astra uses OpenAI with the profile headline, work and education history to draft and review answers of up to 200 words each. Lower detected employer limits take precedence. The model receives no fixed answer preferences. Existing answers, unavailable options, unclear locations, authorization, citizenship, compensation and unsupported questions remain for manual review. Drafts appear on the job page and in the Application tab.
+
+Run `node --test tests/questions.test.js` and `node qa/questions.mjs` to check phrasing, sensitive question handling, field matching, preservation of manual answers and response limits with simulated services.
 
 ![Read-only profile values and verified success indicators](docs/screenshots/greenhouse-autofill.png)
 

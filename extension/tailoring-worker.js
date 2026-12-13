@@ -1,4 +1,5 @@
-import {backendConnection,requireAccess,tailoringRequest} from './backend.js';
+import {answersFor} from './questions.js';
+import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
 import {waitForDownload,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
@@ -40,14 +41,14 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    // incomplete posting should only disable the resume part of Apply.
    let job,resumeError;
    try{
-    if(initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
-    if(initial.fields[0].filename)throw Error('A resume is already attached. Remove it on the page before generating a replacement.');
-    if(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']}))throw Error('Allow downloads to save the generated resume locally.');
     await record({status:'running',message:'Reading job description…'});
     await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
     const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>{try{return {job:globalThis.einerJobDescription.capture()};}catch(error){return {error:error.message};}}});
     if(capture?.result?.error)throw Error(capture.result.error);
     job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+    if(initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
+    if(initial.fields[0].filename)throw Error('A resume is already attached. Remove it on the page before generating a replacement.');
+    if(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']}))throw Error('Allow downloads to save the generated resume locally.');
    }catch(error){resumeError=error;}
    await check();
    // Astra runs generation independently. Handle early rejection immediately
@@ -58,6 +59,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    await record({status:'running',message:resumeError?'Filling application fields…':'Filling fields and preparing resume…'});
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
+   let questionWarning='';
    let filled,switched=false;
    const activated=info=>{if(info.windowId===origin.windowId&&info.tabId!==tabId)switched=true;};
    // Closing the toolbar popup can briefly leave Chrome without a focused window.
@@ -86,6 +88,22 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      filled={result:result?.result};
      if(!filled.result)throw Error('Could not fill the application. Check the form and try again.');
      if(frameId===0)await chrome.storage.session.set({['input-result:'+tabId]:{documentId,status:'complete',message:''}});
+    }
+    await check();
+    const fields=filled.result.fields;
+    if(fields.some(f=>!f.kind&&f.status==='manual')){
+     await record({status:'running',message:'Checking application questions…'});
+     const {answers,failed}=await answersFor(fields,selected,job,applicationRequest);
+     if(failed)questionWarning=' Review unanswered questions on the page.';
+     await check();
+     if(answers.length){
+      const [response]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async data=>{
+       if(data.job&&globalThis.einerJobDescription.capture().description!==data.job.description)return null;
+       return globalThis.einerGreenhouse.answerQuestions(data);
+      },args:[{answers,runId,url,job:job||null,documentKey:request.documentKey,owner:profileId,background:true}]});
+      if(response?.result)filled.result=response.result;
+      else questionWarning=' Review application questions.';
+     }
     }
    }finally{
     chrome.tabs.onActivated.removeListener(activated);
@@ -136,7 +154,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    if(attached?.result?.error)throw Error(attached.result.error);
    if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
    const confirmed=attached.result.status==='attached';
-   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+'. Review before Submit.'});
+   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+'. Review before Submit.'+questionWarning});
    // The local download is complete. An optional cache failure must not block attachment.
    await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
    return filled;

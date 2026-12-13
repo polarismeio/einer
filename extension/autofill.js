@@ -33,7 +33,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if (!force && signature===next) return;
     signature=next;
     $('form-fields').replaceChildren(...fields.map(field=>{
-      const value=fieldValue(profile,field).value;
+      const value=field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
       const title=document.createElement('span');title.className='form-field-name';title.textContent=field.label+(field.required?' *':'');
