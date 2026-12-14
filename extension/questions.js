@@ -108,9 +108,14 @@ export function prompt(field){
  return {label,...(minimum&&{minimum}),limit:Math.min(200,words),characters:Math.min(4000,chars,field.maxLength>0?field.maxLength:4000)};
 }
 const companyKey=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+export function directContractCompany(label){
+ const match=label.trim().replace(/\s+/g,' ').match(/^are you currently employed by (.+?) in a contracted capacity\s*\?\s*if (?:so|yes),? please list (?:your )?current role[.?! *]*$/i);
+ return match?companyKey(match[1]):'';
+}
 async function contractAnswer(field,profile,job,request){
- if(!job?.company||!field.freeText||privatePrompt.test(field.label))return '';
- const company=companyKey(job.company);
+ if(!field.freeText||privatePrompt.test(field.label))return '';
+ const named=directContractCompany(field.label);
+ const company=companyKey(job?.company||'')||named;
  const approved=profile.applicationAnswers?.contractNA??defaultContractNA;
  if(!company||!approved.split(';').some(name=>companyKey(name)===company))return '';
  // An ongoing or undated role at the named company needs review.
@@ -118,8 +123,7 @@ async function contractAnswer(field,profile,job,request){
    (!role.endDate?.trim()||/present|current|ongoing|now/i.test(role.endDate))))return '';
  const label=field.label.trim().replace(/\s+/g,' ');
  if(/\b(previously|ever|former|future|prior|past|salary|dates)\b/i.test(label))return '';
- const direct=label.match(/^are you currently employed by (.+?) in a contracted capacity\? if so,? please list (?:your )?current role[.?! *]*$/i);
- if(direct)return companyKey(direct[1])===company?'N/A':'';
+ if(named)return named===company?'N/A':'';
  const result=await request('/applications/contract-question',{company:job.company,label});
  return result?.currentContractRole===true?'N/A':'';
 }
@@ -145,7 +149,7 @@ function allowedMapping(label,key){
 
 export async function mapQuestions(fields,request){
  const labels=[...new Set(fields.filter(f=>!f.kind&&!f.occupied&&f.status==='manual')
-   .map(f=>f.label).filter(label=>label&&label.length<=500&&!personTerm.test(personLabel(label))&&!/password|verification code|social security|@/i.test(label)))];
+   .map(f=>f.label).filter(label=>label&&label.length<=500&&!directContractCompany(label)&&!personTerm.test(personLabel(label))&&!/password|verification code|social security|@/i.test(label)))];
  const mapping=new Map();
  for(let i=0;i<labels.length;i+=24){
   const batch=labels.slice(i,i+24);

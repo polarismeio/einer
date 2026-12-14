@@ -1,4 +1,4 @@
-import {answersFor,category,prompt,mapQuestions} from './questions.js';
+import {answersFor,category,directContractCompany,prompt,mapQuestions} from './questions.js';
 import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
 import {waitForDownload,localResume} from './local-resume.js';
@@ -83,11 +83,14 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(job?.description&&scan.result.fields.some(f=>!f.occupied&&category(f.label)==='compensation')){
      void requestAnswer('/applications/compensation',{description:job.description}).catch(()=>{});
     }
+    // Resolve explicit, approved employer questions during the initial fill.
+    const direct=scan.result.fields.filter(f=>f.freeText&&directContractCompany(f.label));
+    const {answers:localAnswers}=await answersFor(direct,selected,job,requestAnswer);
     if(frameId===0&&await foreground()){
      const menus=scan.result.fields.filter(f=>f.choiceControl&&category(f.label)&&category(f.label)!=='compensation');
      const {answers:menuAnswers}=await answersFor(menus,selected,job,requestAnswer);
      await check();
-     try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId,menuAnswers}},sender);}
+     try{filled=await runBrowserInput({tabId,documentId,url,request:{...request,runId,menuAnswers:[...localAnswers,...menuAnswers]}},sender);}
      catch(error){
       await check();
       if(await foreground())throw error;
@@ -96,7 +99,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(!filled){
      await requireAccess();await check();
      const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
-      func:request=>globalThis.einerGreenhouse.run(request),args:[{...request,runId,inputToken:null,background:true}]});
+      func:request=>globalThis.einerGreenhouse.run(request),args:[{...request,runId,menuAnswers:localAnswers,inputToken:null,background:true}]});
      filled={result:result?.result};
      if(!filled.result)throw Error('Could not fill the application. Check the form and try again.');
      if(frameId===0)await chrome.storage.session.set({['input-result:'+tabId]:{documentId,status:'complete',message:''}});
