@@ -1,7 +1,14 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v27') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v28') return;
   const ashby=globalThis.einerAshby;
+  const jazz=location.protocol==='https:'&&window===window.top&&/^[a-z0-9-]+\.applytojob\.com$/i.test(location.host);
+  const jazzFields={firstname:'firstName',lastname:'lastName',email:'email',phone:'phone',address:'addressLine',
+    city:'city',state:'stateProvince',postal:'postalCode',linkedin:'linkedinUrl',website:'website'};
+  const jazzKind=el=>{
+    const key=el.id.match(/^resumator-([a-z]+)-value$/)?.[1];
+    return Object.hasOwn(jazzFields,key)?jazzFields[key]:'';
+  };
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -29,6 +36,7 @@
   }
   const clean = s => (s || '').replace(/\s+/g,' ').trim();
   function label(el) {
+    if(jazz&&el.id==='resumator-postal-value'&&!el.labels?.length)return 'Postal / ZIP code';
     if(ashby)return clean(ashby.title(el)).slice(0,2000);
     const refs = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
     const wrapper=el.closest('.select,.select__container,.input-wrapper,.text-input-wrapper,.textarea-wrapper,.question,.field');
@@ -43,6 +51,7 @@
     return clean((['radio','checkbox'].includes(el.type) && legend ? legend + ' — ' : '') + (own || el.name || el.id || 'Unlabelled field')).slice(0,2000);
   }
   function kind(el, title) {
+    if(jazz&&jazzKind(el))return jazzKind(el);
     const normalized = title.toLowerCase().replace(/\*/g,'').replace(/\s*\((?:required|optional)\)\s*/g,'').replace(/[:\s]+$/g,'').trim();
     const names = {
       'first name':'firstName','given name':'firstName','last name':'lastName','family name':'lastName','surname':'lastName',
@@ -66,6 +75,11 @@
     return '';
   }
   function roots() {
+    if(jazz){
+      if(!/^\/apply\/[a-z0-9_-]+(?:\/[^/]+)?\/?$/i.test(location.pathname))return [];
+      return [...document.querySelectorAll('form#form_submit_new_resume')].filter(form=>
+        new URL(form.action,location.href).origin===location.origin&&form.querySelector('#resumator-email-value'));
+    }
     if(ashby)return ashby.roots();
     if (!hosts.has(location.hostname)) return [];
     return [...document.querySelectorAll('form')].filter(form =>
@@ -75,6 +89,7 @@
   function controls() {
     if(ashby)return ashby.controls().filter(el=>visible(ashby.isGroup(el)?el.closest("fieldset"):el));
     return [...new Set(roots().flatMap(form => [...form.querySelectorAll('input,textarea,select,[role="combobox"]')]))].filter(el =>
+      (!jazz||jazzKind(el)||el.id.startsWith('resumator-questionnaire-'))&&
       !['hidden','file','password','submit','reset','button','image'].includes(el.type) && (el.getAttribute('role')==='combobox' ? visible(shell(el)) : visible(el)) &&
       // React-select uses an unlabelled proxy input to implement native required validation.
       !(el.tagName==='INPUT' && !el.id && !el.name && !el.labels?.length && el.closest('[class*="select-shell"]') && el.getAttribute('role') !== 'combobox') &&
@@ -116,7 +131,8 @@
       el.type==='checkbox'&&el.closest('fieldset[aria-required=true],[role=group][aria-required=true]')&&!el.required?
         !!el.closest('fieldset[aria-required=true],[role=group][aria-required=true]').querySelector('input[type=checkbox]:checked'):!!current.token.trim();
     const missing=required&&!el.disabled&&(!answered||!valid);
-    return {required,missing,occupied,freeText,combobox:isCombo(el),choiceControl:choice||['radio','checkbox'].includes(el.type),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
+    const draftOptional=jazz&&el.tagName==='TEXTAREA'&&el.id.startsWith('resumator-questionnaire-');
+    return {required,missing,occupied,freeText,draftOptional,combobox:isCombo(el),choiceControl:choice||['radio','checkbox'].includes(el.type),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
       automatic:automatic&&!unavailable,
       status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
@@ -132,7 +148,7 @@
     });
     const frames = children.filter(url => { const parsed = new URL(url); return parsed.protocol === 'https:' && hosts.has(parsed.hostname); });
     const applicationUrl=ashby?.applicationUrl()||'';
-    return {documentKey,url:pageUrl,applicationUrl,ashby:!!ashby,supported:ashby?!!applicationUrl||!!roots().length:hosts.has(location.hostname),fields,frames,children};
+    return {documentKey,url:pageUrl,applicationUrl,jazz,ashby:!!ashby,supported:jazz?roots().length===1:ashby?!!applicationUrl||!!roots().length:hosts.has(location.hostname),fields,frames,children};
   }
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
   function validRequest(request,version) {return location.href===request.url && documentKey===request.documentKey && operation===version;}
@@ -396,6 +412,15 @@
       const previous=partial.get(el);
       const resume=request.background&&previous?.runId===request.runId&&previous?.token===current.token&&previous?.value===item.value;
       if(!resume&&description.occupied)continue;
+      // Validate before writing so a rejected email cannot block a later retry.
+      if(key==='email'&&el.type==='email'){
+        const probe=el.cloneNode(false);
+        probe.value=item.value;
+        if(!probe.validity.valid){
+          filled.set(el,{error:'Check the email address in Profile.'});
+          continue;
+        }
+      }
       if(educationKinds.has(key)&&key!=='institution') {
         const school=controls().find(e=>kind(e,label(e))==='institution'&&indexOfEducation(e,'institution')===description.educationIndex);
         if(school&&selected(school).text&&!institutionNames(item.institution||'').some(name=>normalize(name)===normalize(selected(school).text))) {
@@ -635,6 +660,7 @@
   }
   function resumeInputs() {
     return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
+      if(jazz)return el.id==='resumator-resume-value'&&!el.disabled;
       if(ashby)return ashby.resume(el)&&!el.disabled&&visible(el.parentElement);
       const name=clean(label(el)+' '+el.name+' '+el.id).toLowerCase();
       return /resume|résumé|\bcv\b|curriculum vitae/.test(name) && !/cover|portfolio|photo/.test(name) &&
@@ -643,6 +669,7 @@
     });
   }
   function resumeWidgetState(){
+    if(jazz)return {uploading:false,attached:roots().some(form=>!!form.querySelector('#resumator-resumetext-value')?.value.trim()||[...form.querySelectorAll('#resumator-two-stage-resume-toggle')].some(visible))};
     const widgets=roots().flatMap(form=>[...form.querySelectorAll(ashby?
       '[data-field-path="_systemfield_resume"]':'.file-upload[aria-labelledby="upload-label-resume"]')]).filter(visible);
     const uploading=widgets.some(box=>[...box.querySelectorAll('[role="progressbar"],[aria-busy="true"]')].some(visible));
@@ -664,6 +691,15 @@
     reset();
     const el=elements.get(request.id),file=request.file;
     if(request.url!==pageUrl||request.documentKey!==documentKey||!el||!resumeInputs().includes(el))throw Error('The resume field changed. Scan the page again.');
+    if(jazz&&!visible(el)){
+      const link=[...el.form.querySelectorAll('#resumator-choose-upload,#resumator-resume-switch-upload')].find(visible);
+      if(!resumeWidgetState().attached&&link&&visible(link)){
+        link.click();
+        for(let i=0;i<20&&!visible(el);i++)await pause(75);
+      }
+      if(location.href!==request.url||!visible(el)||!resumeInputs().includes(el))
+        throw Error('Choose Attach resume on ApplyToJob and press Apply again.');
+    }
     const state=resumeWidgetState();
     if(state.uploading||state.attached||el.files?.length)throw Error('A file is already selected. Remove it on the page before attaching another.');
     const types=['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
@@ -720,6 +756,7 @@
   }
   let submittedForm=null;
   function submitApplication(request){
+    if(jazz)throw Error('Review and submit on ApplyToJob.');
     if(ashby)throw Error('Review and submit on Ashby.');
     reset();
     if(request.url!==pageUrl||request.documentKey!==documentKey)throw Error('The application changed. Reopen Einer.');
@@ -761,5 +798,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v27'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v28'};
 })();

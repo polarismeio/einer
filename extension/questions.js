@@ -132,7 +132,7 @@ const privatePrompt=/sponsor|visa\b|authori[sz]|citizen|naturaliz|eligib|immigra
 export function prompt(field){
  const label=field.label;
  if(personTerm.test(personLabel(label))||label.length>500)return null;
- if(!field.required||!field.freeText||label.length<5||privatePrompt.test(label)||!(/\b(why|what|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
+ if((!field.required&&!field.draftOptional)||!field.freeText||label.length<5||privatePrompt.test(label)||!(/\b(why|what|which|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
  if(/^(do|did|are|is|can|will|would|have|has|must) you\b/i.test(label)&&!/\b(explain|describe|elaborate)\b/i.test(label))return null;
  const range=label.match(/\b(\d{1,4})\s*(?:[-–—]|to)\s*(\d{1,4})\s*words?\b/i);
  const minimum=Number(range?.[1]||label.match(/(?:minimum(?: of)?|at least)\s+(\d+)\s*words?/i)?.[1]||0);
