@@ -77,6 +77,14 @@ Company identification uses the saved job URL, supported recruiting-platform ten
 
 Run `node qa/application-history.mjs` with the Playwright setup above to verify the Application tab, profile attribution, refresh/errors, company navigation, stale responses, floating expansion, and sign-out. The test uses fixture records and does not write to Notion.
 
+## Ashby autofill
+
+Open the **Application** tab on a hosted `jobs.ashbyhq.com` posting, select an Einer profile and click **Apply**. The extension uses Ashby’s structured job description, the saved profile, and the same Astra services used for Greenhouse. It can select a matching city, fill contact details and supported questions, and select a tailored PDF in the dedicated résumé field. The separate résumé parser and cover letter are left alone.
+
+Review the form on Ashby, including work arrangement, communication consent and upload confirmation. Submit on the website. A selected file alone does not confirm an upload. Custom company domains and other application layouts have not been tested.
+
+Run `node qa/ashby.mjs` after building with Playwright available to exercise the offline application fixture.
+
 ## Greenhouse autofill
 
 Open **Application**, choose a saved profile and click **Apply**. Field names and profile values are read-only text. Make changes in **Profile**, then return to Application to load the updated values. Green circular checks appear only after Einer verifies that the page retained an entered value or a committed dropdown selection. Search text alone never counts as a selected school or country. Empty history hides its heading, description and Refresh button.

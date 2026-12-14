@@ -66,7 +66,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const status=document.createElement('span');status.className='field-state';
       const success=field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
       status.textContent=success?'✓':field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!fromProfile?'Manual':!value?'Missing':'Pending';
-      if(field.missing)status.textContent='';
+      if(field.missing)status.textContent=field.snapshot.result.ashby&&!field.automatic&&!fromProfile?'Review':'';
       if(success&&!field.missing){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
       if(value||field.automatic||fromProfile){
@@ -79,14 +79,15 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function updateButton(){
     $('apply').disabled=filling||scanning||submitting||!hasAccess();
-    $('submit-application').disabled=filling||submitting||!hasAccess()||snapshots.length!==1;
+    $('submit-application').hidden=!!snapshots[0]?.result.ashby;
+    $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||snapshots.length!==1;
   }
   async function scan({reloadProfiles=false}={}) {
     if(!hasAccess()||!Number.isInteger(getTabId())||scanning||filling)return;
     scanning=true;updateButton();const version=generation;
     try {
       const tab=await chrome.tabs.get(getTabId());
-      if(!/^https?:\/\//i.test(tab.url||''))throw new Error('Open a Greenhouse application form to see its fields.');
+      if(!/^https?:\/\//i.test(tab.url||''))throw new Error('Open a Greenhouse or Ashby application form to see its fields.');
       if(reloadProfiles||!loaded){
         const prior=$('fill-profile').value, previous=JSON.stringify(selected());
         const found=await listProfiles();
@@ -102,7 +103,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(version!==generation||!hasAccess())return;
       if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];}
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
-      await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['greenhouse-form.js','verification-form.js']});
+      await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
@@ -118,7 +119,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
-      $('form-status').textContent=rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse application to use Apply.';
+      $('form-status').textContent=rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse or Ashby application to use Apply.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
       const tailored=(await chrome.storage.session.get('tailor-result:'+tab.id))['tailor-result:'+tab.id];
@@ -156,8 +157,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
-    if(snapshots.length!==1){$('form-status').textContent='Open one Greenhouse application form to prepare its resume.';return;}
-    const browserInput=snapshots.length===1&&snapshots[0].frameId===0;
+    if(snapshots.length!==1){$('form-status').textContent='Open one Greenhouse or Ashby application form to prepare its resume.';return;}
+    const browserInput=snapshots[0].frameId===0&&!snapshots[0].result.ashby;
     const inputTab=getTabId();
     filling=true;const version=generation, owner=selected().id, url=currentUrl;
     updateButton();$('fill-profile').disabled=true;render(true);

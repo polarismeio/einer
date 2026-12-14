@@ -1,6 +1,7 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v26') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v27') return;
+  const ashby=globalThis.einerAshby;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -28,6 +29,7 @@
   }
   const clean = s => (s || '').replace(/\s+/g,' ').trim();
   function label(el) {
+    if(ashby)return clean(ashby.title(el)).slice(0,2000);
     const refs = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
     const wrapper=el.closest('.select,.select__container,.input-wrapper,.text-input-wrapper,.textarea-wrapper,.question,.field');
     const labels=wrapper?.querySelectorAll('label,.select__label,.input-label')||[];
@@ -64,12 +66,14 @@
     return '';
   }
   function roots() {
+    if(ashby)return ashby.roots();
     if (!hosts.has(location.hostname)) return [];
     return [...document.querySelectorAll('form')].filter(form =>
       form.id === 'application-form' || form.id === 'application_form' || form.id === 'job_application' ||
       (form.querySelector('#first_name,[name="job_application[first_name]"]') && form.querySelector('#email,[name="job_application[email]"]')));
   }
   function controls() {
+    if(ashby)return ashby.controls().filter(el=>visible(ashby.isGroup(el)?el.closest("fieldset"):el));
     return [...new Set(roots().flatMap(form => [...form.querySelectorAll('input,textarea,select,[role="combobox"]')]))].filter(el =>
       !['hidden','file','password','submit','reset','button','image'].includes(el.type) && (el.getAttribute('role')==='combobox' ? visible(shell(el)) : visible(el)) &&
       // React-select uses an unlabelled proxy input to implement native required validation.
@@ -86,6 +90,7 @@
   const shell = el => el.closest('.select-shell') || el.closest('.select__container') || el.parentElement;
   const isCombo = el => el.getAttribute('role') === 'combobox';
   function selected(el) {
+    const choice=ashby?.selected(el);if(choice)return choice;
     if(el.tagName==='SELECT')return el.value ? {text:clean(el.selectedOptions[0]?.textContent),token:el.value} : {text:'',token:''};
     if(isCombo(el)) {
       const option=shell(el)?.querySelector('.select__single-value,[class*="-singleValue"]');
@@ -104,10 +109,10 @@
     const unavailable=el.disabled||el.getAttribute('aria-disabled')==='true'||(el.readOnly&&!isCombo(el)), own=filled.get(el), current=selected(el);
     const valid=(!el.validity||el.validity.valid) && el.getAttribute('aria-invalid')!=='true';
     const success=Boolean(own?.token && current.token===own.token && valid);
-    const occupied=el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
+    const occupied=ashby?.isGroup(el)?!!current.token:el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
     const freeText=el.tagName==='TEXTAREA'||(el.type==='text'&&!choice&&!el.hasAttribute('aria-autocomplete'));
-    const required=el.required||el.getAttribute('aria-required')==='true'||/\*|\(required\)/i.test(title)||!!el.closest('.required,[aria-required="true"]');
-    const answered=el.type==='radio'&&el.name?[...el.form.elements].some(other=>other.type==='radio'&&other.name===el.name&&other.checked):
+    const required=el.required||!!ashby?.required(el)||el.getAttribute('aria-required')==='true'||/\*|\(required\)/i.test(title)||!!el.closest('.required,[aria-required="true"]');
+    const answered=ashby?.isGroup(el)?!!current.token:el.type==='radio'&&el.name?[...el.form.elements].some(other=>other.type==='radio'&&other.name===el.name&&other.checked):
       el.type==='checkbox'&&el.closest('fieldset[aria-required=true],[role=group][aria-required=true]')&&!el.required?
         !!el.closest('fieldset[aria-required=true],[role=group][aria-required=true]').querySelector('input[type=checkbox]:checked'):!!current.token.trim();
     const missing=required&&!el.disabled&&(!answered||!valid);
@@ -126,7 +131,7 @@
       try { const url = new URL(frame.src); return ['http:','https:'].includes(url.protocol) ? [url.href] : []; } catch {return [];}
     });
     const frames = children.filter(url => { const parsed = new URL(url); return parsed.protocol === 'https:' && hosts.has(parsed.hostname); });
-    return {documentKey,url:pageUrl,supported:hosts.has(location.hostname),fields,frames,children};
+    return {documentKey,url:pageUrl,ashby:!!ashby,supported:ashby?!!roots().length:hosts.has(location.hostname),fields,frames,children};
   }
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
   function validRequest(request,version) {return location.href===request.url && documentKey===request.documentKey && operation===version;}
@@ -536,10 +541,13 @@
         if(!group)continue;
         const peers=[...group.querySelectorAll('input[type="'+el.type+'"]')].filter(n=>n.closest('fieldset,[role="radiogroup"],[role="group"]')===group);
         if(peers.length<2||peers.some(n=>n.checked))continue;
-        const hit=questionMatch(key,value,peers.filter(n=>!n.disabled).map(node=>({node,text:node.labels?.[0]?.innerText||node.getAttribute('aria-label')})));
-        if(hit?.node!==el||!focusAnswer(el,request,version))continue;
-        el.click();
-        retained=()=>el.checked;
+        const optionValue=ashby&&key==='race'&&answer.nonHispanicAsian&&
+          peers.some(node=>clean(node.labels?.[0]?.textContent)==='Asian (Not Hispanic or Latino)')?
+          'Asian (Not Hispanic or Latino)':value;
+        const hit=questionMatch(key,optionValue,peers.filter(n=>!n.disabled).map(node=>({node,text:node.labels?.[0]?.innerText||node.getAttribute('aria-label')})));
+        if(!hit||(!ashby&&hit.node!==el)||!focusAnswer(hit.node,request,version))continue;
+        hit.node.click();
+        retained=()=>hit.node.checked;
       }else if(el.tagName==='SELECT'){
         const option=match(enabledOptions(el).filter(n=>n.value));
         if(!option||el.multiple||!focusAnswer(el,request,version))continue;
@@ -547,6 +555,10 @@
         setText(el,option.value,!request.inputToken);
         if(request.inputToken&&document.activeElement===el)el.blur();
         retained=()=>el.value===option.value;
+      }else if(ashby?.isCity(el)){
+        if(key!=='city'||!await ashby.chooseCity(el,answer,{setText,optionsFor,match,pause,valid:()=>validRequest(request,version)}))continue;
+        const chosen=el.value;
+        retained=()=>!!chosen&&el.value===chosen;
       }else if(isCombo(el)){
         if(el.value||shell(el)?.querySelector('[class*="multiValue"],.select__multi-value'))continue;
         const box=shell(el);
@@ -617,6 +629,7 @@
   }
   function resumeInputs() {
     return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
+      if(ashby)return ashby.resume(el)&&!el.disabled&&visible(el.parentElement);
       const name=clean(label(el)+' '+el.name+' '+el.id).toLowerCase();
       return /resume|résumé|\bcv\b|curriculum vitae/.test(name) && !/cover|portfolio|photo/.test(name) &&
         !el.disabled && !el.closest('fieldset[disabled]') &&
@@ -649,7 +662,7 @@
       if(el.files?.length!==1||el.files[0]!==upload)throw Error('Resume selection changed. Remove the file and retry Apply.');
     };
     const widget=el.closest('.file-upload');
-    const form=el.form;
+    const form=ashby?el.closest('.ashby-application-form-container'):el.form;
     const labelId=widget?.getAttribute('aria-labelledby');
     if(widget?.querySelector('.file-upload__filename,[role="progressbar"]'))throw Error('A resume is already present or uploading. Check Resume/CV.');
     el.files=transfer.files;
@@ -657,6 +670,7 @@
     el.dispatchEvent(new Event('input',{bubbles:true}));
     verifySelection();
     el.dispatchEvent(new Event('change',{bubbles:true}));
+    if(ashby)return ashby.checkUpload(el,file,()=>location.href===request.url&&documentKey===request.documentKey,pause);
     // Greenhouse unmounts the input while uploading. Follow the same resume
     // widget through its progress and filename states, even across a rerender.
     const deadline=Date.now()+45000;
@@ -689,6 +703,7 @@
   }
   let submittedForm=null;
   function submitApplication(request){
+    if(ashby)throw Error('Review and submit on Ashby.');
     reset();
     if(request.url!==pageUrl||request.documentKey!==documentKey)throw Error('The application changed. Reopen Einer.');
     const forms=roots().filter(visible);
@@ -729,5 +744,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v26'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v27'};
 })();

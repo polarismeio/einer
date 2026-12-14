@@ -38,6 +38,11 @@
    if(candidate.length>=100){description=candidate;source='page:'+selector;break;}
   }
   if(!description&&typeof posting?.description==='string'){description=htmlText(posting.description);source='JobPosting.description';}
+  if(location.hostname==='jobs.ashbyhq.com'&&description.length>=100){
+   const salary=posting?.baseSalary,range=salary?.value;
+   if(salary?.currency==='USD'&&range?.unitText==='YEAR'&&Number.isFinite(range.minValue)&&Number.isFinite(range.maxValue)&&range.minValue>0&&range.minValue<=range.maxValue)
+    description+='\nAnnual base salary: $'+range.minValue+' - $'+range.maxValue+' USD';
+  }
   if(description.length<100)throw Error('Could not find a complete job description. Open the job details page and try again.');
   if(description.length>LIMIT)throw Error('The job description is too large to process safely. Nothing was sent.');
   const organization=posting?.hiringOrganization;
