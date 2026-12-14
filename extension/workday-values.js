@@ -40,15 +40,19 @@ export function formerEmployee(label,profile,names){
  return worked?null:'No';
 }
 
-export function privacyConsent(label){
- return /^(?:yes, )?i (?:have read|acknowledge|accept|agree)\b[^.]*\bprivacy (?:notice|policy|statement)\b/i.test(label.trim())&&
-  !/market|newsletter|alert|talent (?:pool|community)|future (?:role|job|opportunit)|third part|contact me|terms/i.test(label);
+// Agreements an application cannot proceed without. Anything that signs away
+// more than that stays with the applicant.
+export function requiredAgreement(label){
+ const text=label.replace(/\s*\*+\s*$/,'').replace(/\s+/g,' ').trim();
+ return /^(?:yes[,.]? )?(?:by (?:checking|ticking|selecting) this box,? )?i (?:have read|acknowledge|accept|agree|consent|certify|confirm|understand|declare|attest)\b/i.test(text)&&
+  /privacy|terms|conditions|data protection|personal (?:data|information)|\b(?:true|accurate|correct)\b/i.test(text)&&
+  !/market|newsletter|job alerts?|talent (?:pool|community|network)|(?:future|other) (?:role|job|position|opportunit)|third[- ]part|contact me|promotion|sms|text message|whatsapp|background (?:check|screening|investigation)|drug|arbitrat|waiv|non[- ]?compet/i.test(text);
 }
 
 export function standardAnswer(field,profile,context={}){
  const label=field.label.toLowerCase().replace(/[’]/g,"'").replace(/\s*\((?:optional|required)\)/g,'').trim();
  const text=value=>value?{value}:null;
- if(field.type==='checkbox'&&privacyConsent(field.label))return {check:true};
+ if(field.type==='checkbox'&&requiredAgreement(field.label))return {check:true};
  if(field.section==='work'){
   const role=profile.workHistory?.[field.index];
   if(!role)return null;

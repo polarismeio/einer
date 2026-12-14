@@ -219,11 +219,7 @@ try{
  assert.deepEqual(await value('Will you now or in the future require sponsorship for employment visa status?'),['No']);
  assert.deepEqual(await value('Are you legally authorized to work in Spain?'),['Select One']);
  await job.evaluate(()=>{document.querySelectorAll('[aria-haspopup]')[1].textContent='Yes';});
- await apply(/Voluntary Disclosures: fill in Yes, I have read and consent to the terms/);
- assert.deepEqual(await value('Gender'),['Male']);
- assert.deepEqual(await value('I have read the Privacy Notice'),['true']);
- assert.deepEqual(await value('Yes, I have read and consent to the terms and conditions'),['false']);
- await job.evaluate(()=>{document.querySelectorAll('input[type=checkbox]')[1].checked=true;});
+ // Both required agreements are accepted, so this press runs through to Review.
  await apply(/Review your application/);
  // Every click in the run was real browser input, not a script call.
  assert.deepEqual((await log()).filter(x=>x.startsWith('untrusted')),[]);
