@@ -3,9 +3,9 @@ import {settledForm} from './form-progress.js';
 // anything only the applicant can do, and never presses Submit.
 import './vendor/phone.js';
 import {cachedProfiles} from './store.js';
-import {applicationRequest,requireAccess,tailoringRequest,workdayLink} from './backend.js';
+import {applicationRequest,requireAccess,resumeRequest,tailoringRequest,workdayLink} from './backend.js';
 import {answersFor,category,mapQuestions} from './questions.js';
-import {localResume,waitForDownload} from './local-resume.js';
+import {localResume,waitForDownload,workdayResumeKey} from './local-resume.js';
 import {safeName,checkTailoredFile} from './tailored-file.js';
 import {workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
@@ -59,7 +59,7 @@ function startResume(job,profile){
   .then(task=>({task}),error=>({error}));
 }
 
-async function tailoredFile(generation,profile,job,progress){
+async function tailoredFile(generation,profile,job,progress,owner,cacheKey){
  const {task,error}=await generation;
  if(error)throw error;
  let state=task;
@@ -71,18 +71,22 @@ async function tailoredFile(generation,profile,job,progress){
   state=await tailoringRequest('/status',{id:task.id});
  }
  if(state.state!=='complete'||state.id!==task.id)throw Error('The resume is still processing. Press Apply again shortly.');
- const identity=await requireAccess();
  const file=checkTailoredFile(await tailoringRequest('/download',{id:task.id}),profile);
+ if((await requireAccess()).email!==owner)throw Error('The account changed. Press Apply again.');
+ const metadata={taskId:task.id,jobUrl:job.url,cacheKey,savedAt:Date.now()};
  // A local copy is a convenience; attaching does not depend on it.
  try{
   if(await chrome.permissions.contains({permissions:['downloads']})){
    const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+task.id.slice(0,12);
    const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+file.name,saveAs:false,conflictAction:'uniquify'});
    const downloaded=await waitForDownload(downloadId);
-   file.savedAt=Date.now();
-   await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,jobUrl:job.url});
+   Object.assign(metadata,{downloadId,downloadPath:downloaded.filename});
   }
- }catch{/* Keep going with the upload. */}
+ }catch{/* The extension can still save the PDF when Downloads is unavailable. */}
+ try{
+  await localResume(owner,file.id,{...file,...metadata});
+  await chrome.storage.local.set({[cacheKey]:file.id});
+ }catch{/* A full local cache should not block this application. */}
  return file;
 }
 
@@ -245,7 +249,6 @@ async function start({tabId,url,profileId}){
  if(pending.has(tabId))throw Error('Workday is already opening.');
  pending.add(tabId);
  cancelledInputs.delete(tabId);
- let prepared=prior?.posting===posting&&prior.profileId===profileId&&prior.expires>Date.now()?prior.prepared:null;
  const steps=prior?.posting===posting&&prior.profileId===profileId&&prior.expires>Date.now()?prior.steps||[]:[];
  const record=async (status,busy=false,saved)=>{
   if(saved){
@@ -254,7 +257,7 @@ async function start({tabId,url,profileId}){
    if(index<0)steps.push(entry);
    else steps[index]=entry;
   }
-  await chrome.storage.session.set({[key]:{posting,profileId,prepared,steps,status,busy,expires:Date.now()+(busy?240000:1800000)}});
+  await chrome.storage.session.set({[key]:{posting,profileId,steps,status,busy,expires:Date.now()+(busy?240000:1800000)}});
   return status;
  };
  const finish=async status=>{
@@ -276,16 +279,19 @@ async function start({tabId,url,profileId}){
    if(!job)throw Error('Start from the job posting so Einer can read its description.');
    if((await requireAccess()).email!==owner)throw Error('The account changed. Press Apply again.');
    if(!pdf){
-    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([profile,job])));
-    const fingerprint=btoa(String.fromCharCode(...new Uint8Array(digest)));
-    if(prepared?.fingerprint===fingerprint){
-     const cached=await localResume(owner,prepared.id).catch(()=>null);
-     if(prepared.savedAt&&cached?.jobUrl===posting&&cached.savedAt===prepared.savedAt)pdf=checkTailoredFile(cached,profile);
+    const template=(await resumeRequest()).file;
+    const cacheKey=await workdayResumeKey(owner,profile,job,template);
+    const id=(await chrome.storage.local.get(cacheKey))[cacheKey];
+    if(id){
+     const cached=await localResume(owner,id).catch(()=>null);
+     if(cached?.cacheKey===cacheKey&&cached.id===id&&cached.jobUrl===posting){
+      try{pdf=checkTailoredFile(cached,profile);}catch{/* Regenerate a damaged copy. */}
+     }
     }
-    if(!pdf){
+    if(pdf)await record('Using your saved résumé for this job…',true);
+    else{
      await record('Preparing your tailored résumé before applying…',true);
-     pdf=await tailoredFile(startResume(job,profile),profile,job,message=>record(message,true));
-     prepared={fingerprint,id:pdf.id,savedAt:pdf.savedAt};
+     pdf=await tailoredFile(startResume(job,profile),profile,job,message=>record(message,true),owner,cacheKey);
     }
    }
    const tab=await chrome.tabs.get(tabId);

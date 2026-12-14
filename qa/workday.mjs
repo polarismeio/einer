@@ -18,7 +18,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
-  if(path==='/drive/resume')return {connected:false,file:null};
+  if(path==='/drive/resume')return {connected:true,file:{id:'fixture-template'}};
   if(path==='/applications/preferences')return {};
   if(path==='/gmail/workday-link'){
    const ask=JSON.parse(file);
@@ -248,7 +248,7 @@ async function run(){
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
  if(process.env.EINER_IMPORT_TEST){
-  await job.evaluate(()=>{
+  const installImport=page=>page.evaluate(()=>{
    window.events=[];
    document.addEventListener('click',e=>{
     const label=e.target.textContent;
@@ -291,6 +291,7 @@ async function run(){
     }
    },true);
   });
+  await installImport(job);
   await job.bringToFront();
   await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
@@ -317,6 +318,27 @@ async function run(){
   await job.waitForFunction(()=>document.querySelector('h2')?.textContent==='Review',null,{timeout:35000});
   assert.deepEqual(await job.evaluate(()=>window.events),['Apply','Autofill with Resume','Test Candidate.pdf','%PDF-1.4 fixture resume','Continue']);
   assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#submit-application').disabled),null,{polling:100});
+  await worker.evaluate(async()=>{
+   globalThis.failGeneration=true;
+   const keys=Object.keys(await chrome.storage.session.get(null)).filter(k=>k.startsWith('workday:'));
+   await chrome.storage.session.remove(keys);
+  });
+  const reopened=await c.newPage();
+  await reopened.route('**/*',r=>r.fulfill({contentType:'text/html',body}));
+  await reopened.addInitScript(`addEventListener('DOMContentLoaded',${fixture})`);
+  await reopened.goto(url+'&source=retry');
+  await installImport(reopened);
+  await reopened.bringToFront();
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa'&&d.querySelector('#form-status').textContent.includes('Apply prepares');
+  }),null,{polling:100,timeout:15000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  await reopened.waitForFunction(()=>document.querySelector('h2')?.textContent==='Review',null,{timeout:35000});
+  assert.deepEqual(await reopened.evaluate(()=>window.events),await job.evaluate(()=>window.events));
+  assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,1);
+  console.log('PASS: reused identical PDF bytes in a new tab without session state, generation or another download.');
   console.log('PASS: generated PDF before Apply, used Autofill with Resume, and reached Review without another upload.');
   return;
  }

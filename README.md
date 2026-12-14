@@ -99,6 +99,8 @@ Einer then:
 6. For **How did you hear about us?**, Einer types **LinkedIn** and presses Enter in searchable fields. It selects only an exact match and keeps existing answers.
 7. Stops at **Review**, where Einer shows its own **Submit** button. Review the application on Workday, then press it to send. Einer never submits without that press.
 
+When you reopen a Workday posting in the same Chrome profile, Einer checks its local PDF cache before generating a résumé. A match requires the same Astra account, profile data, posting content and selected template ID. Template modification time and version are checked when available. A different tracking query does not invalidate the match. Files in Downloads alone cannot establish which job and profile they belong to.
+
 On **My Experience**, check the imported history for omissions. Einer only tidies bullet spacing and excess blank lines in existing role descriptions. It never adds jobs or fills missing employment details. Check imported roles, dates and employers before submitting. Education still uses the selected profile.
 
 Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.
