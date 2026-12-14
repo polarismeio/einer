@@ -105,6 +105,8 @@ When you reopen a Workday posting in the same Chrome profile, Einer checks its l
 
 On **My Experience**, check the imported history for omissions. Einer tidies role descriptions and fills required blanks from the work history extracted from your LinkedIn PDF. It matches each existing row by company, title and dates, independent of row order. If a match is ambiguous, complete the indicated field on Workday and press **Apply** again. Einer never adds jobs. Check imported roles, dates and employers before submitting. Einer matches education by school, dates and field of study. When a later row repeats a completed school with only its name filled, review the possible duplicate in the panel. **Remove duplicate Education 2** uses the Delete control on that Workday row. Confirm on Workday if prompted and press **Apply** again. The saved profile stays unchanged.
 
+Under **Profile → Application answers**, Language defaults to English with the fluency box checked and reading, speaking and writing set to Fluent. Clear Language to skip this section. Workday uses the matching language row or adds one when needed. Existing choices are preserved.
+
 In **Profile → Edit**, enter **Postal / ZIP code** below City. Einer keeps leading zeros, spaces and hyphens and uses the saved value for ZIP, postcode and postal code questions.
 
 Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.

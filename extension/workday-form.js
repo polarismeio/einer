@@ -218,8 +218,8 @@
 
  // ---- application steps ----
  const sectionKind=text=>{
-  const match=plain(text).match(/^(work experience|education|websites?)(?: (\d+))?$/);
-  return match&&{section:match[1]==='work experience'?'work':match[1]==='education'?'education':'website',number:Number(match[2]||0)};
+  const match=plain(text).match(/^(work experience|education|languages?|websites?)(?: (\d+))?$/);
+  return match&&{section:match[1]==='work experience'?'work':match[1]==='education'?'education':match[1].startsWith('language')?'language':'website',number:Number(match[2]||0)};
  };
  function headingOf(node){
   const ids=(node.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean);
@@ -325,7 +325,7 @@
  function sections(){
   const result={};
   for(const button of shown('button')){
-   if(!/^add( another)?$/i.test(clean(button.innerText))&&button.dataset.automationId!=='add-button')continue;
+   if(!/^add( another)?( language)?$/i.test(clean(button.innerText))&&button.dataset.automationId!=='add-button')continue;
    for(let node=button.parentElement;node&&node!==document.body;node=node.parentElement){
     const found=sectionKind(headingOf(node));
     if(!found)continue;
@@ -423,7 +423,7 @@
    if(duplicate)item.duplicate=duplicate.info;
   }
   const checklist=items.filter(f=>f.required&&f.label).map(f=>{
-   const section={work:'Work experience',education:'Education',website:'Website'}[f.section];
+   const section={work:'Work experience',education:'Education',website:'Website',language:'Language'}[f.section];
    const label=section?section+' '+(f.index+1)+' · '+f.label:f.label;
    return {label,complete:!!f.value&&!f.invalid,...(f.duplicate&&{duplicate:f.duplicate})};
   });
@@ -447,6 +447,8 @@
    !el.closest('[aria-disabled="true"],:disabled,[aria-hidden="true"]')&&!el.querySelector('input:disabled'))||null;
   const exact=only(text=>text===want);
   if(exact)return exact;
+  if(key==='language')return null;
+  if(key==='languageLevel')return only(text=>text.replace(/^(?:level )?\d+\s*[-:.–]\s*/,'').replace(/ proficiency$/,'')===want);
   if(want==='decline')return only(text=>/(do not|don't|choose not to|prefer not|decline|not wish)/.test(text));
   if(key==='annualSalary'){
    const amount=Number(want);

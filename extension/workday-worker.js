@@ -9,7 +9,7 @@ import {localResume,waitForDownload,workdayResumeKey} from './local-resume.js';
 import {safeName,checkTailoredFile} from './tailored-file.js';
 import {sameWorkdayJob,workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
-import {disabilityChoice,educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
+import {languageKey,languageRow,disabilityChoice,educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
 import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-input.js';
 
 const pending=new Set();
@@ -155,6 +155,45 @@ async function questionAnswers(fields,profile,job){
  return answers.map(answer=>({id:answer.id,instruction:{value:answer.value,key:mapping.get(answer.label)||category(answer.label)}}));
 }
 
+async function fillLanguage(tabId,profile,scan,progress){
+ const prefs=profile.applicationAnswers||{};
+ const language=(prefs.language??'English').trim();
+ if(!language)return scan;
+ const refresh=async()=>{
+  await sleep(300);
+  const next=await page(tabId,'scan');
+  if(next.step!==scan.step)throw Error('Workday changed steps. Check the current page and press Apply again.');
+  return next;
+ };
+ let row=languageRow(scan.fields,language);
+ if(!row&&scan.sections.language){
+  if(scan.fields.some(f=>languageKey(f)==='language'&&!f.value))return scan;
+  await progress();
+  if(!await page(tabId,'add','language'))return refresh();
+  scan=await refresh();
+  row=languageRow(scan.fields,language);
+ }
+ if(!row)return scan;
+ if(!row.value&&!row.unavailable){
+  await progress();
+  await page(tabId,'fill',row.id,{value:language,key:'language'});
+  scan=await refresh();
+ }
+ for(const key of ['languageFluent','languageRead','languageSpeak','languageWrite']){
+  row=languageRow(scan.fields,language);
+  if(!row?.value)break;
+  const field=scan.fields.find(f=>f.index===row.index&&languageKey(f)===key);
+  if(!field||field.value||field.unavailable)continue;
+  const checkbox=key==='languageFluent';
+  const value=prefs[key]??(checkbox?true:'Fluent');
+  if(!value)continue;
+  await progress();
+  await page(tabId,'fill',field.id,checkbox?{check:true}:{key:'languageLevel',value});
+  scan=await refresh();
+ }
+ return scan;
+}
+
 async function fillStep(tabId,profile,job,context,scan,progress){
  const schools=Math.min(profile.education?.length||0,5);
  const educationCount=()=>Math.max(scan.sections.education.count,new Set(scan.fields.filter(f=>f.section==='education').map(f=>f.index)).size);
@@ -162,6 +201,8 @@ async function fillStep(tabId,profile,job,context,scan,progress){
   if(!await page(tabId,'add','education'))break;
   scan=await page(tabId,'scan');
  }
+ if(scan.sections.language||scan.fields.some(f=>f.section==='language'))
+  scan=await fillLanguage(tabId,profile,scan,progress);
  // Only a fresh application with no restored answers may replace site defaults.
  const useDefaults=context.fresh&&!scan.fields.some(f=>f.value&&!/^(country|country phone code|phone country code|phone device type)$/i.test(f.label));
  const information=/^my information$/i.test(scan.step);

@@ -2,7 +2,11 @@ import {residencyStates,contractScope,serializeContractScope} from './questions.
 import {applicationRequest} from './backend.js';
 
 const binary=['Yes','No'];
+const levels=['Fluent','Advanced','Intermediate','Basic','Native'];
 const fields=[
+ ['languageRead','Reading proficiency',levels],
+ ['languageSpeak','Speaking proficiency',levels],
+ ['languageWrite','Writing proficiency',levels],
  ['usPerson','U.S. person (export controls)',binary],
  ['citizenship','U.S. citizen',binary],
  ['age18','Are you 18 years of age or older?',binary],
@@ -27,7 +31,7 @@ export function setupAnswers(container){
   const label=document.createElement('label'),select=document.createElement('select');
   select.id='answer-'+key;
   label.htmlFor=select.id;label.className='field';label.textContent=title;
-  const initial=key==='workArrangement'?'Remote':['usPerson','citizenship','age18','highSchoolDiploma','workAuthorization'].includes(key)?'Yes':['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
+  const initial=choices===levels?'Fluent':key==='workArrangement'?'Remote':['usPerson','citizenship','age18','highSchoolDiploma','workAuthorization'].includes(key)?'Yes':['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
   const values=new Set([initial,'',...choices]);
   for(const value of values){
    const caption=key==='residencyState'&&value?residencyStates.get(value):display(value);
@@ -36,6 +40,8 @@ export function setupAnswers(container){
   selects.set(key,select);
   container.append(label,select);
  }
+ const language=document.getElementById('answer-language');
+ const fluent=document.getElementById('answer-languageFluent');
  const referral=document.getElementById('answer-referral');
  const compensation=document.getElementById('answer-compensation');
  const contracts=document.getElementById('contract-na');
@@ -63,6 +69,8 @@ export function setupAnswers(container){
   reset(){revision++;pending=null;},
   load(profile={}){
    const version=++revision;
+   language.value=profile.applicationAnswers?.language??'English';
+   fluent.checked=profile.applicationAnswers?.languageFluent??true;
    referral.value=profile.applicationAnswers?.referral??'N/A';
    compensation.value=profile.applicationAnswers?.compensation??'';
    const scope=contractScope(profile);
@@ -95,7 +103,7 @@ export function setupAnswers(container){
    const raw=compensation.value.trim();
    if(raw&&!/^\$?(?:[1-9]\d{0,8}|[1-9]\d{0,2}(?:,\d{3}){1,2})$/.test(raw))
     throw Error('Enter annual base pay in whole US dollars, such as 150000.');
-   return {referral:referral.value.trim(),compensation:raw.replace(/[$,]/g,''),...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA};
+   return {language:language.value.trim(),languageFluent:fluent.checked,referral:referral.value.trim(),compensation:raw.replace(/[$,]/g,''),...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA};
   }
  };
 }

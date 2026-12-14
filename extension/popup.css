@@ -174,3 +174,5 @@ body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-r
 #usage-refresh { color: var(--green); border: 1px solid var(--line); border-radius: 6px; background: white; padding: 5px 8px; }
 
 .form-field .remove-duplicate { display:block; margin-top:6px; font-size:12px; color:#9c2d22; background:transparent; border:1px solid currentColor; border-radius:6px; padding:6px 9px; }
+
+.language-fluent { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
