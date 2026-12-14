@@ -20,7 +20,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/questions'){globalThis.asked=JSON.parse(file).questions;return {answers:['I enjoy working with teams to build reliable software.']};}
   if(path==='/applications/map-questions')return {keys:JSON.parse(file).labels.map(()=> 'manual')};
   if(path==='/applications/compensation'&&JSON.parse(file).description.includes('225000 - $275000'))return {midpoint:250000};
-  if(path==='/resume/tailor')return {id:'task',state:'complete'};
+  if(path==='/resume/tailor'){globalThis.starts=(globalThis.starts||0)+1;return {id:'task',state:'complete'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   throw Error('Unexpected fixture API '+path);
  }
@@ -38,7 +38,7 @@ try{
  ${entry('_systemfield_name','Name','<input required>')}
  ${entry('_systemfield_email','Email','<input type="email" value="existing@example.test"><input name="communicationConsent" type="radio">')}
  ${entry('_systemfield_location','Location','<input role="combobox" aria-controls="cities"><div id="cities"></div>')}
- ${entry('_systemfield_resume','Resume','<div><input type="file" id="_systemfield_resume"><span id="filename"></span></div>')}
+ ${entry('_systemfield_resume','Resume','<div><input type="file" id="_systemfield_resume"><span>Accepted files: .pdf, .docx</span><span id="filename"></span></div>')}
  ${entry('cover','Cover letter','<input type="file" id="cover">')}
  ${entry('motivation','What Excites You About This Role?','<textarea required></textarea>')}
  ${radios('availability','When can you start?',['2-4 weeks','1–2 weeks','Immediately'])}
@@ -76,14 +76,18 @@ try{
  assert.equal(job.url(),start);
  assert(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#submit-application').hidden));
  await ui.evaluate(()=>{const p=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));p.chrome.permissions.request=async()=>true;p.document.querySelector('#apply').click()});
- let result;
- for(let i=0;i<100;i++){
-  await job.waitForTimeout(150);
-  result=await worker.evaluate(async id=>(await chrome.storage.session.get('tailor-result:'+id))['tailor-result:'+id],tabId);
-  if(result&&result.status!=='running')break;
+ async function waitForApply(){
+  let result;
+  for(let i=0;i<100;i++){
+   await job.waitForTimeout(150);
+   result=await worker.evaluate(async id=>(await chrome.storage.session.get('tailor-result:'+id))['tailor-result:'+id],tabId);
+   if(result&&result.status!=='running')break;
+  }
+  assert(result,'Apply did not start');
+  assert.equal(result.status,'complete',result.message);
+  return result;
  }
- assert(result,'Apply did not start');
- assert.equal(result.status,'complete',result.message);
+ const result=await waitForApply();
  assert.equal(job.url(),application);
  assert.equal(result.url,application);
  assert.equal(await job.locator('[data-field-path=_systemfield_name] input').inputValue(),'Jane Test');
@@ -98,5 +102,21 @@ try{
  assert.equal(await job.locator('input[name=gender]').first().isChecked(),true);
  assert.match(await job.locator('textarea').inputValue(),/reliable software/);
  assert.deepEqual(await job.locator('input[type=file]').evaluateAll(nodes=>nodes.map(el=>el.files.length)),[0,1,0]);
+ // A restored draft may display the uploaded file without a native File object.
+ await job.reload();
+ await job.evaluate(()=>{
+  document.querySelector('#filename').textContent='Restored.pdf';
+  document.querySelector('[data-field-path=_systemfield_name] input').value='Saved name';
+  document.querySelector('textarea').value='Existing written answer';
+ });
+ await worker.evaluate(tabId=>chrome.storage.session.remove('tailor-result:'+tabId),tabId);
+ await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#apply').disabled),null,{polling:100});
+ await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+ await waitForApply();
+ assert.equal(await job.locator('#filename').textContent(),'Restored.pdf');
+ assert.equal(await job.locator('textarea').inputValue(),'Existing written answer');
+ assert.equal(await job.locator('[data-field-path=_systemfield_name] input').inputValue(),'Saved name');
+ assert.equal(await job.locator('input[type=number]').inputValue(),'250000');
+ assert.equal(await worker.evaluate(()=>globalThis.starts),1);
  console.log('PASS: Ashby Apply, location, profile, choices, compensation, draft and isolated resume selection.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

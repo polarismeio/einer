@@ -117,6 +117,7 @@
 
  // Which screen is this? Read-only.
  function gate(){
+  if(sent())return 'submitted';
   const passwords=shown('input[type="password"]');
   if(passwords.length>=2)return shown('[data-automation-id="errorMessage"],[role="alert"]').some(el=>/already (exists|in use|registered)/i.test(el.innerText))?'exists':'register';
   const text=clean(document.body?.innerText);
@@ -273,7 +274,8 @@
    const invalid=box.matches('[aria-invalid="true"]')||!!box.querySelector('[aria-invalid="true"]')||
     !!info.control.validity&&!info.control.validity.valid&&info.type==='text'||
     shown('[data-automation-id="errorMessage"],[data-automation-id="inputAlert"]',box).length>0;
-   return [{invalid,id:box.dataset.einerField,label:label.replace(/\s*\*+\s*$/,''),type:info.type,required,value:valueOf(info),
+   const unavailable=info.control.matches(':disabled,[aria-disabled="true"]')||(info.type==='text'&&info.control.readOnly);
+   return [{invalid,unavailable,id:box.dataset.einerField,label:label.replace(/\s*\*+\s*$/,''),type:info.type,required,value:valueOf(info),
     maxLength:info.control.maxLength>0?info.control.maxLength:0,multiline:info.control.tagName==='TEXTAREA',...sectionOf(box)}];
   });
  }
@@ -305,7 +307,8 @@
    return {label,complete:!!f.value&&!f.invalid};
   });
   const resumeId=items.some(f=>f.type==='file')?resumeTarget()?.key:null;
-  return {step,checklist,resumeId,review:/^review\b/i.test(step)||plain(next?.innerText)==='submit',
+  const loading=(!items.length&&!/^review/i.test(step)&&!ready()&&!Object.keys(sections()).length)||!!shown('main [aria-busy="true"],[data-automation-id="loadingIndicator"],[data-automation-id="file-upload-progress"]').length;
+  return {step,checklist,resumeId,loading,review:/^review\b/i.test(step)||plain(next?.innerText)==='submit',
    signature:step+'|'+items.map(f=>f.label).join('|'),fields:items,
    errors:shown('[data-automation-id="errorMessage"],[data-automation-id="inputAlert"]').map(el=>clean(el.innerText)).filter(Boolean).slice(0,6),
    sections:Object.fromEntries(Object.entries(sections()).map(([key,value])=>[key,{count:value.count}]))};
@@ -381,13 +384,13 @@
   return await waitFor(()=>kind==='source'?selected():valueOf(info))?'filled':'failed';
  }
 
- // Existing answers stay, unless the instruction explicitly replaces a default.
+ // Recheck before writing in case Workday restored an answer after the scan.
  async function fill(id,instruction){
   const box=document.querySelector('[data-einer-field="'+CSS.escape(id)+'"]');
   const info=box&&describe(box);
   if(!info)return 'failed';
   const current=valueOf(info);
-  if(current&&!instruction.replace)return 'kept';
+  if((current&&current!==instruction.defaultValue)||info.control.matches(':disabled,[aria-disabled="true"]')||(info.type==='text'&&info.control.readOnly))return 'kept';
   if(info.type==='text'){
    let value=String(instruction.value??'');
    if(info.control.maxLength>0&&value.length>info.control.maxLength&&instruction.key==='annualSalary')return 'unmatched';
@@ -409,6 +412,7 @@
    }
    for(const part of info.dates){
     const name=part.dataset.automationId.match(/dateSection(Month|Day|Year)/)[1];
+    if(part.value.trim())continue;
     await write(part,String(name==='Month'?instruction.month:name==='Year'?instruction.year:instruction.day));
    }
    await wait(100);
@@ -416,7 +420,6 @@
   }
   if(info.type==='file')return 'kept';
   if(instruction.value===undefined)return 'unmatched';
-  if(instruction.replace&&plain(current)===plain(instruction.value))return 'kept';
   return choose(info,instruction.value,instruction.key);
  }
 

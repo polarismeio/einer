@@ -35,7 +35,7 @@ try{
  await ui.locator('#resume-folder').click();
  await ui.waitForFunction(()=>globalThis.chosenUrl?.includes('allow_folder_selection=true'));
  assert.equal(await ui.locator('#resume-download,#resume-attach').count(),0);
- await ui.locator('#resume-controls').screenshot({path:process.cwd()+'/docs/screenshots/resume-template.png'});
+ if(!process.env.EINER_SKIP_SCREENSHOTS)await ui.locator('#resume-controls').screenshot({path:process.cwd()+'/docs/screenshots/resume-template.png'});
  await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane',email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
  await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['greenhouse-form.js']}),tabId);
@@ -53,7 +53,7 @@ try{
  let result=await failure;assert(!result.ok);assert.match(result.error,/Fixture generation failure/);assert.equal(await job.locator('#first_name').inputValue(),'Jane');
  await worker.evaluate(()=>globalThis.mode='invalid');result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),message);assert.match(result.error,/Invalid generated resume/);
  await job.locator('#resume').setInputFiles({name:'Existing.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-existing')});
- const before=await worker.evaluate(()=>globalThis.starts);result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),message);assert.match(result.error,/already attached/);assert.equal(await worker.evaluate(()=>globalThis.starts),before);
+ const before=await worker.evaluate(()=>globalThis.starts);result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),message);assert(result.ok,result.error);assert.equal(await worker.evaluate(()=>globalThis.starts),before);
  await job.locator('#resume').setInputFiles([]);
  const waitForStart=async count=>{
   for(let i=0;i<200;i++){
@@ -83,6 +83,13 @@ try{
  assert.equal(await job.locator('#cover').evaluate(el=>el.files.length),0);
  assert.equal((await worker.evaluate(()=>chrome.downloads.search({})))[0].state,'complete');
  assert.equal(await job.evaluate(()=>window.upload),'%PDF-fixture');
+ const starts=await worker.evaluate(()=>globalThis.starts);
+ await job.locator('#first_name').fill('Manual edit');
+ result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),message);
+ assert(result.ok,result.error);
+ assert.equal(await worker.evaluate(()=>globalThis.starts),starts);
+ assert.equal(await job.locator('#first_name').inputValue(),'Manual edit');
+ assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,1);
  // Another job, identical profile name and PDF size, different bytes.
  await job.goto('https://job-boards.greenhouse.io/example/jobs/2');
  await job.evaluate(()=>{document.querySelector('h1').textContent='Developer at Example';});

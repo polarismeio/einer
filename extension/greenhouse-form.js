@@ -392,11 +392,10 @@
       if(!validRequest(request,version))break;
       const el=elements.get(item.id);
       if(!el||!controls().includes(el)||!describe(el).automatic||typeof item.value!=='string'||!item.value.trim()||item.value.length>2048)continue;
-      const own=filled.get(el), current=selected(el), description=describe(el), key=description.kind;
+      const current=selected(el), description=describe(el), key=description.kind;
       const previous=partial.get(el);
       const resume=request.background&&previous?.runId===request.runId&&previous?.token===current.token&&previous?.value===item.value;
-      if(current.token&&!resume&&(!own?.token||current.token!==own.token))continue;
-      if(request.background&&own?.token&&own.token===current.token&&own.value===item.value&&own.owner===request.owner)continue;
+      if(!resume&&description.occupied)continue;
       if(educationKinds.has(key)&&key!=='institution') {
         const school=controls().find(e=>kind(e,label(e))==='institution'&&indexOfEducation(e,'institution')===description.educationIndex);
         if(school&&selected(school).text&&!institutionNames(item.institution||'').some(name=>normalize(name)===normalize(selected(school).text))) {
@@ -643,9 +642,19 @@
         (visible(el)||[...el.labels||[]].some(visible)||visible(el.parentElement));
     });
   }
+  function resumeWidgetState(){
+    const widgets=roots().flatMap(form=>[...form.querySelectorAll(ashby?
+      '[data-field-path="_systemfield_resume"]':'.file-upload[aria-labelledby="upload-label-resume"]')]).filter(visible);
+    const uploading=widgets.some(box=>[...box.querySelectorAll('[role="progressbar"],[aria-busy="true"]')].some(visible));
+    const attached=widgets.some(box=>ashby?
+      [...box.querySelectorAll('span,a,div,button')].some(el=>visible(el)&&
+        /^(?!(?:accepted|supported|allowed|upload|file types)\b).+\.(pdf|docx?|rtf|txt)$/i.test(el.innerText.trim()))&&!box.querySelector('[aria-invalid="true"],[data-highlight="negative"]'):
+      [...box.querySelectorAll('.file-upload__filename')].some(el=>visible(el)&&clean(el.innerText)));
+    return {uploading,attached};
+  }
   function resumeScan() {
     reset();
-    return {url:pageUrl,documentKey,fields:resumeInputs().map(el=>{
+    return {url:pageUrl,documentKey,...resumeWidgetState(),fields:resumeInputs().map(el=>{
       let id=ids.get(el);if(!id){id=String(++sequence);ids.set(el,id);elements.set(id,el);}
       return {id,label:label(el),accept:el.accept,filename:el.files?.[0]?.name||'',
         resumeWidget:el.id==='resume'&&!!el.closest('.file-upload[aria-labelledby="upload-label-resume"]')};
@@ -655,7 +664,8 @@
     reset();
     const el=elements.get(request.id),file=request.file;
     if(request.url!==pageUrl||request.documentKey!==documentKey||!el||!resumeInputs().includes(el))throw Error('The resume field changed. Scan the page again.');
-    if(el.files?.length)throw Error('A file is already selected. Remove it on the page before attaching another.');
+    const state=resumeWidgetState();
+    if(state.uploading||state.attached||el.files?.length)throw Error('A file is already selected. Remove it on the page before attaching another.');
     const types=['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
     if(!file||!types.includes(file.mimeType)||typeof file.name!=='string'||!file.name||file.name.length>160||/[\\/\x00-\x1f]/.test(file.name)||typeof file.base64!=='string'||file.base64.length>7*1024*1024)throw Error('Invalid resume file.');
     const accept=el.accept.toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
