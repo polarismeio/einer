@@ -107,23 +107,33 @@
  }
 
  async function press(label){
-  const want=plain(label);
-  if(want==='create account'&&shown('[data-automation-id="createAccountSubmitButton"]').some(el=>el.matches(':disabled,[aria-disabled="true"]')))return false;
+  const want=plain(label),area=accountArea();
+  if(want==='create account'&&shown('[data-automation-id="createAccountSubmitButton"]',area).some(el=>el.matches(':disabled,[aria-disabled="true"]')))return false;
   // Workday lays a click filter over its submit buttons; the filter is the real target.
-  const target=shown('[data-automation-id="click_filter"]').find(el=>plain(el.getAttribute('aria-label'))===want)||
-   shown('button,[role="button"],a').find(el=>plain(el.innerText)===want&&!el.disabled);
+  const target=shown('[data-automation-id="click_filter"]',area).find(el=>plain(el.getAttribute('aria-label'))===want)||
+   shown('button,[role="button"],a',area).find(el=>plain(el.innerText)===want&&!el.disabled);
   if(!target)return false;
   await click(target);return true;
  }
 
+ // Workday can keep the completed import mounted behind the account dialog.
+ function accountArea(){
+  const dialogs=shown('dialog[open],[role="dialog"]').filter(el=>
+   shown('input[type="password"]',el).length||shown('button,a,[role="button"],[role="link"]',el)
+    .some(control=>/^(sign in with e-?mail( address)?|create account)$/.test(plain(control.innerText||control.getAttribute('aria-label')))));
+  return dialogs.at(-1)||document;
+ }
+
  // Which screen is this? Read-only.
  function gate(){
-  const passwords=shown('input[type="password"]');
+  const passwords=shown('input[type="password"]',accountArea());
   if(passwords.length>=2)return shown('[data-automation-id="errorMessage"],[role="alert"]').some(el=>/already (exists|in use|registered)/i.test(el.innerText))?'exists':'register';
   if(!passwords.length&&shown('[data-automation-id="applyManually"]').length)return 'other';
   const text=clean(document.body?.innerText);
   if(/verify your (account|email)|verification (email|link) (has been )?sent|sent (you )?(an? )?(account )?verification|check your email to (verify|activate)/i.test(text))return 'verify';
   if(passwords.length===1)return 'signin';
+  if(accountArea()!==document||shown('[data-automation-id="createAccountLink"]').length||
+     shown('button,a,[role="button"]').some(el=>/^sign in with e-?mail( address)?$/.test(plain(el.innerText))))return 'other';
   if(importArea())return 'import';
   // The account screens have a progress bar too, so only the step footer counts.
   if(shown(nextSelector).length)return 'application';
@@ -142,7 +152,7 @@
  }
 
  async function signIn(email,password){
-  const passwords=shown('input[type="password"]');
+  const passwords=shown('input[type="password"]',accountArea());
   if(passwords.length!==1)return false;
   const area=passwords[0].closest('form,[role="dialog"]')||document;
   const emails=shown('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"]',area);
@@ -157,14 +167,15 @@
  // Privacy validation can replace controls as the user moves between fields.
  // Resolve the current form each time and never write into locked inputs.
  function registrationFields(){
-  const passwords=shown('input[type="password"]');
+  const passwords=shown('input[type="password"]',accountArea());
   if(passwords.length!==2)return null;
   const area=passwords[0].closest('form,[role="dialog"]')||document;
   if(!area.contains(passwords[1]))return null;
   const emails=shown('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"],input[data-automation-id="emailInput"],input[name="email" i]',area);
   if(!emails.length){
    const labeled=shown('input[type="text"],input:not([type])',area).filter(el=>{
-    const names=[el.getAttribute('aria-label'),...[...el.labels||[]].map(label=>label.textContent)];
+    const refs=(el.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent);
+    const names=[el.getAttribute('aria-label'),...refs,...[...el.labels||[]].map(label=>label.textContent)];
     return names.some(name=>/^e-?mail( address)?$/.test(plain(name)));
    });
    emails.push(...labeled);
@@ -558,5 +569,5 @@
   await click(filter||button);return true;
  }
 
- globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,importStatus,importResume,continueImport,next,ready,submit};
+ globalThis.einerWorkdayForm={use,accountArea,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,importStatus,importResume,continueImport,next,ready,submit};
 })();

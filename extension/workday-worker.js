@@ -370,6 +370,7 @@ async function start({tabId,url,profileId}){
     if(action==='privacy')return await finish('Review the privacy notice on Workday. When the fields unlock, press Apply again.');
     if(action==='register'){
      if(!email)return await finish('Add an email address to this profile, then press Apply again.');
+     await record('Filling the Workday account fields…',true);
      account={password,submitted:false};
      await saveWorkdayAccount(posting,email,account);
      if(!await page(tabId,'register',email,password))return await finish('Check your email and password fields on Workday.');
