@@ -27,7 +27,7 @@ try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
  const start='https://careers.example.test/candidate/#apply/job/123';
- await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<div><h2>You are applying for Principal - Architecture</h2><div><span>*Phone No:</span><div class="intl-tel-input"><div class="selected-flag" title="United States: +1"></div><input id="phone" type="tel" maxlength=10></div></div><div><span>*Email Id:</span><input type=email></div><label>Primary tool<input id="tool"></label><button onclick="window.sent=true">Continue</button></div>'}));
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<div><h2>You are applying for Principal - Architecture</h2><div><span>*Phone No:</span><div class="intl-tel-input"><div class="selected-flag" title="United States: +1"></div><input id="phone" type="tel" maxlength=10></div></div><div><span>*Email Id:</span><input type=email></div><label>Primary tool<input id="tool"></label><label>Website<input value="already entered"></label><label>I agree to terms<input type=checkbox required></label><button onclick="window.sent=true">Continue</button></div>'}));
  await job.goto(start);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
@@ -41,6 +41,7 @@ try{
  await ui.evaluate(()=>{const p=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));p.chrome.permissions.request=async()=>true;p.document.querySelector('#apply').click()});
 
  await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent.includes('AI checked 1 · 1 answered · 1 applied'));
+ assert.deepEqual(await ui.evaluate(()=>[...chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelectorAll('#form-fields .field-state')].map(el=>el.textContent)),['✓','✓','✓','Existing','Needs review']);
  assert.equal(await job.inputValue('#tool'),'Python');
  console.log(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent));
  assert.equal(await job.inputValue('#phone'),'5125550100');

@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===2)return;
+ if(globalThis.einerControls?.version===3)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -70,7 +70,7 @@
   }
   return candidates.size===1?[...candidates][0]:null;
  }
- function fields(custom){
+ function fields(custom,inventory=false){
   const root=region(custom);
   if(!root)return null;
   const controls=[...root.querySelectorAll('input,textarea,select')].filter(el=>
@@ -88,9 +88,10 @@
    const members=check?controls.filter(x=>x.type===el.type&&x.form===el.form&&
     (el.name&&el.name===x.name||x===el||type==='checkbox'&&legend&&x.closest('fieldset,[role=group]')===group)):[el];
    members.forEach(x=>seen.add(x));
-   if(check?members.some(x=>x.checked||x.indeterminate):el.tagName==='SELECT'?
-    [...el.selectedOptions].some(o=>o.value&&!placeholder(o.text)):clean(el.value))continue;
-   if(type==='combobox'&&el.parentElement?.querySelector('[class*="singleValue"],[class*="multiValue"],[aria-selected=true]'))continue;
+   const occupied=Boolean(check?members.some(x=>x.checked||x.indeterminate):el.tagName==='SELECT'?
+    [...el.selectedOptions].some(o=>o.value&&!placeholder(o.text)):clean(el.value))||
+    Boolean(type==='combobox'&&el.parentElement?.querySelector('[class*="singleValue"],[class*="multiValue"],[aria-selected=true]'));
+   if(occupied&&!inventory)continue;
 
    const title=check&&members.length>1?legend:contextLabel(el)||clean(el.placeholder)||
     clean(el.name||el.id||(['tel','email'].includes(type)?type:'')).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ');
@@ -106,7 +107,10 @@
    const info={id:ids.get(el),type,label:title,options,...(phone&&['tel','text'].includes(type)?{dialCode:dialCode||''}:{}),required:title.includes('*')||members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
     placeholder:clean(el.placeholder).slice(0,180),section:legend.slice(0,160),help:refs(el,'aria-describedby').slice(0,400),
     limit:el.maxLength>0?Math.min(4000,el.maxLength):4000,min:el.min||'',max:el.max||''};
-   rows.push({el,info,choices,check});
+   if(inventory&&occupied){
+    rows.push({info:{id:info.id,label:title,required:info.required,occupied:true,
+     valid:members.every(x=>x.validity.valid&&x.getAttribute('aria-invalid')!=='true')}});
+   }else rows.push({el,info,choices,check});
   }
   return rows;
  }
@@ -163,5 +167,5 @@
   await wait(180);
   return el.isConnected&&verify()&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true';
  }
- globalThis.einerControls={version:2,revision:()=>revision,scan:custom=>fields(custom)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:3,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

@@ -23,13 +23,13 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
+  let customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   let checklist=[];
   function reset() {
-    customStatus='';checklist=[];
+    customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -37,21 +37,23 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function rows() { return snapshots.flatMap(s=>s.result.fields.map(field=>({...field, snapshot:s, key:s.documentId+':'+s.result.documentKey+':'+field.id}))); }
   function render(force=false) {
-    const fields=workday?checklist:rows(), profile=selected();
+    const custom=!workday&&!snapshots.length&&customFields.length>0;
+    const fields=workday?checklist:custom?customFields:rows(), profile=selected();
     const next=workday?JSON.stringify(['workday',checklist]):JSON.stringify([profile,fields.map(f=>[f.key,f.label,f.required,f.missing,f.automatic,f.status,f.owner,f.filledValue,f.message])]);
     if (!force && signature===next) return;
     signature=next;
     $('form-fields').replaceChildren(...fields.map(field=>{
-      const fromProfile=!workday&&!field.kind&&Boolean(profileKind(field));
+      const fromProfile=!custom&&!workday&&!field.kind&&Boolean(profileKind(field));
       const useSaved=fromProfile&&profileKind(field)!=='compensation';
       let value='';
-      if(!workday)value=!useSaved&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
+      if(!workday&&!custom)value=!useSaved&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
       const title=fieldLabel(field.label,field.required);
       const status=document.createElement('span');status.className='field-state';
-      const success=workday?field.complete:field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
+      const success=custom?field.status==='filled':workday?field.complete:field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
       if(success)status.textContent='✓';
+      else if(custom)status.textContent=field.status==='existing'?'Existing':field.status==='pending'?'Pending':'Needs review';
       else if(!workday)status.textContent=field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!fromProfile?'Manual':!value?'Missing':'Pending';
       if(field.missing)status.textContent=field.snapshot.result.ashby&&!field.automatic&&!fromProfile?'Review':'';
       if(workday&&!success)status.setAttribute('aria-label','Unanswered or invalid');
@@ -130,7 +132,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(choice!==prior||previous!==JSON.stringify(selected())){signature='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -163,6 +165,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
       const key=url=>{const parsed=new URL(url);parsed.hash='';return parsed.href;};
+      if(customDocument&&customDocument!==results.find(s=>s.frameId===0)?.documentId){
+        customFields=[];customStatus='';customDocument='';
+      }
       const reachable=new Set(results.filter(s=>s.frameId===0));
       let changed=true;
       while(changed){changed=false;for(const parent of reachable)for(const child of results){
@@ -188,7 +193,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     finally{scanning=false;updateButton();}
   }
   $('fill-profile').onchange=()=>{
-    customStatus='';
+    customFields=[];customStatus='';
     generation++;
     signature='';
     if(workday)checklist=[];
@@ -269,8 +274,14 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         await check();
         const [frame]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
         if(frame.result!==url)throw Error('Reopen the application.');
-        progress('Checking the company application form…');
-        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress});
+        const onFields=fields=>{
+          if(version!==generation||!hasAccess())return;
+          customDocument=frame.documentId;customFields=fields;
+          render(true);
+        };
+        onFields([]);
+        progress('Scanning application fields…');
+        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields});
         customStatus=report.message;
       }catch(error){if(version===generation)customStatus=error.message;}
       finally{
