@@ -80,7 +80,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   async function onReview(tabId){
     try{
       const target={tabId,frameIds:[0]};
-      await chrome.scripting.executeScript({target,files:['workday-form.js']});
+      await chrome.scripting.executeScript({target,files:['application-options.js','workday-form.js']});
       const [result]=await chrome.scripting.executeScript({target,func:()=>globalThis.einerWorkdayForm.ready()});
       return result?.result===true;
     }catch{return false;}
@@ -123,7 +123,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       passwordButton.hidden=true;workdayReady=false;
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
-      await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','greenhouse-form.js','verification-form.js']});
+      await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','application-options.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.

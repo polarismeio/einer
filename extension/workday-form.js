@@ -275,6 +275,8 @@
 
  // Choose the option that states the same answer. Ambiguity means no choice.
  function pick(options,value,key){
+  if(key==='currency'||key==='availability')
+   return globalThis.einerApplicationOption(key,options,el=>el.innerText||el.textContent);
   const want=plain(value);
   const texts=options.map(el=>plain(el.innerText||el.textContent));
   const only=test=>{const found=texts.map((text,i)=>test(text)?i:-1).filter(i=>i>=0);return found.length===1?options[found[0]]:null;};
@@ -292,10 +294,6 @@
    });
   }
   if(key==='jobAuthorization')return only(text=>/^yes[.!]?$/.test(text));
-  if(key==='availability'){
-   const weeks=only(text=>/^(?:in |within |after )?(?:2|two)(?:\s*\(2\))?[ -]*weeks?(?:['’]? notice| from now)?$/.test(text));
-   return weeks||only(text=>/^(?:in |within )?(?:14|fourteen) days$/.test(text));
-  }
   if(key==='gender')return only(text=>text===(want==='man'?'male':want==='woman'?'female':want));
   if(key==='veteran'&&want==='no')return only(text=>/\bnot a (protected )?veteran\b/.test(text))||only(text=>text.startsWith('no'));
   if(key==='degree'){

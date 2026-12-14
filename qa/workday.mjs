@@ -221,7 +221,8 @@ async function run(){
     ['Are you legally authorized to work in the country you are applying for?',['No','Yes']],
     ['Would you require visa sponsorship from dentsu to continue working for us?',['Yes','No']],
     ['What is your desired salary (in the currency of the country you are applying for)?',null],
-    ['What is your availability to start?',['Immediately','Two weeks','4 weeks']],
+    ['What is your availability to start?',['Available Immediately','1-2 weeks','2-4 weeks','4-6 weeks','6-8 weeks']],
+    ['Currency',['EUR','CAD','USD - US Dollar']],
     ['Desired salary',['$80,000 - $119,999','$120,000 - $150,000','$150,001 - $190,000']]
    ];
    fields.forEach(([label,choices],index)=>{
@@ -240,7 +241,7 @@ async function run(){
   });
   const result=await apply(/Ready. Review your application|Application Questions: fill in/);
   assert.match(result,/USD amount without conversion/);
-  assert.deepEqual(await job.evaluate(()=>window.saved),['Yes','No','145000','Two weeks','$120,000 - $150,000']);
+  assert.deepEqual(await job.evaluate(()=>window.saved),['Yes','No','145000','1-2 weeks','USD - US Dollar','$120,000 - $150,000']);
   console.log('PASS: authorization, sponsorship, salary, availability and salary ranges through Review.');
   return;
  }

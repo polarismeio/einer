@@ -5,6 +5,7 @@ const browser=await chromium.launch({channel:'chromium'});
 try{
  const page=await browser.newPage();
  await page.setContent('<div data-automation-id="formField-source" data-einer-field="1"><label>How Did You Hear About Us?</label><div data-automation-id="multiSelectContainer"><input data-automation-id="searchBox"></div></div>');
+ await page.addScriptTag({path:'dist/application-options.js'});
  await page.addScriptTag({path:'dist/workday-form.js'});
  const answer=standardAnswer({label:'How Did You Hear About Us?'},{});
  for(const mode of ['direct','menu','missing']){

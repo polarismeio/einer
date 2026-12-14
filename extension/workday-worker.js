@@ -24,7 +24,7 @@ const acting=new Set(['tap','press','signIn','register','fill','add','next','sub
 // Call one workday-form.js operation in the current top document.
 async function page(tabId,operation,...args){
  const target={tabId,frameIds:[0]};
- await chrome.scripting.executeScript({target,files:['workday-form.js']});
+ await chrome.scripting.executeScript({target,files:['application-options.js','workday-form.js']});
  const run=async(name,values)=>(await chrome.scripting.executeScript({target,
   func:(method,list)=>globalThis.einerWorkdayForm[method](...list),args:[name,values]}))[0]?.result;
  if(acting.has(operation)){

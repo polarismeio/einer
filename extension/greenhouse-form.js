@@ -465,6 +465,7 @@
 
   function questionMatch(key,value,options,regions=[]){
     const norm=text=>clean(text).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+    if(key==='currency'||key==='availability')return globalThis.einerApplicationOption(key,options,o=>o.text);
     if(key==='workArrangement'){
       const labels={Remote:['remote','fully remote','100 remote','remote only'],Hybrid:['hybrid'], 'On-site':['on site','onsite','in office']};
       const matches=options.filter(o=>labels[value]?.includes(norm(o.text)));
@@ -575,7 +576,7 @@
           await pause(100);
           if(!validRequest(request,version)||document.activeElement!==el)continue;
         }
-        const searchable=['city','residencyState'].includes(key)&&el.tagName==='INPUT'&&!el.readOnly;
+        const searchable=['city','residencyState','currency'].includes(key)&&el.tagName==='INPUT'&&!el.readOnly;
         if(el.getAttribute('aria-expanded')!=='true'){
           const toggle=shell(el)?.querySelector('button[aria-label="Toggle flyout"]');
           if(toggle)toggle.click();

@@ -77,6 +77,10 @@ Company identification uses the saved job URL, supported recruiting-platform ten
 
 Run `node qa/application-history.mjs` with the Playwright setup above to verify the Application tab, profile attribution, refresh/errors, company navigation, stale responses, floating expansion, and sign-out. The test uses fixture records and does not write to Notion.
 
+## Availability and currency
+
+Greenhouse, Ashby and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
+
 ## Workday applications
 
 On a hosted `*.myworkdayjobs.com` job posting, choose a profile and click **Apply** in Einer. The panel shows filling and saving progress and stays open through **Save and Continue**.
