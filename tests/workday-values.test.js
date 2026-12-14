@@ -81,3 +81,9 @@ test('My Information accepts WEX contact labels',()=>{
  assert.equal(value('Phone Device Type'),'Mobile');
  assert.equal(value('Phone Number'),'6195550100');
 });
+
+test('Workday leaves missing role details to the applicant or resume parser',()=>{
+ const profile={workHistory:[{company:'Sample',title:'Engineer',startDate:'01/2020',endDate:'Present',description:'Profile text'}]};
+ for(const label of ['Company','Job Title','From','I currently work here','Role Description'])
+  assert.equal(standardAnswer({label,section:'work',index:0},profile),null);
+});

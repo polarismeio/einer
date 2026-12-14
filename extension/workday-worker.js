@@ -128,11 +128,10 @@ async function questionAnswers(fields,profile,job){
 }
 
 async function fillStep(tabId,profile,job,context,scan,progress){
- for(const [section,entries] of [['work',profile.workHistory?.slice(0,10)],['education',profile.education?.slice(0,5)]]){
-  while(entries&&scan.sections[section]&&scan.sections[section].count<entries.length){
-   if(!await page(tabId,'add',section))break;
-   scan=await page(tabId,'scan');
-  }
+ const schools=Math.min(profile.education?.length||0,5);
+ while(scan.sections.education&&scan.sections.education.count<schools){
+  if(!await page(tabId,'add','education'))break;
+  scan=await page(tabId,'scan');
  }
  // Only a fresh application with no restored answers may replace site defaults.
  const useDefaults=context.fresh&&!scan.fields.some(f=>f.value&&!/^(country|country phone code|phone country code|phone device type)$/i.test(f.label));
@@ -153,7 +152,6 @@ async function fillStep(tabId,profile,job,context,scan,progress){
  // Country decides which address fields exist, so set it first.
  await apply(scan.fields.filter(f=>!f.section&&/^country( ?\/ ?territory)?$/i.test(f.label)));
  await sleep(300);
- // "I currently work here" comes before the dates: ticking it removes the To date.
  scan=await page(tabId,'scan');
  if(information)context.country=scan.fields.find(f=>/^country$/i.test(f.label))?.value;
  await apply(scan.fields);
@@ -180,19 +178,17 @@ async function fillApplication({tabId,posting,profile,job,record,fresh=false}){
   await requireAccess();
   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
   await record('Checking current application fields…',true);
-  let scan=await settledForm(async()=>{
+  const readStep=()=>settledForm(async()=>{
    const current=await page(tabId,'scan');
    if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and retry.');
    return current;
   });
+  let scan=await readStep();
   if(scan.review){
    const currency=context.checkCurrency?' Check the salary currency. Einer used your USD amount without conversion.':'';
    return 'Ready. Review your application, then press Submit.'+currency+resumeNote;
   }
   const step=scan.step||'This step';
-  await record(`Filling ${step}…`,true);
-  await fillStep(tabId,profile,job,context,scan,()=>record(`Filling ${step}…`,true));
-  scan=await page(tabId,'scan');
   if(scan.resumeId){
    try{
     await record('Preparing your tailored resume…',true);
@@ -204,7 +200,19 @@ async function fillApplication({tabId,posting,profile,job,record,fresh=false}){
     if(cancelledInputs.has(tabId))throw error;
     resumeNote=' Resume not attached: '+error.message;
    }
-   scan=await page(tabId,'scan');
+   // Upload confirmation can precede the employer's import and form rebuild.
+   await sleep(1000);
+   scan=await readStep();
+   if(scan.review||scan.step!==step&&scan.step)continue;
+  }
+  await record(`Filling ${step}…`,true);
+  await fillStep(tabId,profile,job,context,scan,()=>record(`Filling ${step}…`,true));
+  scan=await page(tabId,'scan');
+  if(scan.fields.some(f=>f.section==='work')||scan.sections.work){
+   await page(tabId,'formatExperience');
+   scan=await readStep();
+   if(!scan.fields.some(f=>f.section==='work'&&f.value))
+    resumeNote+=' Work history is empty. Check My Experience before submitting.';
   }
   const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.label);
   if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;

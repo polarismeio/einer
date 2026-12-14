@@ -78,19 +78,7 @@ export function standardAnswer(field,profile,context={}){
  const label=field.label.toLowerCase().replace(/[’]/g,"'").replace(/\s*\((?:optional|required)\)/g,'').trim();
  const text=value=>value?{value}:null;
  if(field.type==='checkbox'&&requiredAgreement(field.label))return {check:true};
- if(field.section==='work'){
-  const role=profile.workHistory?.[field.index];
-  if(!role)return null;
-  const current=ongoing(role.endDate);
-  if(/^job title|^title$/.test(label))return text(role.title);
-  if(/^(company|employer)( name)?$/.test(label))return text(role.company);
-  if(label==='location')return text(role.location);
-  if(/currently work here/.test(label))return current?{check:true}:null;
-  if(/^from\b/.test(label))return parseDate(role.startDate);
-  if(/^to\b/.test(label))return current?null:parseDate(role.endDate);
-  if(/description/.test(label))return text(role.description);
-  return null;
- }
+ if(field.section==='work')return null;
  if(field.section==='education'){
   const school=profile.education?.[field.index];
   if(!school)return null;

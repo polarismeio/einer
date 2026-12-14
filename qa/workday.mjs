@@ -365,6 +365,19 @@ async function run(){
     const resume='<div data-automation-id="formField-resume"><label>Résumé/CV*</label><input id="cv" type="file"><div class="uploaded">'+saved+'</div></div>';
     const extra='<div data-automation-id="formField-additionalAttachments"><label>Additional Attachments</label><input id="extra" type="file"></div>';
     document.body.insertAdjacentHTML('beforeend','<main><h2>My Experience</h2>'+(extraFirst?extra+resume:resume+extra)+'<button data-automation-id="pageFooterNextButton">Save and Continue</button></main>');
+    document.querySelector('main').insertAdjacentHTML('beforeend','<section data-section="Work Experience"><h3>Work Experience</h3><div class="blocks"></div><button data-automation-id="add-button">Add</button></section>');
+    window.addedRoles=0;
+    document.addEventListener('click',e=>{if(e.target.textContent==='Add')window.addedRoles++});
+    document.querySelector('#cv').addEventListener('change',()=>{
+     window.historyEmptyAtUpload=!document.querySelector('.blocks').children.length;
+     setTimeout(()=>{
+      document.querySelector('.blocks').innerHTML=`<div role="group"><h4>Work Experience 1</h4>
+       <div data-automation-id="formField-job"><label>Job Title</label><input id="title" value="Imported title"></div>
+       <div data-automation-id="formField-company"><label>Company</label><input id="employer" value="Imported company"></div>
+       <div data-automation-id="formField-workLocation"><label>Location</label><input id="place"></div>
+       <div data-automation-id="formField-description"><label>Role Description</label><textarea id="role">•Built tools.   • Improved tests.   \n\n\nShipped v2.</textarea></div></div>`;
+     },750);
+    });
     window.uploads=[];
     document.querySelector('main').insertAdjacentHTML('afterbegin',`
      <div data-automation-id="formField-name"><label>Given Name(s)*</label><input id="given" value="Saved name"></div>
@@ -376,7 +389,9 @@ async function run(){
     document.addEventListener('click',e=>{if(e.target.matches('[aria-haspopup]'))window.fieldEdits.push('country');});
     document.addEventListener('change',e=>{if(e.target.type==='file')window.uploads.push(e.target.id);});
     document.addEventListener('click',e=>{
-     if(e.target.textContent==='Save and Continue')document.querySelector('main').innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
+     if(e.target.textContent!=='Save and Continue')return;
+     window.roles=[...document.querySelectorAll('.blocks input,.blocks textarea')].map(el=>el.value);
+     document.querySelector('main').innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
     });
    },{saved,extraFirst});
    await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
@@ -386,6 +401,9 @@ async function run(){
    await job.evaluate(()=>setTimeout(()=>document.querySelector('#city').value='Restored city',240));
    await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
    await job.waitForFunction(()=>window.uploads.includes('extra')||document.querySelector('h2').innerText==='Review',null,{timeout:25000});
+   assert.equal(await job.evaluate(()=>window.addedRoles),0);
+   if(!saved)assert(await job.evaluate(()=>window.historyEmptyAtUpload));
+   assert.deepEqual(await job.evaluate(()=>window.roles),saved?[]:['Imported title','Imported company','','• Built tools.\n• Improved tests.\n\nShipped v2.']);
    const uploads=await job.evaluate(()=>window.uploads);
    assert.deepEqual(uploads,saved?[]:['cv']);
    const edits=await job.evaluate(()=>window.fieldEdits);
@@ -570,12 +588,9 @@ async function run(){
  await apply(/Application Questions: fill in/);
  const sent=await job.evaluate(()=>sessionStorage.getItem('experience'));
  const experience=JSON.parse(sent);
- assert.deepEqual(experience['Job Title'],['Engineer','Developer']);
- assert.deepEqual(experience['Role Description'],['Builds and runs APIs for payments and reporting. '.repeat(4).trim(),'Built tools.']);
- assert.deepEqual(experience['Company'],['Example GmbH','Sample AG']);
- assert.deepEqual(experience['From'],['03/2022','01/2019','2015']);
- assert.deepEqual(experience['To'],['02/2022','2018']);
- assert.deepEqual(experience['I currently work here'],['true','false']);
+ for(const key of ['Job Title','Role Description','Company','I currently work here'])assert.equal(experience[key],undefined);
+ assert.deepEqual(experience['From'],['2015']);
+ assert.deepEqual(experience['To'],['2018']);
  assert.deepEqual(experience['Degree'],["Bachelor's Degree"]);
  assert.deepEqual(experience['Field of Study'],['Computer Science']);
  assert.deepEqual(experience['School or University'],['Example University']);
