@@ -114,3 +114,33 @@ export async function chooseWorkdayAction(expected,phase,email){
  }
  return 'waiting';
 }
+
+// Runs in the current registration document. Scans are read-only.
+export async function workdayNotice(url,email,confirm=false){
+ if(window!==top||location.href!==url||location.protocol!=='https:'||
+    !location.hostname.endsWith('.myworkdayjobs.com')||!email||document.hidden)return;
+ const visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible';
+ const passwords=[...document.querySelectorAll('input[type=password]')].filter(visible);
+ if(passwords.length!==2)return;
+ const area=passwords[0].closest('form,[role=dialog]')||document;
+ if(!area.contains(passwords[1]))return;
+ const emails=[...area.querySelectorAll('input[type=email],input[autocomplete=email],input[data-automation-id=email],input[data-automation-id=emailAddress]')].filter(visible);
+ if(emails.length!==1||emails[0].value.trim().toLowerCase()!==email.trim().toLowerCase())return;
+ const boxes=[...area.querySelectorAll('input[type=checkbox],[role=checkbox]')].filter(box=>{
+  const labels=[...(box.labels||[]),...(box.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)).filter(Boolean)];
+  if(!visible(box)&&!labels.some(visible))return false;
+  const names=[box.getAttribute('aria-label'),...labels.map(el=>el.textContent)].filter(Boolean);
+  if(!names.length)names.push(box.textContent);
+  return names.every(name=>/^i have read the privacy notice\s*[.*]?$/i.test(name.trim().replace(/\s+/g,' ')));
+ });
+ if(boxes.length!==1)return;
+ const [box]=boxes;
+ const checked=()=>box.matches('input')?box.checked:box.getAttribute('aria-checked')==='true';
+ if(checked())return 'checked';
+ if(box.matches(':disabled,[aria-disabled=true]')||box.indeterminate||
+    (!box.matches('input')&&box.getAttribute('aria-checked')!=='false'))return;
+ if(!confirm)return 'available';
+ box.click();
+ await new Promise(resolve=>setTimeout(resolve,150));
+ return box.isConnected&&checked()?'checked':'review';
+}

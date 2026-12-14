@@ -51,7 +51,7 @@ try{
   }
   if(event.target.id==='register'){
    event.preventDefault();
-   setTimeout(()=>document.body.innerHTML='<form><input type="email"><input type="password"><input type="password"><input type="checkbox"><button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button></form>',350);
+   setTimeout(()=>document.body.innerHTML='<form><input type="email"><input type="password"><input type="password"><p>Review the Privacy Notice</p><input id="notice" type="checkbox"><label for="notice">I have read the Privacy Notice</label><label><input id="marketing" type="checkbox">Email job alerts</label><button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button></form>',350);
   }
  });
  if(location.href==='${login}'){
@@ -95,9 +95,36 @@ try{
   const states=Object.entries(await chrome.storage.session.get(null)).filter(([key])=>key.startsWith('workday:'));
   return states.length===1&&!states[0][1].busy&&Object.keys(states[0][1]).every(k=>['posting','status','busy','expires'].includes(k));
  }));
- assert.equal(await job.locator('input[type=checkbox]').isChecked(),false);
+ assert.equal(await job.locator('#notice').isChecked(),false);
+ await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#workday-notice')?.hidden===false);
+ await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#workday-notice').click());
+ await job.waitForFunction(()=>document.querySelector('#notice').checked);
+ await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('Privacy Notice checked'));
+ assert.equal(await job.locator('#marketing').isChecked(),false);
+ assert.equal(await job.locator('#notice').isChecked(),true);
+ assert.equal(await job.evaluate(()=>window.clicks.filter(s=>s==='Create Account').length),1);
  // Test the injected function directly without returning passwords to Node.
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://dentsuaegis.wd3.myworkdayjobs.com/*'}))[0].id);
+ const confirmNotice=()=>ui.evaluate(async id=>{
+  const {workdayNotice}=await import('./workday.js');
+  const tab=await chrome.tabs.get(id);
+  const [res]=await chrome.scripting.executeScript({target:{tabId:id},func:workdayNotice,args:[tab.url,'candidate@example.test',true]});
+  return res.result;
+ },tabId);
+ assert.equal(await confirmNotice(),'checked');
+ assert.equal(await job.locator('#notice').isChecked(),true);
+ await job.evaluate(()=>{
+  document.querySelector('#notice').checked=false;
+  document.querySelector('label[for=notice]').append(' and agree to receive marketing');
+ });
+ await confirmNotice();
+ assert.equal(await job.locator('input:checked').count(),0);
+ await job.evaluate(()=>{
+  document.querySelector('label[for=notice]').textContent='I have read the Privacy Notice';
+  document.querySelector('form').insertAdjacentHTML('beforeend','<label><input type="checkbox">I have read the Privacy Notice</label>');
+ });
+ await confirmNotice();
+ assert.equal(await job.locator('input:checked').count(),0);
  const inject=async()=>{
   const [response]=await ui.evaluate(async id=>{
    const {chooseWorkdayAction}=await import('./workday.js');
@@ -115,5 +142,5 @@ try{
  await job.evaluate(()=>{document.body.innerHTML='<form><input type="email"><input type="password"><button>Sign In</button></form>';});
  assert.equal(await inject(),'waiting');
  assert(await job.evaluate(()=>[...document.querySelectorAll('input')].every(el=>!el.value)));
- console.log('PASS: Workday popup opens registration after Apply Manually, fills both password fields and leaves consent and submission untouched.');
+ console.log('PASS: Workday popup opens registration after Apply Manually, fills both password fields and checks only the confirmed Privacy Notice without submitting.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
