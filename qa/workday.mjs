@@ -4,8 +4,11 @@ import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
-const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
-await writeFile(ext+'/auto-open-worker.js','');
+const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');
+// Legacy popup harness only. The shipped extension uses the side panel.
+if(!process.env.EINER_PANEL_TEST)manifest.action.default_popup='popup.html';
+await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
+
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
@@ -253,25 +256,29 @@ async function run(){
    },true);
   });
   await job.bringToFront();
-  await openPopup();
-  await ui.waitForFunction(()=>{const d=chrome.extension.getViews({type:'popup'})[0]?.document;return d&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';});
-  const cdp=await c.newCDPSession(ui);
-  const targets=(await cdp.send('Target.getTargets')).targetInfos;
-  const current=(await cdp.send('Target.getTargetInfo')).targetInfo.targetId;
-  const popup=targets.find(t=>t.url===ui.url()&&t.targetId!==current);
-  const {sessionId}=await cdp.send('Target.attachToTarget',{targetId:popup.targetId});
-  await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:"document.querySelector('#apply').click()",userGesture:true}})});
-  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('workday-panel')&&v.document.querySelector('#form-status').textContent.includes('My Information')),null,{polling:100,timeout:15000});
+  assert.equal(await worker.evaluate(()=>chrome.action.getPopup({})),'');
+  assert.equal(await worker.evaluate(async()=>(await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick),true);
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
+  }),null,{polling:100,timeout:12000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#form-status').textContent.includes('My Information')),null,{polling:100,timeout:15000});
   const panel=()=>worker.evaluate(async()=>(await chrome.runtime.getContexts({contextTypes:['SIDE_PANEL']}))[0]?.documentId);
   const initial=await panel();
   assert(initial);
   await job.waitForURL('**/apply/applyManually',{timeout:30000});
   assert.equal(await job.evaluate(()=>sessionStorage.getItem('city')),'Berlin');
-  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('workday-panel')&&v.document.querySelector('#form-status')?.textContent.includes('Ready. Review')&&!v.document.querySelector('#submit-application').hidden),null,{timeout:10000,polling:200});
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#form-status')?.textContent.includes('Ready. Review')&&!v.document.querySelector('#submit-application').hidden),null,{timeout:10000,polling:200});
   assert.equal(await panel(),initial);
   assert.equal(await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length),0);
-  await job.goto('https://example.com/');
-  await ui.waitForFunction(async()=>!(await chrome.runtime.getContexts({contextTypes:['SIDE_PANEL']})).length,null,{polling:200,timeout:8000});
+  const other=await c.newPage();
+  await other.bringToFront();
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#submit-application').disabled),null,{polling:150,timeout:8000});
+  await job.bringToFront();
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#submit-application').disabled),null,{polling:150,timeout:8000});
+  assert.equal(await panel(),initial);
   console.log('PASS: Workday side panel stayed through Save and Continue to Review.');
   return;
  }

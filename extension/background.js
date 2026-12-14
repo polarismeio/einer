@@ -1,11 +1,19 @@
 import './workday-worker.js';
 import './tailoring-worker.js';
-import './auto-open-worker.js';
 import './verification-worker.js';
 import './browser-input.js';
 import './resume-worker.js';
 import { saveJob, searchApplications, notionJob } from "./backend.js";
 import { connection } from "./connection.js";
+
+// Upgrade existing installations without leaving a job-page popup trigger.
+async function configurePanel(){
+  await chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});
+  const ids=['einer-auto-open'];
+  if((await chrome.scripting.getRegisteredContentScripts({ids})).length)
+    await chrome.scripting.unregisterContentScripts({ids});
+}
+void configurePanel();
 
 chrome.tabs.onRemoved.addListener(tabId => {
   chrome.storage.session.remove([`workday:${tabId}`, `attached:${tabId}`, `fill-profile:${tabId}`, `input-result:${tabId}`]);
@@ -14,19 +22,24 @@ chrome.tabs.onRemoved.addListener(tabId => {
 const origins = ["http://*/*", "https://*/*"];
 const launcherId = "einer-launcher";
 
-const popupPorts = new Set();
+const panelWindows = new Map();
+const panelVisible = windowId => [...panelWindows.values()].includes(windowId);
 async function updateLauncherVisibility() {
   const tabs = await chrome.tabs.query({ url: origins });
   await Promise.allSettled(tabs.map(tab => chrome.tabs.sendMessage(tab.id, {
-    type: "einer-popup-visibility", open: popupPorts.size > 0,
+    type: "einer-popup-visibility", open: panelVisible(tab.windowId),
   })));
 }
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== "einer-popup" || port.sender?.url !== chrome.runtime.getURL("popup.html")) return;
-  popupPorts.add(port);
-  void updateLauncherVisibility();
+  port.onMessage.addListener(({windowId,visible})=>{
+    if(!Number.isInteger(windowId))return;
+    if(visible)panelWindows.set(port,windowId);
+    else panelWindows.delete(port);
+    void updateLauncherVisibility();
+  });
   port.onDisconnect.addListener(() => {
-    popupPorts.delete(port);
+    panelWindows.delete(port);
     void updateLauncherVisibility();
   });
 });
@@ -49,7 +62,6 @@ async function setPagePin(enabled) {
     ? { target: { tabId: tab.id }, files: ["job-context.js", "launcher.js"] }
     : { target: { tabId: tab.id }, func: () => { globalThis.einerLauncherCleanup?.(); document.getElementById("einer-page-launcher-" + chrome.runtime.id)?.remove(); } }
   )));
-  // Website access also powers automatic opening on job pages when the floating button is unpinned.
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -67,7 +79,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message?.type === "einer-popup-state") {
-    reply({ open: popupPorts.size > 0 });
+    reply({ open: panelVisible(sender.tab?.windowId) });
     return;
   }
   if (message?.type === "set-page-pin" && sender.url === chrome.runtime.getURL("popup.html")) {
