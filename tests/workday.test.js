@@ -41,3 +41,12 @@ test('Workday autofill stays on the original job',()=>{
   assert(!workdayRegistrationRoute(job,job+'-other'+suffix));
  }
 });
+
+test('WEX can add a locale and location folder but cannot switch posting or career site',()=>{
+ const base='https://wexinc.wd5.myworkdayjobs.com';
+ const original=base+'/WEXInc/job/AI-Principal-Engineer_R21940';
+ const next=base+'/en-US/WEXInc/job/US---Remote/AI-Principal-Engineer_R21940/apply/autofillWithResume';
+ assert(workdayRegistrationRoute(original,next));
+ for(const other of [next.replace('R21940','R21941'),next.replace('WEXInc','Other'),next.replace('wd5','wd1'),next.replace('AI-','BI-')])
+  assert(!workdayRegistrationRoute(original,other));
+});

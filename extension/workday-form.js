@@ -537,18 +537,28 @@
  function importArea(){
   const heading=shown('h1,h2,h3,[role="heading"],[data-automation-id="progressBarActiveStep"]').find(el=>
    /^(?:current step \d+ of \d+ )?auto[ -]?fill (with|from) (my )?resume$/.test(plain(el.innerText).normalize('NFD').replace(/[\u0300-\u036f]/g,'')));
-  if(!heading||heading.closest('button,a,[role="button"]'))return null;
-  return heading.closest('[role="dialog"],main')||document.body;
+  if(heading&&!heading.closest('button,a,[role="button"]'))return heading.closest('[role="dialog"],main')||document.body;
+  // The WEX upload title can be plain text rather than a semantic heading.
+  if(!/\/apply\/(?:autofillWithResume|autofillFromResume|autofill)\/?$/i.test(location.pathname))return null;
+  const body=plain(document.body.innerText);
+  if(/uploading your resume or cv/.test(body)&&/drop file here|select file/.test(body))return document.body;
+  return null;
+ }
+ function importNext(area){
+  const selector='button,[role="button"]';
+  const matches=el=>/^(continue|save and continue|next)$/.test(plain(el.innerText||el.getAttribute('aria-label')));
+  const local=shown(selector,area).filter(matches);
+  const choices=local.length||area.closest('[role="dialog"]')?local:shown(selector).filter(matches);
+  return choices.length===1?choices[0]:null;
  }
  function importStatus(){
   const area=importArea();
   if(!area)return null;
   const files=all('input[type="file"]',area);
   const input=files[0];
-  const attached=!!shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',area).length||
-   !!input&&savedUpload(input.closest('[data-automation-id^="formField-"]')||input.parentElement);
+  const attached=savedUpload(area);
   const busy=shown('[aria-busy="true"],[data-automation-id="file-upload-progress"]',area).length>0;
-  const next=shown('button,[role="button"]',area).find(el=>/^(continue|save and continue|next)$/.test(plain(el.innerText)));
+  const next=importNext(area);
   const ready=files.length<=1&&attached&&!busy&&!!next&&!next.matches(':disabled,[aria-disabled="true"]');
   let key=null;
   if(!attached&&!busy&&files.length===1&&!input.files.length&&!input.matches(':disabled,[aria-disabled="true"]')&&
@@ -556,7 +566,7 @@
    if(!resumeKeys.has(input))resumeKeys.set(input,crypto.randomUUID());
    key=resumeKeys.get(input);
   }
-  return {key,ready,attached};
+  return {key,ready,attached,busy,files:files.length,selected:!!input?.files.length};
  }
  async function importResume(id,file){
   if(!id||importStatus()?.key!==id)return false;
@@ -565,7 +575,7 @@
  }
  async function continueImport(){
   if(!importStatus()?.ready)return false;
-  const next=shown('button,[role="button"]',importArea()).find(el=>/^(continue|save and continue|next)$/.test(plain(el.innerText)));
+  const next=importNext(importArea());
   await click(next);
   return true;
  }

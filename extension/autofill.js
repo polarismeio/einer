@@ -103,8 +103,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         const form=globalThis.einerWorkdayForm;
         const ready=form.ready();
         // Only inspect application steps. Keep account fields and answers out of the UI.
-        const questions=form.gate()==='application'&&!ready?form.scan().checklist:[];
-        return {ready,questions};
+        const screen=form.gate();
+        const questions=screen==='application'&&!ready?form.scan().checklist:[];
+        return {ready,questions,screen};
       }});
       return {...result?.result,documentId:result?.documentId};
     }catch{return null;}
@@ -146,6 +147,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         $('submit-status').textContent='';
         const page=await workdayPage(tab.id);
         if(version!==generation||!hasAccess())return;
+        if(page?.screen==='import'&&!state&&!workdayStatus)$('form-status').textContent='Press Apply to attach the résumé for this position and continue.';
         workdayReady=!workdayBusy&&!!page?.ready;
         const saved=state?.profileId===selected()?.id?state?.steps||[]:[];
         const questions=page?.ready||state?.status==='Application submitted.'?
