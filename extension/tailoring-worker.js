@@ -107,6 +107,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     await check();
     const mapping=await mappingTask;
     await check();
+    // Greenhouse can replace controls while we wait for classification.
+    // Re-read field IDs and occupied values only on the original application.
+    const [latest]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
+    if(latest?.result?.documentKey!==request.documentKey||latest.result.url!==url)throw Error('The application changed. Press Apply again.');
+    filled.result=latest.result;
     for(const drafting of [false,true]){
      const fields=filled.result.fields.filter(field=>{
       if(field.kind||field.status!=='manual'||field.occupied)return false;

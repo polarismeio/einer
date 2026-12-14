@@ -75,6 +75,7 @@ try{
     <div class="select-shell"><input role="combobox" id="state-combo" aria-controls="state-options"><div id="state-options"></div></div>
    </div>
    <div class="input-wrapper"><label for="contract">Are you currently employed by Example Robotics in a contracted capacity? If so, please list current role.<span aria-hidden="true">*</span></label><input id="contract" type="text" aria-required="true" maxlength="255"></div>
+   <label for="contract-title">Are you currently a contractor at Example Robotics? If yes, please specify your current role.</label><textarea required id="contract-title"></textarea>
    <label for="essay">Describe your experience with Python (100 words)</label><textarea id="essay" required></textarea>
    <label for="existing">Why this company?</label><textarea id="existing" required>Manual response</textarea>
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
@@ -138,11 +139,15 @@ try{
  });
  await job.bringToFront();
  const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),{...message,request:{...message.request,values:{}}});
+ pending.catch(()=>{}); // Closing the fixture on assertion failure also cancels the pending call.
  await job.waitForFunction(()=>document.querySelector('#work-auth').value==='Yes'&&document.querySelector('#citizen').value==='No');
  assert.equal(await job.locator('#person-options').innerText(),'Yes');
  assert.equal(await job.locator('#citizen').inputValue(),'No');
  assert.equal(await job.locator('#earnings').inputValue(),'');
  assert.equal(await job.locator('#contract').inputValue(),'N/A');
+ // Replace a filled control while the remaining classification request is pending.
+ await ui.waitForFunction(async id=>(await chrome.storage.session.get('input-result:'+id))['input-result:'+id]?.status==='complete',tabId,{polling:100});
+ await job.locator('#contract').evaluate(el=>{const fresh=el.cloneNode();fresh.value='';el.replaceWith(fresh);});
  await worker.evaluate(()=>globalThis.releaseLabels());
  for(let i=0;i<150&&!await worker.evaluate(()=>!!globalThis.releaseDraft);i++)await job.waitForTimeout(100);
  const focused=await job.evaluate(()=>window.visibleFocus);
@@ -158,6 +163,7 @@ try{
  assert.equal(await job.locator('#earnings').inputValue(),'150000');
  assert.equal(await worker.evaluate(()=>globalThis.payCalls),1);
  assert.equal(await job.locator('#contract').inputValue(),'N/A');
+ assert.equal(await job.locator('#contract-title').inputValue(),'N/A');
  assert.deepEqual(await job.evaluate(()=>window.cityQueries),['Aus']);
  assert.equal(await job.locator('#suggestions .select__single-value').innerText(),'Austin, Texas');
  assert.equal(await job.locator('.select__control .select__single-value').innerText(),'Yes');
@@ -172,7 +178,7 @@ try{
  assert(await job.locator('#race').isChecked());
  assert(!await job.locator('#other').isChecked());
  assert.equal(await job.locator('#choices').innerText(),'Woman');
- assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,21);
+ assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,22);
  assert.deepEqual(await worker.evaluate(()=>globalThis.asked),[{label:'Describe your experience with Python (100 words)',limit:100,characters:4000}]);
  const [verification]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{
    const scan=einerGreenhouse.scan();
