@@ -221,6 +221,35 @@
   if(!label&&info.type==='checkbox')label=clean([...info.control.labels||[]].map(el=>el.textContent).join(' '));
   return label;
  }
+ // Workday restores uploads as page content after a reload. The native
+ // file input can be empty even while a saved document is displayed.
+ function savedUpload(box){
+  if(shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length)return true;
+  return shown('a,button,span,div,[data-automation-id*="file" i]',box).some(el=>{
+   const name=clean(el.innerText||el.getAttribute('aria-label'));
+   return /^.{1,250}\.(?:pdf|docx?|rtf|txt)$/i.test(name)&&!/(?:accepted|supported|allowed|file types?|extensions?)\b/i.test(name);
+  });
+ }
+ const resumeKeys=new WeakMap();
+ function resumeTarget(){
+  const candidates=containers().filter(box=>{
+   const file=box.querySelector('input[type=file]');
+   if(!file)return false;
+   const label=labelOf(box,{control:file});
+   const refs=(file.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent);
+   const names=[label,file.getAttribute('aria-label'),...refs,box.querySelector('h2,h3,h4')?.textContent,
+    box.dataset.automationId.slice('formField-'.length),file.id,file.name]
+    .filter(Boolean).map(name=>plain(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[_-]/g,' '));
+   if(names.some(name=>/additional|supplement|cover\s*letter|portfolio|other document|supporting document/.test(name)))return false;
+   return names.some(name=>/^(?:upload\s*)?(?:your )?(?:resume(?:\s*(?:\/|or)\s*cv)?|cv(?:\s*(?:\/|or)\s*resume)?|curriculum vitae)(?:\s*(?:upload|file))?(?:\s*\((?:required|optional)\))?[:*\s]*$/.test(name));
+  });
+  if(candidates.length!==1)return null;
+  const [box]=candidates,inputs=all('input[type=file]',box);
+  if(inputs.length!==1||inputs[0].matches(':disabled,[aria-disabled="true"]')||inputs[0].files.length||savedUpload(box))return null;
+  if(box.matches('[aria-busy="true"]')||shown('[role="progressbar"],[aria-busy="true"],[data-automation-id="file-upload-progress"]',box).length)return null;
+  if(!resumeKeys.has(inputs[0]))resumeKeys.set(inputs[0],crypto.randomUUID());
+  return {control:inputs[0],box,key:resumeKeys.get(inputs[0])};
+ }
  function valueOf(info){
   const {type,control}=info;
   if(type==='text')return clean(control.value);
@@ -230,7 +259,7 @@
   if(type==='dropdown'){const text=clean(control.innerText);return /^(select one|select|choose one)?$/i.test(text)?'':text;}
   if(type==='search')return shown('[data-automation-id="selectedItem"]',info.multi).map(el=>clean(el.innerText)).join(', ');
   const box=control.closest('[data-automation-id^="formField-"]');
-  return control.files?.length||shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length?'attached':'';
+  return control.files?.length||savedUpload(box)?'attached':'';
  }
 
  let sequence=0;
@@ -275,7 +304,8 @@
    const label=section?section+' '+(f.index+1)+' · '+f.label:f.label;
    return {label,complete:!!f.value&&!f.invalid};
   });
-  return {step,checklist,review:/^review\b/i.test(step)||plain(next?.innerText)==='submit',
+  const resumeId=items.some(f=>f.type==='file')?resumeTarget()?.key:null;
+  return {step,checklist,resumeId,review:/^review\b/i.test(step)||plain(next?.innerText)==='submit',
    signature:step+'|'+items.map(f=>f.label).join('|'),fields:items,
    errors:shown('[data-automation-id="errorMessage"],[data-automation-id="inputAlert"]').map(el=>clean(el.innerText)).filter(Boolean).slice(0,6),
    sections:Object.fromEntries(Object.entries(sections()).map(([key,value])=>[key,{count:value.count}]))};
@@ -398,15 +428,16 @@
  }
 
  async function attach(id,file){
-  const box=document.querySelector('[data-einer-field="'+CSS.escape(id)+'"]');
-  const info=box&&describe(box);
-  if(info?.type!=='file'||valueOf(info))return false;
+  // The form may have changed while the PDF was being generated.
+  const target=resumeTarget();
+  if(!target||target.key!==id)return false;
+  const {control,box}=target;
   const bytes=Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0));
   const transfer=new DataTransfer();
   transfer.items.add(new File([bytes],file.name,{type:file.mimeType}));
-  info.control.files=transfer.files;
-  info.control.dispatchEvent(new Event('input',{bubbles:true}));
-  info.control.dispatchEvent(new Event('change',{bubbles:true}));
+  control.files=transfer.files;
+  control.dispatchEvent(new Event('input',{bubbles:true}));
+  control.dispatchEvent(new Event('change',{bubbles:true}));
   return !!await waitFor(()=>shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length,30000);
  }
 

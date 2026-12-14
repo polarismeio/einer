@@ -91,7 +91,7 @@ Einer then:
 2. Fills your profile email and a generated password, ticks the required agreements and presses **Create Account**.
 3. If Workday asks you to verify the email, reads the link from the Gmail account connected in **Settings** and opens it. The link must be on the same Workday site.
 4. Signs in with the saved password.
-5. Fills each application step from your profile and saved answers, generates a tailored resume, attaches it and presses **Save and Continue**.
+5. Fills each application step from your profile and saved answers and presses **Save and Continue**. Einer generates and uploads a résumé only when it finds one empty **Resume/CV** field. It keeps saved résumés after refresh and leaves **Additional Attachments** and **Cover Letter** for you.
 6. For **How did you hear about us?**, Einer types **LinkedIn** and presses Enter in searchable fields. It selects only an exact match and keeps existing answers.
 7. Stops at **Review**, where Einer shows its own **Submit** button. Review the application on Workday, then press it to send. Einer never submits without that press.
 
@@ -105,7 +105,7 @@ It also stops, and names what it needs, when it cannot find the verification ema
 
 The password is stored unencrypted in this Chrome profile, one per employer site and email. Removing the extension deletes it.
 
-Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
+Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a reload. Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
 
 ## Ashby autofill
 
