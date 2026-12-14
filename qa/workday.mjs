@@ -30,6 +30,7 @@ try{
    <button>Use My Last Application</button>
    <button type="submit">Submit Application</button>
  </div>`;
+ const direct=process.env.EINER_WORKDAY_DIRECT==='1';
  const body=`<button data-automation-id="jobPostingApplyButton">Apply</button>
  <script>
  window.clicks=[];
@@ -38,7 +39,13 @@ try{
   if(event.target.innerText==='Apply')setTimeout(()=>document.body.insertAdjacentHTML('beforeend',${JSON.stringify(menu)}),450);
   if(event.target.id==='manual'){
    history.pushState({},'',location.pathname+'/apply/applyManually');
-   document.body.innerHTML='<input type="email"><input type="password"><button>Sign In</button><a id="register" data-automation-id="createAccountLink" href="#">Create Account</a>';
+   if(!${direct}){
+    document.body.innerHTML='<button>Sign in with Google</button><button id="email">Sign in with Email</button><a href="#">Create Account</a><input hidden type="password" data-automation-id="verifyPassword">';
+    return;
+   }
+  }
+  if(event.target.id==='manual'||event.target.id==='email'){
+   setTimeout(()=>document.body.innerHTML='<input type="email"><input type="password"><button>Sign In</button><a id="register" data-automation-id="createAccountLink" href="#">Create Account</a>',550);
   }
   if(event.target.id==='register'){
    event.preventDefault();
@@ -70,7 +77,7 @@ try{
  });
  await job.waitForFunction(()=>document.querySelector('form input[type=email]')?.value==='candidate@example.test');
  await job.waitForTimeout(400);
- assert.deepEqual(await job.evaluate(()=>window.clicks),['Apply','Apply Manually','Create Account']);
+ assert.deepEqual(await job.evaluate(()=>window.clicks),['Apply','Apply Manually',...(direct?[]:['Sign in with Email']),'Create Account']);
  assert.deepEqual(await job.locator('input[type=password]').evaluateAll(nodes=>nodes.map(el=>el.value)),['','']);
  assert.equal(await job.locator('input[type=checkbox]').isChecked(),false);
  console.log('PASS: Workday popup opens registration after Apply Manually, fills the profile email and leaves password, consent and submission untouched.');

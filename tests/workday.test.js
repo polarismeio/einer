@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workdayPosting,workdayRegistrationRoute} from '../extension/workday.js';
+import {workdayEntry,workdayPosting,workdayRegistrationRoute} from '../extension/workday.js';
 
 const job='https://dentsuaegis.wd3.myworkdayjobs.com/en-US/dan_global/job/Barcelona/Software-Developer_R1138518-1';
 test('Workday navigation keeps the same posting through the menu',()=>{
@@ -17,6 +17,8 @@ test('does not activate on external sites, sign-in pages or job listings',()=>{
 
 test('registration is restricted to the same tenant and job or career site',()=>{
  const site=job.split('/job/')[0];
+ assert.equal(workdayEntry(job+'/apply/applyManually?source=test'),job);
+ assert.equal(workdayEntry(site+'/login'),'');
  assert(workdayRegistrationRoute(job,job+'/apply/applyManually'));
  assert(workdayRegistrationRoute(job,site+'/login?redirect=apply'));
  assert(workdayRegistrationRoute(job,site+'/createAccount'));

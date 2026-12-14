@@ -1,10 +1,10 @@
 import {cachedProfiles} from './store.js';
 import {requireAccess} from './backend.js';
-import {workdayPosting,workdayRegistrationRoute,chooseWorkdayAction} from './workday.js';
+import {workdayEntry,workdayPosting,workdayRegistrationRoute,chooseWorkdayAction} from './workday.js';
 
 const pending=new Set();
 async function start({tabId,url,profileId}){
- const posting=workdayPosting(url);
+ const posting=workdayEntry(url);
  if(!posting||!Number.isInteger(tabId))throw Error('Open a Workday job posting.');
  if(pending.has(tabId))throw Error('Workday is already opening.');
  pending.add(tabId);
@@ -12,10 +12,10 @@ async function start({tabId,url,profileId}){
   await requireAccess();
   const profile=profileId&&(await cachedProfiles()).find(item=>item.id===profileId);
   const email=profile?.email?.trim()||'';
-  let phase='initial',deadline=Date.now()+12000;
+  let phase=workdayPosting(url)?'initial':'manual',deadline=Date.now()+12000;
   while(Date.now()<deadline){
    const tab=await chrome.tabs.get(tabId);
-   const registration=phase==='manual'||phase==='creating';
+   const registration=['manual','email','creating'].includes(phase);
    const sameJob=registration?workdayRegistrationRoute(posting,tab.url):workdayPosting(tab.url)===posting;
    if(!tab.active||!sameJob||(phase==='initial'&&tab.url!==url))
     throw Error('The job changed. Return to the posting and try again.');
@@ -25,14 +25,14 @@ async function start({tabId,url,profileId}){
     if(action==='register')return 'Review your email and finish creating your account on Workday.';
     if(action==='continue')return 'Continue on Workday.';
     if(action==='changed')throw Error('Return to the Workday job and try again.');
-    if(['opened','manual','creating'].includes(action)){
+    if(['opened','manual','email','creating'].includes(action)){
      phase=action;
      deadline=Date.now()+12000;
     }
    }
    await new Promise(resolve=>setTimeout(resolve,250));
   }
-  if(phase==='manual'||phase==='creating')return 'Continue registration on Workday.';
+  if(['manual','email','creating'].includes(phase))return 'Continue registration on Workday.';
   throw Error(phase==='opened'?'Apply Manually was unavailable. Continue on Workday.':'Could not find Apply. Check the Workday page.');
  }finally{pending.delete(tabId);}
 }
