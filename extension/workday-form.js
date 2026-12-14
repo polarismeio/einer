@@ -325,6 +325,27 @@
   return await waitFor(()=>valueOf(info))?'filled':'failed';
  }
 
+// "How did you hear about us?" The application is being made on the employer's
+ // career site, so only that answer is chosen. A job board or referral is not guessed.
+ const sources=[/careers? (site|page|website|portal)/,/(company|corporate|employer)('s)? (web ?site|careers)/,/^(our )?web ?site$/];
+ async function chooseSource(info){
+  await click(info.control);
+  // Some tenants group the choices, so allow one level below a category.
+  for(let level=0;level<2;level++){
+   if(!await waitFor(()=>options().length))break;
+   const list=options(),texts=list.map(el=>plain(el.innerText));
+   const found=sources.map(test=>texts.findIndex(text=>test.test(text))).find(index=>index>=0);
+   const option=found===undefined?list[texts.findIndex(text=>/^(web ?sites?|careers?)$/.test(text))]:list[found];
+   if(!option)break;
+   const seen=texts.join('|');
+   await click(option);
+   if(await waitFor(()=>valueOf(info),1200))return 'filled';
+   if(!await waitFor(()=>options().length&&options().map(el=>plain(el.innerText)).join('|')!==seen,1500))break;
+  }
+  await key(info.control,'Escape',27);
+  return 'unmatched';
+ }
+
  // Existing answers stay, unless the instruction explicitly replaces a default.
  async function fill(id,instruction){
   const box=document.querySelector('[data-einer-field="'+CSS.escape(id)+'"]');
@@ -358,6 +379,7 @@
    return valueOf(info)?'filled':'failed';
   }
   if(info.type==='file')return 'kept';
+  if(instruction.source)return info.type==='dropdown'||info.type==='search'?chooseSource(info):'unmatched';
   if(instruction.value===undefined)return 'unmatched';
   if(instruction.replace&&plain(current)===plain(instruction.value))return 'kept';
   return choose(info,instruction.value,instruction.key);

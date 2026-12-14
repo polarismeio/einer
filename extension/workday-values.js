@@ -78,6 +78,8 @@ export function standardAnswer(field,profile,context={}){
   return null;
  }
  if(field.section)return null;
+ // The page chooses the option that is true of this application: the employer's own site.
+ if(/how did you (first )?(hear|learn|find)|hear about (us|this)/.test(label))return {source:true};
  const parts=(profile.name||'').trim().split(/\s+/);
  const phone=phoneParts(profile);
  if(/^(given|first) name(\(s\))?$/.test(label))return text(parts[0]);

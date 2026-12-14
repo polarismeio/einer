@@ -54,7 +54,7 @@ function fixture(){
   :`<div role="group"><h4>${kind} ${n}</h4>${text('School or University',true)}${dropdown('Degree',["Associate's Degree","Bachelor's Degree","Master's Degree"],true)}${search('Field of Study',['Computer Science','Computer Engineering'])}${date('From',false)}${date('To (Actual or Expected)',false)}</div>`;
  const section=kind=>`<div role="group" data-section="${kind}"><h3>${kind}</h3><div class="blocks"></div><button type="button" data-automation-id="add-button">Add</button></div>`;
  const steps=[
-  ['My Information',()=>search('How Did You Hear About Us?',['LinkedIn','Job Board'],true)+radios('Have you previously worked for Dentsu?',true)+
+  ['My Information',()=>search('How Did You Hear About Us?',['LinkedIn','Job Board','Website'],true)+radios('Have you previously worked for Dentsu?',true)+
    dropdown('Country',['Germany','Spain'],true,'Spain')+text('Given Name(s)',true)+text('Family Name',true)+text('Address Line 1')+text('City',true)+
    dropdown('Phone Device Type',['Landline','Mobile'],true)+search('Country Phone Code',['Germany (+49)','Spain (+34)'],true)+text('Phone Number',true)],
   ['My Experience',()=>section('Work Experience')+section('Education')+field('Resume/CV',()=>'<input type="file" data-automation-id="file-upload-input-ref"><div class="uploaded"></div>',true)+text('LinkedIn')],
@@ -91,6 +91,10 @@ function fixture(){
  });
  addEventListener('click',event=>{
   const el=event.target;
+  if(el.matches('[data-automation-id=searchBox]')&&el.closest('[data-automation-id^=formField-]').innerText.includes('How Did You Hear'))
+   return setTimeout(()=>open(el,value=>{
+    if(value==='Website'){el.dataset.choices='Company Website|Other Website';return setTimeout(()=>open(el,pick=>{const pill=document.createElement('div');pill.dataset.automationId='selectedItem';pill.textContent=pick;el.parentElement.append(pill);}),200);}
+   }),150);
   if(el.matches('[aria-haspopup=listbox]'))return setTimeout(()=>open(el,value=>{el.textContent=value;}),150);
   if(el.matches('[data-automation-id=add-button]')){
    const group=el.closest('[data-section]'),blocks=$('.blocks',group),kind=group.dataset.section;
@@ -105,6 +109,12 @@ function fixture(){
    if(label==='Submit')return;
    const empty=[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('abbr')&&[...box.querySelectorAll('input[type=text]')].some(i=>!i.value));
    if(empty.length){document.body.insertAdjacentHTML('beforeend','<div data-automation-id="errorMessage">Required field</div>');return;}
+   if(!state('step')){
+    const seen={former:document.querySelector('input[type=radio]:checked')?.value};
+    for(const box of document.querySelectorAll('[data-automation-id^=formField-]:not(fieldset)'))
+     seen[box.querySelector('label').textContent.replace('*','')]=box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??box.querySelector('input').value;
+    save('information',seen);
+   }
    if(document.querySelector('[data-section]')){
     const seen={};
     for(const box of document.querySelectorAll('[data-automation-id^=formField-]')){
@@ -200,22 +210,15 @@ try{
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
- // One press: create the account, verify it from the email, sign in and fill.
- await apply(/My Information: fill in How Did You Hear/);
- assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')),['Apply','Apply Manually','Sign in with Email','register link','account created','activated','Apply','Apply Manually','Sign in with Email','signed in']);
- assert(await job.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('secret'));return s.length===20&&[/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(s));}));
- assert.deepEqual(await value('Given Name(s)'),['Test']);
- assert.deepEqual(await value('Family Name'),['Candidate']);
- assert.deepEqual(await value('Country'),['Germany']);
- assert.deepEqual(await value('City'),['Berlin']);
- assert.deepEqual(await value('Address Line 1'),['']);
- assert.deepEqual(await value('Phone Device Type'),['Mobile']);
- assert.deepEqual(await value('Country Phone Code'),['Germany (+49)']);
- assert.deepEqual(await value('Phone Number'),['15123456789']);
- assert(await job.locator('input[value=n]').isChecked());
- // The applicant answers what the profile cannot, then continues.
- await job.evaluate(()=>{const pill=document.createElement('div');pill.dataset.automationId='selectedItem';pill.textContent='LinkedIn';document.querySelector('[data-automation-id=multiSelectContainer]').append(pill);});
+ // One press: create the account, verify it, sign in, answer the source and continue.
  await apply(/Application Questions: fill in Are you legally authorized to work in Spain/);
+ assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,10),['Apply','Apply Manually','Sign in with Email','register link','account created','activated','Apply','Apply Manually','Sign in with Email','signed in']);
+ assert(await job.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('secret'));return s.length===20&&[/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(s));}));
+ const info=JSON.parse(await job.evaluate(()=>sessionStorage.getItem('information')));
+ assert.deepEqual(info['How Did You Hear About Us?'],'Company Website');
+ assert.deepEqual([info['Given Name(s)'],info['Family Name'],info['Country'],info['City']],['Test','Candidate','Germany','Berlin']);
+ assert.deepEqual([info['Address Line 1'],info['Phone Device Type'],info['Country Phone Code'],info['Phone Number']],['','Mobile','Germany (+49)','15123456789']);
+ assert.equal(info.former,'n');
  assert.deepEqual(await value('Will you now or in the future require sponsorship for employment visa status?'),['No']);
  assert.deepEqual(await value('Are you legally authorized to work in Spain?'),['Select One']);
  await job.evaluate(()=>{document.querySelectorAll('[aria-haspopup]')[1].textContent='Yes';});
