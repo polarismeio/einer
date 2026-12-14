@@ -96,7 +96,7 @@ Einer then:
 3. If Workday asks you to verify the email, reads the link from the Gmail account connected in **Settings** and opens it. The link must be on the same Workday site.
 4. Signs in with the saved password.
 5. Fills each application step from your profile and saved answers and presses **Save and Continue**. Einer reuses the prepared PDF if a later step still requires a résumé. It keeps saved résumés after refresh and leaves **Additional Attachments** and **Cover Letter** for you.
-6. For **How did you hear about us?**, Einer types **LinkedIn** and presses Enter in searchable fields. It selects only an exact match and keeps existing answers.
+6. For **How did you hear about us?**, Einer types **LinkedIn** and presses Enter in searchable fields. It selects the first enabled exact match when LinkedIn appears more than once and keeps existing answers.
 7. Stops at **Review**, where Einer shows its own **Submit** button. Review the application on Workday, then press it to send. Einer never submits without that press.
 
 If Workday opens the same job’s upload screen in a new active tab, Einer follows it. If you are already on **Autofill with Resume**, press **Apply** in the panel. When the job details are missing, Einer temporarily opens the original posting in a background tab. It waits for the uploaded filename or Workday confirmation before continuing.

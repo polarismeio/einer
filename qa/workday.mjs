@@ -73,7 +73,7 @@ function fixture(){
  window.infoTest=()=>{
   window.screening=true;
   document.body.innerHTML='<main>'+bar('My Information')+'<h2>My Information</h2>'+
-   search('How Did You Hear About Us?',['LinkedIn Recruiter','LinkedIn'],true)+
+   search('How Did You Hear About Us?',['LinkedIn','LinkedIn'],true)+
    radios('Have you previously been employed by WEX Inc.? **CURRENT EMPLOYEES: Please apply via your internal Workday account instead.',true)+
    dropdown('Country',['United States of America'],true,'United States of America')+
    text('First Name',true)+text('Last Name',true)+text('City',true)+
@@ -104,11 +104,25 @@ function fixture(){
  const open=(node,choose)=>{
   document.querySelectorAll('[role=listbox]').forEach(el=>el.remove());
   const list=document.createElement('div');list.setAttribute('role','listbox');
-  for(const value of node.dataset.choices.split('|')){
-   const option=document.createElement('div');option.setAttribute('role','option');option.textContent=value;
-   option.onclick=()=>{list.remove();choose(value);};list.append(option);
+  const duplicateSource=node.dataset.choices==='LinkedIn|LinkedIn';
+  if(duplicateSource&&window.radioSource){
+   list.removeAttribute('role');
+   node.parentElement.append(list);
   }
-  document.body.append(list);
+  for(const [index,value] of node.dataset.choices.split('|').entries()){
+   const radio=duplicateSource&&window.radioSource;
+   const option=document.createElement(radio?'label':'div');
+   if(!radio)option.setAttribute('role','option');
+   option.textContent=value;
+   if(radio)option.insertAdjacentHTML('afterbegin','<input type="radio" name="source">');
+   option.onclick=event=>{
+    event.preventDefault();
+    if(duplicateSource)window.sourceIndex=index;
+    list.remove();choose(value);
+   };
+   list.append(option);
+  }
+  if(!list.isConnected)document.body.append(list);
  };
  addEventListener('change',event=>{
   if(event.target.type!=='file'||!event.target.files.length)return;
@@ -488,7 +502,7 @@ async function run(){
   return;
  }
  if(process.env.EINER_INFO_TEST){
-  await job.evaluate(()=>{history.replaceState({},'',location.pathname+'/apply/applyManually');window.infoTest();});
+  await job.evaluate(radio=>{window.radioSource=radio;history.replaceState({},'',location.pathname+'/apply/applyManually');window.infoTest();},!!process.env.EINER_RADIO_SOURCE);
   await job.bringToFront();
   await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
@@ -500,6 +514,7 @@ async function run(){
   for(const [label,expected] of Object.entries({'How Did You Hear About Us?':'LinkedIn','First Name':'Test','Last Name':'Candidate',City:'San Diego',State:'California','Phone Device Type':'Mobile','Phone Number':'6195550100',Country:'United States of America','Country Phone Code':'United States (+1)'}))
    assert.deepEqual(await value(label),[expected],label);
   assert.equal(await job.locator('input[type=radio]:checked').inputValue(),'n');
+  assert.equal(await job.evaluate(()=>window.sourceIndex),0,'first matching LinkedIn result');
   await job.waitForFunction(()=>window.saved===true);
   console.log('PASS: My Information survived a form rebuild and saved all ten required fields.');
   return;

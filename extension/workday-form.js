@@ -435,15 +435,18 @@
    sections:Object.fromEntries(Object.entries(sections()).map(([key,value])=>[key,{count:value.count}]))};
  }
 
- // Choose the option that states the same answer. Ambiguity means no choice.
+ // Workday may list the same referral source under multiple internal IDs.
+ // Only the source field can break an exact tie by taking the first enabled row.
  function pick(options,value,key){
   if(key==='currency'||key==='availability')
    return globalThis.einerApplicationOption(key,options,el=>el.innerText||el.textContent);
   const want=plain(value);
   const texts=options.map(el=>plain(el.innerText||el.textContent));
   const only=test=>{const found=texts.map((text,i)=>test(text)?i:-1).filter(i=>i>=0);return found.length===1?options[found[0]]:null;};
+  if(key==='source')return options.find((el,i)=>texts[i]===want&&
+   !el.closest('[aria-disabled="true"],:disabled,[aria-hidden="true"]')&&!el.querySelector('input:disabled'))||null;
   const exact=only(text=>text===want);
-  if(exact||key==='source')return exact;
+  if(exact)return exact;
   if(want==='decline')return only(text=>/(do not|don't|choose not to|prefer not|decline|not wish)/.test(text));
   if(key==='annualSalary'){
    const amount=Number(want);
@@ -468,6 +471,19 @@
  }
 
  const options=()=>shown('[data-automation-id="promptOption"],[role="listbox"] [role="option"]').filter((el,_,list)=>!list.some(other=>other!==el&&el.contains(other)));
+ // Some source searches show radio rows instead of listbox options.
+ function sourceRows(info){
+  const roots=[info.multi];
+  for(const attr of ['aria-controls','aria-owns']){
+   for(const id of (info.control.getAttribute(attr)||'').split(/\s+/)){
+    const list=document.getElementById(id);
+    if(list)roots.push(list);
+   }
+  }
+  const rows=roots.flatMap(root=>shown('[role="radio"],label:has(input[type="radio"]),input[type="radio"]',root))
+   .map(el=>el.labels?.[0]||el);
+  return [...new Set([...rows,...options()])];
+ }
  async function waitFor(read,time=3000){
   for(const end=Date.now()+time;Date.now()<end;await wait(100)){const found=read();if(found)return found;}
   return null;
@@ -497,7 +513,7 @@
   info.control.focus();await key(info.control,'Enter',13);
   // Some tenants commit the result on Enter, others show a search menu.
   const selected=()=>kind==='source'&&plain(valueOf(info))===plain(value);
-  const option=await waitFor(()=>selected()||pick(options(),value,kind),4000);
+  const option=await waitFor(()=>selected()||pick(kind==='source'?sourceRows(info):options(),value,kind),4000);
   if(selected())return 'filled';
   if(!option){setValue(info.control,'');await key(info.control,'Escape',27);return 'unmatched';}
   if(option===true)return 'failed';
