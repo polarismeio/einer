@@ -19,7 +19,7 @@ globalThis.einerJobContext = () => {
     if (company) break;
   }
   const url = location.href;
-  const isJob = structured || /(?:^|[./_-])(?:jobs?|careers|positions?|vacancies)(?:[./_?#-]|$)/i.test(location.hostname+location.pathname);
+  const isJob = structured || /(?:^|[#./_-])(?:apply|application|candidate|jobs?|careers|positions?|vacancies)(?:[./_?#-]|$)/i.test(location.hostname+location.pathname+location.hash.split('?')[0]);
   if(!company&&/^[a-z0-9-]+[.]zohorecruit[.]com$/i.test(location.host))
     company=document.querySelector('career-website-detail share-job[cx-prop-company-name]')?.getAttribute('cx-prop-company-name')||'';
   return {url, company:company.slice(0,200), companyUrl:companyUrl.slice(0,2000), isJob};

@@ -12,10 +12,28 @@ const aliases=new Map(Object.entries({
  'english proficiency':'englishLevel',language:'language','reading proficiency':'languageRead',
  'writing proficiency':'languageWrite','speaking proficiency':'languageSpeak'
 }));
-const normalize=s=>s.trim().toLowerCase().replace(/(?:\s*[*:]|\s*\(required\))+$/g,'').trim();
+const normalize=s=>s.trim().toLowerCase().replace(/^[\s*:]+|[\s*:.]+$/g,'').replace(/(?:\s*[*:]|\s*\(required\))+$/g,'').trim();
 const privateField=/password|\b(pin|otp|ssn|pay|age|dob|tax|eeo|sms)\b|confidential|verification|captcha|social security|birth|gender|disab|race\b|ethnic|pronoun|religio|health|medical|sexual|veteran|military|marital|visa|sponsor|citizen|authori[sz]|immigra|salary|compensation|legal|residen|criminal|clearance|consent|attest|agree|acknowledg|privacy|opt.in|signature|certify|marketing|subscribe|newsletter|payment|passport|@|https?:\/\//i;
+const contactPattern=/\b(?:e[- ]?mail|phone|mobile|cell|telephone|tel)\b/i;
+const thirdParty=/\b(?:referr?\w*|emergency|manager|supervisor|recruiter|relative|parent|friend|third party|spouse|guardian|employer|alternate|secondary|sign in|login|newsletter|subscribe)\b/i;
+function contactKind(label){
+ if(/^(?:(?:your|primary|personal|candidate|applicant|confirm) )*e[- ]?mail(?: (?:address|id))?$/.test(label))return 'email';
+ if(/^(?:(?:your|primary|personal|candidate|applicant|contact) )*(?:phone|mobile(?: phone)?|cell(?: phone)?|telephone|tel|contact)(?: (?:number|no|num))?$/.test(label)&&label!=='contact')return 'phone';
+ return '';
+}
+function contactValue(field,profile,key){
+ const context=[field.label,field.section,field.help].join(' ');
+ if(field.options.length||thirdParty.test(context+' '+field.placeholder)||privateField.test(context))return null;
+ if(field.type!=='text'&&field.type!==(key==='email'?'email':'tel'))return null;
+ if(field.type==='text'&&!(key==='email'?/\be[- ]?mail\b/i:/\b(?:phone|mobile|cell|telephone|tel|contact (?:number|no))\b/i).test(context))return null;
+ const part=fieldValue(profile,{kind:key,splitPhone:key==='phone'&&(field.dialCode!==undefined||field.limit===10&&profile.phoneCountryCode==='+1')});
+ if(key==='phone'&&field.dialCode&&field.dialCode!==part.code)return null;
+ return part.value?[part.value]:null;
+}
 export function resolveField(field,profile,custom){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
+ const contact=contactKind(label);
+ if(contact)return custom?contactValue(field,profile,contact):null;
  const kind=aliases.get(label);
  const key=category(field.label);
  let value;
@@ -38,7 +56,9 @@ export function resolveField(field,profile,custom){
   const match=field.options.filter(option=>normalize(option)===normalize(value));
   return match.length===1?match:null;
  }
- if(key||kind||['tel','url','email'].includes(field.type)||privateField.test([field.label,field.section,field.placeholder,field.help,...field.options].join(' ')))return null;
+ const context=[field.label,field.section,field.placeholder,field.help,...field.options].join(' ');
+ if(key||kind||field.type==='url'||privateField.test(context))return null;
+ if((['tel','email'].includes(field.type)||contactPattern.test(field.label))&&(!custom||thirdParty.test(context)))return null;
  return 'ask';
 }
 
@@ -91,14 +111,20 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   await progress('Checking remaining application questions with AI…');
   let result;
   try{
-   result=await request('/applications/form-answers',{profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true}),description,fields:batch});
+   result=await request('/applications/form-answers',{profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true}),description,fields:batch.map(({dialCode,...info})=>info)});
   }catch{failed=true;break;}
   for(const field of batch){
    attempted.add(field.id);
    const answers=result.items.filter(item=>item.id===field.id);
    if(answers.length!==1)continue;
    let values=answers[0].values;
-   if(values.length===1&&values[0].startsWith('$')){
+   if(!Array.isArray(values)||!values.length||!values.every(v=>typeof v==='string'))continue;
+   if(values.length===1&&['$phone','$email'].includes(values[0])){
+    if(!custom)continue;
+    values=contactValue(field,profile,values[0].slice(1));
+    if(!values)continue;
+   }else if(['tel','email'].includes(field.type)||field.type==='text'&&contactPattern.test(field.label))continue;
+   else if(values.length===1&&values[0].startsWith('$')){
     const key=values[0].slice(1);
     if(!['language','languageSpeak','languageRead','languageWrite','workArrangement'].includes(key))continue;
     const saved=profile.applicationAnswers?.[key];
