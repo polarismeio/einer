@@ -100,6 +100,7 @@ export function category(label){
   if(!prefix||(/\b(?:itar|export|ear)\b/.test(prefix)&&!prefix.includes('?')))return 'usPerson';
   return '';
  }
+ if(/^are you (?:legally )?authori[sz]ed to work in (?:the )?(?:us|usa|united states) without (?:visa )?sponsorship[? :]*$/.test(q))return 'authorizedWithoutSponsorship';
  if((us.test(q)||q.startsWith('us citizen'))&&!unsafeEligibility.test(q)){
   if(/^(?:are you (?:currently )?(?:a )?(?:(?:us|usa|united states) citizen|citizen of (?:the )?(?:us|usa|united states(?: of america)?))|(?:us|usa|united states) citizen|do you hold us citizenship)[? :]*$/.test(q))return 'citizenship';
   if(/^(?:are you|are you currently|are you presently|are you now) (?:legally |lawfully )?(?:authori[sz]ed|eligible|permitted) to work (?:legally |lawfully )?in (?:the )?(?:us|usa|united states(?: of america)?)(?: for [^?]+)?[? :]*$/.test(q))return 'workAuthorization';
@@ -131,6 +132,7 @@ export function category(label){
 const privatePrompt=/sponsor|visa\b|authori[sz]|citizen|naturaliz|eligib|immigra|residen|locat|relocat|gender|sexual|ethnic|rac(e\b|ial)|minority|veteran|military|armed forces|disab|accommodat|medical|health condition|religio|pregnan|marital|\bage\b|birthday|birth date|criminal|convict|salary|compensation|pay range|hispanic|latino|notice period|start date|availab|signature|consent|certify|attest|acknowledge|background check|passport|password|verification|security code|social security|\bssn\b|email|phone|address|url\b|linkedin|cover letter|upload|referral|hear about|reference|demographic|pronouns|\beeoc?\b/i;
 export function prompt(field){
  const label=field.label;
+ if(field.coverLetter&&field.required&&/^cover letter$/i.test(label))return {label:'Write a short cover letter for this position based only on my saved work experience.',limit:200,characters:Math.min(4000,field.maxLength>0?field.maxLength:4000)};
  if(personTerm.test(personLabel(label))||label.length>500)return null;
  if((!field.required&&!field.draftOptional)||!field.freeText||label.length<5||privatePrompt.test(label)||!(/\b(why|what|which|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
  if(/^(do|did|are|is|can|will|would|have|has|must) you\b/i.test(label)&&!/\b(explain|describe|elaborate)\b/i.test(label))return null;
@@ -222,7 +224,7 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
    }catch{/* Use the profile fallback when extraction is unavailable. */}
   }
-  const needsDefault=key=>!Object.hasOwn(preferences,key)&&!['workArrangement','usPerson','citizenship','age18','highSchoolDiploma','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','postalCode','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>key==='authorizedWithoutSponsorship'?(!saved.sponsorship||saved.sponsorship==='Default'):!Object.hasOwn(preferences,key)&&!['workArrangement','usPerson','citizenship','age18','highSchoolDiploma','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','postalCode','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
@@ -238,6 +240,12 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(!['Remote','Hybrid','On-site'].includes(value))continue;
    }
    if(Object.hasOwn(preferences,key))value=preferences[key];
+   if(key==='authorizedWithoutSponsorship'){
+    const authorized=saved.workAuthorization==='Default'?'Yes':saved.workAuthorization??'Yes';
+    const sponsor=needsDefault(key)?prefs.sponsorship:saved.sponsorship;
+    if(!['Yes','No'].includes(authorized)||!['Yes','No'].includes(sponsor))continue;
+    value=authorized==='Yes'&&sponsor==='No'?'Yes':'No';
+   }
    if(key==='compensation')value=pay||saved.compensation;
    if(key==='contractRole'){
     try{value=await contractAnswer(field,profile,job,request);}catch{failed=true;continue;}
