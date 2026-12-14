@@ -81,7 +81,7 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 ## Availability and currency
 
-Greenhouse, Ashby, ApplyToJob and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
+Greenhouse, Ashby, ApplyToJob, Zoho Recruit and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
 
 ## Workday applications
 
@@ -128,6 +128,14 @@ It also stops, and names what it needs, when it cannot find the verification ema
 The password is stored unencrypted in this Chrome profile, one per employer site and email. Removing the extension deletes it.
 
 Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a reload. Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
+
+## Zoho Recruit
+
+Open a hosted posting at `https://<company>.zohorecruit.com/jobs/Careers/<job-id>/<title>`. Choose your profile and press **Apply** in the side panel. Einer reads the description before opening **I’m interested**, fills empty contact and address fields, and selects the tailored PDF in the Resume attachment. If you opened the form before Einer could read the description, reopen the posting to generate a résumé.
+
+Check the country and phone prefix, complete custom questions, optional history and any CAPTCHA, then submit on Zoho. Einer leaves the photo and résumé parsing controls untouched.
+
+Run `node qa/zoho.mjs` with the Playwright setup for the offline test. To replay saved rendered copies, put the posting and form HTML in `/tmp/zoho-posting.html` and `/tmp/zoho-form.html` and set `EINER_ZOHO_REPLAY=1`.
 
 ## ApplyToJob (JazzHR)
 
