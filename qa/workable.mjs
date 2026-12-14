@@ -37,6 +37,8 @@ try{
  const detail=heading+'<script type="application/ld+json">'+JSON.stringify(postingData)+'</script><a data-ui="application-form-tab" href="'+destination+'">Application</a>';
  const form=heading+`<form data-ui="application-form">
  <div data-ui="autofill-button"><button aria-controls="import-menu" type="button">Import resume from</button></div>
+ <div data-ui="education"><button type="button" data-ui="add-section">Add Education</button></div>
+ <div data-ui="experience"><button type="button" data-ui="add-section">Add Experience</button></div>
  <input name="firstname"><input name="lastname"><input name="email" type="email">
  <div data-ui="phone"><button type="button" class="iti__selected-country" aria-label="United States (+1)"></button><input name="phone" type="tel"></div>
  <input type="file"><input type="file" data-ui="resume" required>
@@ -57,6 +59,20 @@ try{
    if(e.target.type!=='file'&&!window.events.includes('fill'))window.events.push('fill');
   });
   document.addEventListener('click',e=>{
+   const section=e.target.closest('[data-ui=education],[data-ui=experience]');
+   if(section&&e.target.dataset.ui==='add-section'){
+    const editor=document.createElement('div');
+    const names=section.dataset.ui==='education'?['school','degree','field_of_study']:['title','company','summary'];
+    editor.innerHTML=names.map(name=>'<input name="'+name+'">').join('')+
+     '<input type="checkbox" name="current"><button type="button" data-ui="save-section">Update</button>';
+    section.append(editor);
+    editor.querySelector('button').onclick=()=>{
+     const group=document.createElement('div');
+     group.dataset.ui='group';
+     group.textContent=names.map(name=>editor.querySelector('[name='+name+']').value).join('|');
+     editor.remove();section.prepend(group);
+    };
+   }
    const trigger=e.target.closest('[data-ui=autofill-button] button');
    if(!trigger)return;
    const menu=document.createElement('div');
@@ -82,6 +98,7 @@ try{
      fresh.value='Jane';old.replaceWith(fresh);
      form.querySelector('[name=lastname]').value='Parsed';
      if(replace){
+      form.querySelector('[data-ui=education]').insertAdjacentHTML('beforeend','<div data-ui="group">Parsed University</div>');
       const badge=document.createElement('span');
       badge.textContent=file.name;
       resume.replaceWith(badge);
@@ -95,7 +112,7 @@ try{
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
- await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane Test',phoneCountry:'US',phoneCountryCode:'+1',phone:'5125550100',linkedinUrl:'https://www.linkedin.com/in/einer-test-example/',location:'Seattle, WA, United States',city:'Seattle',addressLine:'100 Test Ave',postalCode:'02108',applicationAnswers:{sponsorship:'No',residencyState:'CA',hispanic:'No',gender:'Man',race:'East Asian'},email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane Test',phoneCountry:'US',phoneCountryCode:'+1',phone:'5125550100',linkedinUrl:'https://www.linkedin.com/in/einer-test-example/',location:'Seattle, WA, United States',city:'Seattle',addressLine:'100 Test Ave',postalCode:'02108',applicationAnswers:{sponsorship:'No',residencyState:'CA',hispanic:'No',gender:'Man',race:'East Asian'},email:'jane@example.test',education:[{institution:'Example University',degree:'BS',fieldOfStudy:'CS',startDate:'2012'}],workHistory:[{title:'Engineer',company:'Example Corp',description:'Built services.',endDate:'Present'},{title:'Developer',company:'Earlier Corp'}]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://apply.workable.com/*'}))[0].id);
  await job.bringToFront();await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
  await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'))?.document.querySelector('#fill-profile')?.value==='jane'&&!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').disabled);
@@ -137,6 +154,9 @@ try{
  assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),replay?0:1);
  assert.equal(await job.locator('fieldset input[type=radio]').first().isChecked(),true);
  assert.deepEqual(await job.locator('textarea[required]').evaluateAll(nodes=>nodes.map(n=>n.value)),['Fixture answer 0','Fixture answer 1','Fixture answer 2']);
+ const historyRows=async()=>await job.locator('[data-ui=education] [data-ui=group],[data-ui=experience] [data-ui=group]').allTextContents();
+ const expectedRows=[replay?'Parsed University':'Example University|BS|CS','Engineer|Example Corp|Built services.','Developer|Earlier Corp|'];
+ assert.deepEqual(await historyRows(),expectedRows);
  await job.locator('input[name=firstname]').fill('Edited');
  await worker.evaluate(id=>chrome.storage.session.remove('tailor-result:'+id),tabId);
  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#apply').disabled));
@@ -144,6 +164,7 @@ try{
  await waitForApply();
  assert.equal(await job.locator('input[name=firstname]').inputValue(),'Edited');
  assert.equal(await worker.evaluate(()=>globalThis.starts),1);
+ assert.deepEqual(await historyRows(),expectedRows);
  assert.equal(await job.evaluate(()=>window.sent),undefined);
 
 

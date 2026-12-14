@@ -1,5 +1,5 @@
 import {category,residencyStates} from './questions.js';
-import {locationCountry} from './workday-values.js';
+import {locationCountry,ongoing,parseDate} from './workday-values.js';
 import {phoneParts, displayPhone} from './phone.js';
 
 export function profileKind(field){
@@ -37,4 +37,17 @@ export function buildValues(profile,fields){
     for(const kind of ['institution','degree','discipline','gpa'])values[kind+':'+index]=fieldValue(profile,{kind,educationIndex:index});
   }
   return values;
+}
+
+// Workable's date pickers require both month and year. Leave partial dates alone.
+export function workableHistory(profile){
+  const dates=entry=>({start_date:parseDate(entry.startDate||''),end_date:parseDate(entry.endDate||'')});
+  return {
+    education:(profile.education||[]).map(entry=>({
+      school:entry.institution,field_of_study:entry.fieldOfStudy,degree:entry.degree,...dates(entry)
+    })),
+    experience:(profile.workHistory||[]).map(entry=>({
+      title:entry.title,company:entry.company,summary:entry.description,current:ongoing(entry.endDate),...dates(entry)
+    }))
+  };
 }
