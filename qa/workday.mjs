@@ -669,6 +669,9 @@ async function run(){
    document.body.innerHTML='<main><h2>Application Questions</h2><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
    const form=document.querySelector('main');
    const fields=[
+    ['Are you 18 years of age or older?',['No','Yes']],
+    ['Do you have a high school diploma or GED?',['No','Yes']],
+    ['Are you legally authorized to work in the United States?',['No','Yes']],
     ['Are you legally authorized to work in the country you are applying for?',['No','Yes']],
     ['Would you require visa sponsorship from dentsu to continue working for us?',['Yes','No']],
     ['What is your desired salary (in the currency of the country you are applying for)?',null],
@@ -692,10 +695,10 @@ async function run(){
   });
   const result=await apply(/Ready. Review your application|Application Questions: fill in/);
   assert.match(result,/USD amount without conversion/);
-  assert.deepEqual(await job.evaluate(()=>window.saved),['Yes','No','145000','1-2 weeks','USD - US Dollar','$120,000 - $150,000']);
+  assert.deepEqual(await job.evaluate(()=>window.saved),['Yes','Yes','Yes','Yes','No','145000','1-2 weeks','USD - US Dollar','$120,000 - $150,000']);
   const steps=await worker.evaluate(async()=>Object.entries(await chrome.storage.session.get(null)).find(([key])=>key.startsWith('workday:'))[1].steps);
   assert.equal(steps.length,1);
-  assert.equal(steps[0].questions.length,6);
+  assert.equal(steps[0].questions.length,9);
   assert(steps[0].questions.every(q=>q.complete&&Object.keys(q).sort().join(',')==='complete,label'));
   assert(!JSON.stringify(steps).includes('145000'));
   console.log('PASS: authorization, sponsorship, salary, availability and salary ranges through Review.');

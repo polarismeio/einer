@@ -107,6 +107,8 @@ On **My Experience**, check the imported history for omissions. Einer tidies rol
 
 Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.
 
+Under **Profile → Application answers**, each profile defaults to Yes for age 18 or older, a high school diploma or GED, and U.S. work authorization. Choose No or Leave blank separately for each question. Einer matches these questions locally.
+
 For Workday screening, Einer answers **Yes** to the generic job-country and Spain work authorization questions and **2 weeks** for start availability. Sponsorship and U.S. work authorization follow the selected profile separately. Desired annual salary uses the profile compensation amount. Check the currency before submitting a local-currency form. Einer does not convert the USD amount.
 
 While the Workday tab is in front, Einer works it with the same pointer, scroll and typing model as Greenhouse (see [docs/input-rhythm.md](docs/input-rhythm.md)); text over 120 characters is inserted in one step, like a paste. A full application takes a few minutes. If you switch tabs, it carries on by setting fields directly. **Cancel** on Chrome’s debugging bar stops it. Einer does not attempt CAPTCHAs or other verification challenges.
