@@ -14,14 +14,14 @@ import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-inpu
 
 const pending=new Set();
 const labels={
- initial:'Opening Workday…',opened:'Waiting for Apply Manually…',
- manual:'Waiting for the Workday sign-in options…',email:'Opening email sign-in…',
+ initial:'Opening Workday…',opened:'Waiting for Autofill with Resume…',
+ autofill:'Waiting for Workday résumé import or sign-in…',email:'Opening email sign-in…',
  creating:'Opening Create Account…'
 };
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const list=names=>names.slice(0,6).join(', ')+(names.length>6?` and ${names.length-6} more`:'');
 
-const acting=new Set(['tap','press','signIn','register','fill','add','next','submit']);
+const acting=new Set(['continueImport','tap','press','signIn','register','fill','add','next','submit']);
 // Call one workday-form.js operation in the current top document.
 async function page(tabId,operation,...args){
  const target={tabId,frameIds:[0]};
@@ -79,7 +79,8 @@ async function tailoredFile(generation,profile,job,progress){
    const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+task.id.slice(0,12);
    const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+file.name,saveAs:false,conflictAction:'uniquify'});
    const downloaded=await waitForDownload(downloadId);
-   await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:job.url});
+   file.savedAt=Date.now();
+   await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,jobUrl:job.url});
   }
  }catch{/* Keep going with the upload. */}
  return file;
@@ -171,9 +172,9 @@ async function fillStep(tabId,profile,job,context,scan,progress){
  }
 }
 
-async function fillApplication({tabId,posting,profile,job,record,fresh=false}){
+async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=false}){
  const context={fresh,employer:[job?.company,new URL(posting).hostname.split('.')[0]].filter(Boolean)};
- let generation,resumeNote='';
+ let resumeNote='';
  for(let count=0;count<9;count++){
   await requireAccess();
   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
@@ -192,8 +193,7 @@ async function fillApplication({tabId,posting,profile,job,record,fresh=false}){
   if(scan.resumeId){
    try{
     await record('Preparing your tailored resume…',true);
-    generation||=startResume(job,profile);
-    const file=await tailoredFile(generation,profile,job,message=>record(message,true));
+    const file=await prepare();
     await record('Attaching your resume…',true);
     if(!await page(tabId,'attach',scan.resumeId,{name:file.name,mimeType:file.mimeType,base64:file.base64}))throw Error('Workday did not confirm the upload.');
    }catch(error){
@@ -245,6 +245,7 @@ async function start({tabId,url,profileId}){
  if(pending.has(tabId))throw Error('Workday is already opening.');
  pending.add(tabId);
  cancelledInputs.delete(tabId);
+ let prepared=prior?.posting===posting&&prior.profileId===profileId&&prior.expires>Date.now()?prior.prepared:null;
  const steps=prior?.posting===posting&&prior.profileId===profileId&&prior.expires>Date.now()?prior.steps||[]:[];
  const record=async (status,busy=false,saved)=>{
   if(saved){
@@ -253,7 +254,7 @@ async function start({tabId,url,profileId}){
    if(index<0)steps.push(entry);
    else steps[index]=entry;
   }
-  await chrome.storage.session.set({[key]:{posting,profileId,steps,status,busy,expires:Date.now()+(busy?240000:1800000)}});
+  await chrome.storage.session.set({[key]:{posting,profileId,prepared,steps,status,busy,expires:Date.now()+(busy?240000:1800000)}});
   return status;
  };
  const finish=async status=>{
@@ -261,7 +262,7 @@ async function start({tabId,url,profileId}){
   return status;
  };
  try{
-  await requireAccess();
+  const owner=(await requireAccess()).email;
   const profile=profileId&&(await cachedProfiles()).find(item=>item.id===profileId);
   if(!profile)throw Error('Choose a saved profile first.');
   const email=profile.email?.trim()||'';
@@ -269,14 +270,35 @@ async function start({tabId,url,profileId}){
   if(!currentTab.active||!workdayRegistrationRoute(posting,currentTab.url))throw Error('Return to the application and try again.');
   const screenNow=currentTab.status==='complete'?await page(tabId,'gate'):'loading';
   if(screenNow==='submitted')return await finish('Application submitted.');
-  if(screenNow==='application'){
-   const job=await jobFor(tabId,posting,url);
-   return await finish(await fillApplication({tabId,posting,profile,job,record}));
-  }
+  const job=await jobFor(tabId,posting,url);
+  let pdf;
+  const prepare=async()=>{
+   if(!job)throw Error('Start from the job posting so Einer can read its description.');
+   if((await requireAccess()).email!==owner)throw Error('The account changed. Press Apply again.');
+   if(!pdf){
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([profile,job])));
+    const fingerprint=btoa(String.fromCharCode(...new Uint8Array(digest)));
+    if(prepared?.fingerprint===fingerprint){
+     const cached=await localResume(owner,prepared.id).catch(()=>null);
+     if(prepared.savedAt&&cached?.jobUrl===posting&&cached.savedAt===prepared.savedAt)pdf=checkTailoredFile(cached,profile);
+    }
+    if(!pdf){
+     await record('Preparing your tailored résumé before applying…',true);
+     pdf=await tailoredFile(startResume(job,profile),profile,job,message=>record(message,true));
+     prepared={fingerprint,id:pdf.id,savedAt:pdf.savedAt};
+    }
+   }
+   const tab=await chrome.tabs.get(tabId);
+   if(!workdayRegistrationRoute(posting,tab.url)||cancelledInputs.has(tabId))throw Error('Return to the same Workday job and press Apply again.');
+   if((await requireAccess()).email!==owner||JSON.stringify((await cachedProfiles()).find(item=>item.id===profileId))!==JSON.stringify(profile))
+    throw Error('Your profile changed. Press Apply again.');
+   return pdf;
+  };
+  if(screenNow==='application')return await finish(await fillApplication({tabId,posting,profile,job,record,prepare}));
   let account=await workdayAccount(posting,email);
   const password=account?.password||newPassword();
-  const job=await jobFor(tabId,posting,url);
-  let phase=workdayPosting(url)?'initial':'manual',deadline=Date.now()+20000;
+  let uploaded=false,continued=false;
+  let phase=workdayPosting(url)?'initial':'autofill',deadline=Date.now()+20000;
   let lastPage=url,signedIn=false,signedAt=0,verified=false,submitted=false,screen='';
   await record(labels[phase],true);
   while(Date.now()<deadline){
@@ -286,13 +308,30 @@ async function start({tabId,url,profileId}){
    if(tab.status!=='loading'){
     if(lastPage!==tab.url){
      lastPage=tab.url;
-     if(!workdayPosting(tab.url)&&['initial','opened'].includes(phase))phase='manual';
+     if(!workdayPosting(tab.url)&&['initial','opened'].includes(phase))phase='autofill';
     }
     let action;
     try{
      screen=await page(tabId,'gate');
      if(screen==='submitted')return await finish('Application submitted.');
-     if(screen==='application')return await finish(await fillApplication({tabId,posting,profile,job,record,fresh:!prior&&!!workdayPosting(url)}));
+     if(screen==='application')return await finish(await fillApplication({tabId,posting,profile,job,record,prepare,fresh:!prior&&!!workdayPosting(url)}));
+     if(screen==='import'){
+      const state=await page(tabId,'importStatus');
+      if(state?.key&&!uploaded){
+       const file=await prepare();
+       await record('Uploading résumé for Workday autofill…',true);
+       uploaded=await page(tabId,'importResume',state.key,{name:file.name,mimeType:file.mimeType,base64:file.base64});
+       if(!uploaded)return await finish('The upload field changed. Check Workday and press Apply again.');
+       deadline=Date.now()+60000;
+      }else if(state?.ready&&!continued){
+       await record('Importing résumé into Workday…',true);
+       continued=true;
+       deadline=Date.now()+45000;
+       await page(tabId,'continueImport');
+      }
+      await sleep(350);
+      continue;
+     }
      // Workday asks for verification in words, or only by refusing the sign-in.
      if(screen==='verify'||screen==='signin'&&signedIn&&!verified&&Date.now()-signedAt>8000){
       const manual='Open the verification link Workday emailed you, then return to the job posting and press Apply again.';
@@ -318,8 +357,16 @@ async function start({tabId,url,profileId}){
      const current=await chrome.tabs.get(tabId);
      if(current.status!=='loading'&&current.url===tab.url)throw error;
     }
+    if(action==='opened'||action==='autofill'){
+     await prepare();
+     const live=await chrome.tabs.get(tabId);
+     if(!live.active||live.url!==tab.url)throw Error('The page changed. Return to the posting and retry.');
+     if(action==='opened'&&JSON.stringify(await jobFor(tabId,posting,tab.url))!==JSON.stringify(job))
+      throw Error('The posting changed. Press Apply again.');
+     await record(action==='opened'?'Résumé ready. Opening Workday…':'Selecting Autofill with Resume…',true);
+    }
     // A click may navigate before it reports back; the next screen tells.
-    if(['opened','manual','email','creating'].includes(action))await page(tabId,'tap').catch(error=>{if(cancelledInputs.has(tabId))throw error;});
+    if(['opened','autofill','email','creating'].includes(action))await page(tabId,'tap').catch(error=>{if(cancelledInputs.has(tabId))throw error;});
     if(action==='privacy')return await finish('Review the privacy notice on Workday. When the fields unlock, press Apply again.');
     if(action==='register'){
      if(!email)return await finish('Add an email address to this profile, then press Apply again.');
@@ -348,7 +395,7 @@ async function start({tabId,url,profileId}){
     if(action==='continue')return await finish('Continue on Workday.');
     if(action==='changed'&&(await chrome.tabs.get(tabId)).url===tab.url)
      throw Error('Return to the Workday job and try again.');
-    if(['opened','manual','email','creating'].includes(action)){
+    if(['opened','autofill','email','creating'].includes(action)){
      phase=action;
      deadline=Date.now()+20000;
      await record(labels[phase],true);
@@ -356,14 +403,15 @@ async function start({tabId,url,profileId}){
    }
    await sleep(250);
   }
+  if(screen==='import')return await finish('Check the Workday résumé upload and continue when it is ready.');
   if(submitted){
    // Still on the registration form: Workday did not accept it.
    if(screen==='register')await saveWorkdayAccount(posting,email,{password,submitted:false});
    return await finish('Check Workday for a message about your new account, then press Apply again.');
   }
   if(signedIn)return await finish('Sign-in did not go through. Verify your email if Workday asked, then press Apply again.');
-  if(['manual','email','creating'].includes(phase))return await finish('Continue registration on Workday.');
-  throw Error(phase==='opened'?'Apply Manually was unavailable. Continue on Workday.':'Could not find Apply. Check the Workday page.');
+  if(['autofill','email','creating'].includes(phase))return await finish('Continue registration on Workday.');
+  throw Error(phase==='opened'?'Autofill with Resume is unavailable. Choose how to continue on Workday.':'Could not find Apply. Check the Workday page.');
  }catch(error){
   await record(error.message||'Check the Workday page.');
   throw error;

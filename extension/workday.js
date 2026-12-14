@@ -8,11 +8,11 @@ export function workdayPosting(url){
  return page.origin+path;
 }
 
-// Allow Apply to resume on a job-specific manual application page.
+// Allow Apply to resume on a job-specific application page.
 export function workdayEntry(url){
  if(!url)return '';
  const page=new URL(url);
- page.pathname=page.pathname.replace(/\/apply\/applyManually\/?$/i,'');
+ page.pathname=page.pathname.replace(/\/apply\/(?:applyManually|autofillWithResume|autofillFromResume|useMyResume|autofill)\/?$/i,'');
  return workdayPosting(page.href);
 }
 
@@ -45,7 +45,7 @@ export function chooseWorkdayAction(expected,phase){
  const clean=text=>(text||'').trim().replace(/\s+/g,' ').toLowerCase();
  // The caller clicks the marked control.
  const mark=(el,result)=>{el.setAttribute('data-einer-tap','');return result;};
- const controls=[...document.querySelectorAll('button,a,[role="button"],[role="menuitem"],[role="link"],[data-automation-id="createAccountLink"],[data-automation-id="applyManually"],[data-automation-id="jobPostingApplyButton"]')]
+ const controls=[...document.querySelectorAll('button,a,[role="button"],[role="menuitem"],[role="link"],[data-automation-id="createAccountLink"],[data-automation-id="autofillWithResume"],[data-automation-id="autofillFromResume"],[data-automation-id="jobPostingApplyButton"]')]
   .filter(el=>visible(el)&&!el.matches('button[type="submit"],form button:not([type])')&&
    (!el.href||new URL(el.href,location.href).origin===location.origin));
  const matches=(el,label)=>[el.innerText,el.getAttribute('aria-label'),el.querySelector('h2,h3,h4,strong')?.innerText]
@@ -80,10 +80,12 @@ export function chooseWorkdayAction(expected,phase){
  }
  if(phase==='creating')return 'waiting';
  // The job page can still expose sign-in controls behind the Apply menu.
- // Wait for the manual choice after opening it, even across a URL update.
+ // Wait for the résumé choice after opening it, even across a URL update.
  if(!passwords.length){
-  const manual=controls.find(el=>matches(el,'apply manually')||el.dataset.automationId==='applyManually');
-  if(manual&&phase!=='manual'&&phase!=='email')return mark(manual,'manual');
+  const autofill=controls.find(el=>['autofillWithResume','autofillFromResume'].includes(el.dataset.automationId)||
+   [el.innerText,el.getAttribute('aria-label'),el.querySelector('h2,h3,h4,strong')?.innerText].some(text=>
+    /^auto[ -]?fill (with|from) (my )?resume$/.test(clean(text).normalize('NFD').replace(/[\u0300-\u036f]/g,''))));
+  if(autofill&&phase!=='autofill'&&phase!=='email')return mark(autofill,'autofill');
   const emailOptions=controls.filter(el=>matches(el,'sign in with email')||matches(el,'sign in with e-mail')||matches(el,'sign in with email address'));
   const posting=controls.find(el=>el.dataset.automationId==='jobPostingApplyButton'&&matches(el,'apply'));
   if(posting&&!emailOptions.some(el=>el.closest('[role="dialog"]'))){
@@ -96,7 +98,7 @@ export function chooseWorkdayAction(expected,phase){
    return mark(emailOptions[0],'email');
   }
  }
- if(passwords.length||phase==='manual'||phase==='email'||phase==='opened'){
+ if(passwords.length||phase==='autofill'||phase==='email'||phase==='opened'){
   // Never activate a form submit control, even when its text is identical.
   const links=controls.filter(el=>matches(el,'create account')&&
    (el.matches('a,[role="link"],[data-automation-id="createAccountLink"]')||

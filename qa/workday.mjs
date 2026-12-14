@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');
 // Legacy popup harness only. The shipped extension uses the side panel.
-if(!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
+if(!process.env.EINER_IMPORT_TEST&&!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
@@ -28,7 +28,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    return {state:'ready',link:'https://dentsuaegis.wd3.myworkdayjobs.com/dan_global/activate/abc123/'};
   }
   if(path==='/applications/map-questions')return {keys:JSON.parse(file).labels.map(()=>'')};
-  if(path==='/resume/tailor'){globalThis.resumeTasks=(globalThis.resumeTasks||0)+1;const job=JSON.parse(file);if(job.company!=='Dentsu'||job.description.length<100)throw Error('Bad job');return {id:'task1',state:'running'};}
+  if(path==='/resume/tailor'){if(globalThis.failGeneration)throw Error('Fixture generation failed');globalThis.resumeTasks=(globalThis.resumeTasks||0)+1;const job=JSON.parse(file);if(job.company!=='Dentsu'||job.description.length<100)throw Error('Bad job');return {id:'task1',state:'running'};}
   if(path==='/resume/tailor/status')return {id:'task1',state:'complete'};
   if(path==='/resume/tailor/download')return {id:'file1',name:'Test Candidate.pdf',mimeType:'application/pdf',size:${Buffer.from(pdf,'base64').length},base64:'${pdf}'};
   throw Error('Unexpected fixture API '+path);
@@ -166,8 +166,8 @@ function fixture(){
    if(ok)setTimeout(()=>{history.pushState({},'',state('posting')+'/apply/applyManually');render();},300);
    return;
   }
-  if(label==='Apply'){log(label);return setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div role="dialog"><button>Autofill with Resume</button><button id="manual" data-automation-id="applyManually">Apply Manually</button></div>'),400);}
-  if(el.id==='manual'){log(label);save('posting',location.pathname);return location.assign('/en-US/dan_global/login');}
+  if(label==='Apply'){log(label);return setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div role="dialog"><button id="auto">Autofill with Resume</button><button id="manual" data-automation-id="applyManually">Apply Manually</button></div>'),400);}
+  if(el.id==='auto'&&!window.events){log(label);save('posting',location.pathname.replace(/\/apply$/,''));return location.assign('/en-US/dan_global/login');}
   if(el.id==='email'){log(label);return setTimeout(signIn,400);}
  },true);
  if(location.pathname.includes('/activate/')){save('verified',true);log('activated');document.body.innerHTML='<p>Your account has been verified.</p>';}
@@ -247,6 +247,53 @@ async function run(){
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
+ if(process.env.EINER_IMPORT_TEST){
+  await job.evaluate(()=>{
+   window.events=[];
+   document.addEventListener('click',e=>{
+    const label=e.target.textContent;
+    if(!['Apply','Apply Manually','Autofill with Resume','Continue'].includes(label))return;
+    window.events.push(label);
+    if(label==='Apply')return;
+    e.stopImmediatePropagation();
+    if(label==='Autofill with Resume'){
+     history.pushState({},'',location.pathname+'/apply/autofillWithResume');
+     document.body.innerHTML='<main><h2>Autofill with Resume</h2><input type="file"><div class="uploaded"></div><button disabled>Continue</button></main>';
+     document.querySelector('input').onchange=async e=>{
+      const file=e.target.files[0];
+      window.events.push(file.name,await file.text());
+      setTimeout(()=>document.querySelector('button').disabled=false,700);
+     };
+    }
+    if(label==='Continue'){
+     document.body.innerHTML='<main><h2>My Experience</h2><div data-automation-id="formField-resume"><label>Resume/CV*</label><input type="file"><span data-automation-id="file-upload-item-name">Test Candidate.pdf</span></div><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
+     document.querySelector('input').onchange=()=>window.events.push('duplicate');
+     document.querySelector('button').onclick=()=>document.body.innerHTML='<main><h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button></main>';
+     window.screening=true;
+    }
+   },true);
+  });
+  await job.bringToFront();
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
+  }),null,{polling:100,timeout:12000});
+  await worker.evaluate(()=>{globalThis.failGeneration=true;});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.querySelector('#form-status')?.textContent.includes('Fixture generation failed')&&!v.document.querySelector('#apply').disabled),null,{timeout:12000,polling:100});
+  assert.deepEqual(await job.evaluate(()=>window.events),[]);
+  await worker.evaluate(()=>{globalThis.failGeneration=false;});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  await job.waitForFunction(()=>window.events.length>0,null,{timeout:30000});
+  assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
+  assert.equal(await worker.evaluate(async()=>(await chrome.downloads.search({}))[0]?.state),'complete');
+  await job.waitForFunction(()=>document.querySelector('h2')?.textContent==='Review',null,{timeout:35000});
+  assert.deepEqual(await job.evaluate(()=>window.events),['Apply','Autofill with Resume','Test Candidate.pdf','%PDF-1.4 fixture resume','Continue']);
+  assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
+  console.log('PASS: generated PDF before Apply, used Autofill with Resume, and reached Review without another upload.');
+  return;
+ }
  if(process.env.EINER_INFO_TEST){
   await job.evaluate(()=>{history.replaceState({},'',location.pathname+'/apply/applyManually');window.infoTest();});
   await job.bringToFront();
@@ -347,8 +394,8 @@ async function run(){
    console.log('Entry actions',await log());
    throw error;
   }
-  assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,5),['Apply','Apply Manually','Sign in with Email','register link','account created']);
-  console.log('PASS: one side-panel Apply followed the manual route to simulated account creation.');
+  assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,5),['Apply','Autofill with Resume','Sign in with Email','register link','account created']);
+  console.log('PASS: one side-panel Apply followed the autofill route to simulated account creation.');
   return;
  }
  if(process.env.EINER_REAPPLY_TEST){
@@ -542,7 +589,7 @@ async function run(){
  }
  // One press: create the account, verify it, sign in, answer the source and continue.
  await apply(/Application Questions: fill in Are you available to travel internationally/);
- assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,10),['Apply','Apply Manually','Sign in with Email','register link','account created','activated','Apply','Apply Manually','Sign in with Email','signed in']);
+ assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,10),['Apply','Autofill with Resume','Sign in with Email','register link','account created','activated','Apply','Autofill with Resume','Sign in with Email','signed in']);
  assert(await job.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('secret'));return s.length===20&&[/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(s));}));
  const info=JSON.parse(await job.evaluate(()=>sessionStorage.getItem('information')));
  assert.equal(await job.evaluate(()=>sessionStorage.getItem('sourceQuery')),'LinkedIn');

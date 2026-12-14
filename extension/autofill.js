@@ -117,7 +117,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       if(workday){
         $('enable-form').hidden=true;
-        $('form-status').textContent=state?.busy&&!workdayBusy?'Interrupted. Press Apply to check the page and continue.':state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
+        $('form-status').textContent=state?.busy&&!workdayBusy?'Interrupted. Press Apply to check the page and continue.':state?.status||workdayStatus||'Apply prepares your résumé, selects Autofill with Resume and stops at Review.';
         $('submit-status').textContent='';
         const page=await workdayPage(tab.id);
         if(version!==generation||!hasAccess())return;
