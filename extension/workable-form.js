@@ -31,6 +31,7 @@
  const isGroup=el=>el.type==='radio'&&!!el.closest('fieldset');
  function controls(){
   return roots().flatMap(form=>[...form.querySelectorAll('input,textarea,select')]).filter(el=>{
+   if(el.closest('[data-ui="education"],[data-ui="experience"]'))return false;
    if(['hidden','file','button','submit','password','checkbox'].includes(el.type))return false;
    if(isGroup(el))return el.name.startsWith('QA_')&&el.closest('fieldset').querySelector('input[type=radio]')===el;
    return kind(el)||el.name==='cover_letter'||el.name==='summary'||el.name.startsWith('QA_');
@@ -112,5 +113,89 @@
   }
   throw Error('Workable did not confirm the import. Check the résumé and parsed fields before retrying.');
  }
- globalThis.einerWorkable={resumeTargets,uploadState,importResume,roots,applicationUrl,capture,kind,controls,label,selected,isGroup,prefix};
+ // Workable uses local Update buttons for history, separate from form submission.
+ async function fillHistory(history,{setText,pause,valid,check}){
+  const review=[];
+  for(const section of ['education','experience']){
+   const boxes=roots().flatMap(form=>[...form.querySelectorAll('[data-ui="'+section+'"]')]);
+   if(boxes.length!==1)continue;
+   const box=boxes[0],entries=history[section];
+   const count=()=>box.querySelectorAll('[data-ui="group"]').length;
+   const button=name=>box.querySelector('button[type=button][data-ui="'+name+'-section"]');
+   const active=()=>valid()&&box.isConnected&&roots().some(form=>form.contains(box));
+   const warn=()=>review.push(section==='education'?'Education':'Experience');
+   // Do not append to a parsed list or take over a user's open editor.
+   if(count()||button('save')||!entries.length){
+    if(button('save')||!count()||count()<entries.length)warn();
+    continue;
+   }
+   let incomplete=false;
+   // Workable prepends each saved row. Keep the profile order.
+   for(const [index,entry] of [...entries].reverse().entries()){
+    const key=section==='education'?'school':'title';
+    if(!entry[key]?.trim()){incomplete=true;break;}
+    await check();
+    if(!active()||count()!==index||button('save')||!button('add')||button('add').disabled){incomplete=true;break;}
+    button('add').click();
+    for(let n=0;n<30&&active()&&!button('save');n++)await pause(80);
+    await pause(300);
+    const unchanged=()=>active()&&count()===index&&!!button('save');
+    if(!unchanged()){incomplete=true;break;}
+    const input=name=>box.querySelector('[name="'+name+'"]');
+    for(const [name,value] of Object.entries(entry)){
+     if(!unchanged()||!value||typeof value!=='string'||!value.trim())continue;
+     const el=input(name);
+     if(!el||el.disabled||el.readOnly||el.value||el.maxLength>=0&&value.length>el.maxLength){incomplete=true;continue;}
+     setText(el,value,false);
+     await pause(60);
+    }
+    if(!unchanged()){incomplete=true;break;}
+    const current=input('current');
+    if(entry.current&&!current?.checked){
+     if(current&&!current.disabled)current.click();
+     else incomplete=true;
+    }
+    for(const name of ['start_date','end_date']){
+     const date=entry[name];
+     if(!date?.month||!unchanged())continue;
+     if(!await chooseMonth(input(name),date,unchanged,pause))incomplete=true;
+    }
+    await check();
+    if(!unchanged()||input(key)?.value.trim()!==entry[key].trim()||button('save').disabled){incomplete=true;break;}
+    button('save').click();
+    for(let n=0;n<30&&active()&&count()===index;n++)await pause(80);
+    if(!active()||count()!==index+1||button('save')){incomplete=true;break;}
+   }
+   if(incomplete)warn();
+  }
+  return review;
+ }
+ async function chooseMonth(input,date,valid,pause){
+  if(!input||input.disabled||input.value||input.placeholder!=='MM/YYYY')return false;
+  input.focus({preventScroll:true});
+  input.click();
+  try{
+   for(let i=0;i<100&&valid()&&input.isConnected;i++){
+    await pause(40);
+    const calendars=document.querySelectorAll('.react-datepicker');
+    if(!valid()||calendars.length!==1)return false;
+    const calendar=calendars[0];
+    const option=calendar.querySelector('.react-datepicker__month-'+(Number(date.month)-1));
+    const year=Number(option?.getAttribute('aria-label')?.match(/\d{4}$/)?.[0]);
+    if(!year)return false;
+    if(year===Number(date.year)){
+     if(option.getAttribute('aria-disabled')==='true'||option.classList.contains('react-datepicker__month-text--disabled'))return false;
+     option.click();
+     await pause(80);
+     return input.value===date.month+'/'+date.year;
+    }
+    const dir=year>Number(date.year)?'previous':'next';
+    const nav=calendar.querySelector('button.react-datepicker__navigation--'+dir);
+    if(!nav||nav.disabled)return false;
+    nav.click();
+   }
+   return false;
+  }finally{input.blur();}
+ }
+ globalThis.einerWorkable={fillHistory,resumeTargets,uploadState,importResume,roots,applicationUrl,capture,kind,controls,label,selected,isGroup,prefix};
 })();

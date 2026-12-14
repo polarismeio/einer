@@ -1,6 +1,6 @@
 import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
-import {buildValues} from './field-values.js';
+import {buildValues,workableHistory} from './field-values.js';
 import {openHostedApplication} from './hosted-navigation.js';
 import {answersFor,category,directContractCompany,prompt,mapQuestions} from './questions.js';
 import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
@@ -86,10 +86,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      .then(task=>({task}),error=>({error}));
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
+   let historyWarning="";
    let questionWarning='',payRequest;
    const imported=resumeFirst&&!keepResume?await uploadResume():null;
    const ready=imported?await readForm():initial;
    request={...request,values:buildValues(selected,ready.controls)};
+   if(workable)request.history=workableHistory(selected);
    await record({status:'running',message:keepResume||resumeError||imported?'Filling application fields…':'Filling fields and preparing resume…'});
    const requestAnswer=(path,payload)=>{
     if(path==='/applications/compensation')return payRequest??=applicationRequest(path,payload);
@@ -132,6 +134,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
       func:request=>globalThis.einerGreenhouse.run(request),args:[{...request,runId,menuAnswers:localAnswers,inputToken:null,background:true}]});
      filled={result:result?.result};
+     if(workable&&filled.result?.reviewHistory?.length)
+      historyWarning=' Review '+filled.result.reviewHistory.join(' and ')+' on Workable.';
      if(!filled.result)throw Error('Could not fill the application. Check the form and try again.');
      if(frameId===0)await chrome.storage.session.set({['input-result:'+tabId]:{documentId,status:'complete',message:''}});
     }
@@ -173,16 +177,16 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const live=await check();
    if(imported){
     if(!live.attached&&!live.fields.some(f=>f.filename))throw Error('The imported résumé was removed. Review the form before retrying.');
-    await record({status:'complete',message:imported+questionWarning});
+    await record({status:'complete',message:imported+historyWarning+questionWarning});
     return filled;
    }
    if(keepResume||live.attached||live.fields.some(f=>f.filename)){
     if(!live.attached&&!live.fields.some(f=>f.filename))throw Error('The résumé was removed. Check the form and press Apply again.');
-    await record({status:'complete',message:'Existing résumé kept. Review the application.'+questionWarning});
+    await record({status:'complete',message:'Existing résumé kept. Review the application.'+historyWarning+questionWarning});
     return filled;
    }
    const messageText=await uploadResume();
-   await record({status:'complete',message:messageText+questionWarning});
+   await record({status:'complete',message:messageText+historyWarning+questionWarning});
    return filled;
 
    async function uploadResume(){

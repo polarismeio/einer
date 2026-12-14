@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v32') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v33') return;
   const workable=globalThis.einerWorkable;
   const groups=workable||globalThis.einerAshby;
   const zoho=globalThis.einerZoho;
@@ -483,6 +483,7 @@
     await pause(300);return scan();
   }
   async function run(request) {
+    const version=operation;
     if(request.runId){
       if(lastRun?.id===request.runId&&lastRun.version!==operation)throw Error('Filling cancelled.');
       lastRun={id:request.runId,version:operation};
@@ -494,7 +495,12 @@
         await answerQuestions({...request,background:true,answers:request.menuAnswers});
         if(lastRun.version!==operation)throw Error('Filling cancelled.');
       }
+      const reviewHistory=workable&&request.history?await workable.fillHistory(request.history,{
+        setText,pause,valid:()=>validRequest(request,version),
+        check:()=>checkBackground(request)
+      }):[];
       const result=await runFields(request);
+      if(workable)result.reviewHistory=reviewHistory;
       if(request.runId&&lastRun.version!==operation)throw Error('Filling cancelled.');
       return result;
     }finally{applying=false;browserToken='';}
@@ -831,5 +837,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v32'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v33'};
 })();
