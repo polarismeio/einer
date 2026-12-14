@@ -17,12 +17,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   let {documentId,url,topUrl,request}=message;
   if(!Number.isInteger(tabId)||typeof documentId!=='string'||typeof profileId!=='string'||!request)throw Error('Reopen Einer on the application.');
   const target=new URL(url);
+  const custom=message.customResume===true&&frameId===0&&topUrl===url;
   const workable=frameId===0&&url===topUrl&&target.origin==='https://apply.workable.com'&&/^\/[\w-]+\/j\/[\w-]+(?:\/apply)?\/?$/.test(target.pathname);
   const overview=target.hostname==='jobs.ashbyhq.com'&&frameId===0&&topUrl===url&&/^\/[^/]+\/[^/]+\/?$/.test(target.pathname);
   const ashby=overview||target.hostname==='jobs.ashbyhq.com'&&/^\/[^/]+\/[^/]+\/application\/?$/.test(target.pathname);
   const zoho=frameId===0&&url===topUrl&&/^[a-z0-9-]+\.zohorecruit\.com$/i.test(target.host)&&/^\/jobs\/[^/]+\/\d+(?:\/[^/]+)?\/?$/.test(target.pathname);
   const jazz=frameId===0&&url===topUrl&&/^[a-z0-9-]+\.applytojob\.com$/i.test(target.host)&&/^\/apply\/[a-z0-9_-]+(?:\/[^/]+)?\/?$/i.test(target.pathname);
-  if(target.protocol!=='https:'||!workable&&!zoho&&!jazz&&!ashby&&!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse, Ashby, Workable, Zoho Recruit or ApplyToJob application to generate and attach its resume.');
+  if(target.protocol!=='https:'||!custom&&!workable&&!zoho&&!jazz&&!ashby&&!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse, Ashby, Workable, Zoho Recruit or ApplyToJob application to generate and attach its resume.');
   if(running.has(tabId))throw Error('This application is already being prepared.');running.add(tabId);
   const record=state=>chrome.storage.session.set({['tailor-result:'+tabId]:{documentId,url,...state}});
   try{
@@ -49,11 +50,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    }
    const check=async()=>{
     const tab=await chrome.tabs.get(tabId);
-    if(tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');
+    if(custom&&!tab.active||tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');
     const choice=(await chrome.storage.session.get('fill-profile:'+tabId))['fill-profile:'+tabId];
     if(choice&&choice!==profileId)throw Error('The selected profile changed. Press Apply again.');
     if(JSON.stringify((await cachedProfiles()).find(p=>p.id===profileId))!==snapshot)throw Error('Your profile changed. Press Apply again.');
-    const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse?.resumeScan()});
+    const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:custom?()=>globalThis.einerControls?.resumeScan():()=>globalThis.einerGreenhouse?.resumeScan()});
     if(!result?.result||result.result.url!==url||result.result.documentKey!==request.documentKey)throw Error('The application changed. Press Apply again.');
     return result.result;
    };
@@ -63,7 +64,9 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     const [form]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
     return {...resume,loading:resume.uploading,controls:form.result.fields};
    });
-   const initial=await readForm();
+   const initial=custom?await check():await readForm();
+   if(custom&&(initial.fields.length!==1||!initial.fields[0].ready||initial.fields[0].id!==request.id))
+    throw Error('Check the résumé field on the application.');
    const keepResume=initial.attached||initial.fields.some(f=>f.filename);
    // A parser may replace controls. Import before taking the snapshot used to fill.
    const resumeFirst=zoho||workable;
@@ -83,10 +86,15 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    await check();
    // Observe early failures even on sites that fill fields during generation.
    const generation=keepResume?null:resumeError?Promise.resolve({error:resumeError}):
-    tailoringRequest('',{...job,profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
+    tailoringRequest('',{...job,...(custom&&{url:target.origin+target.pathname}),profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
      .then(task=>({task}),error=>({error}));
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
+   if(custom){
+    const message=await uploadResume();
+    await record({status:'complete',message});
+    return {message};
+   }
    let historyWarning="";
    let questionWarning='',payRequest;
    const imported=resumeFirst&&!keepResume?await uploadResume():null;
@@ -233,10 +241,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      try{
       const current=globalThis.einerJobDescription.capture();
       if(['url','company','title','description'].some(key=>current[key]!==request.job[key]))throw Error('Job posting changed. Press Apply again for this job.');
+      if(request.custom)return await globalThis.einerControls.attachResume(request);
       return await globalThis.einerGreenhouse.attachResume(request);
      }
      catch(error){return {error:error.message};}
-    },args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file,job}]});
+    },args:[{custom,url,documentKey:request.documentKey,id:current.fields[0].id,file,job}]});
     if(attached?.result?.error)throw Error(attached.result.error);
     if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
     const confirmed=attached.result.status==='attached';
