@@ -8,6 +8,9 @@ const aliases=new Map(Object.entries({
  phone:'phone','phone number':'phone','mobile phone':'phone',linkedin:'linkedinUrl','linkedin profile':'linkedinUrl',
  'linkedin url':'linkedinUrl',github:'github','github url':'github',website:'website',city:'city',location:'location',
  'current city':'city','zip code':'postalCode','postal code':'postalCode','street address':'addressLine',
+ 'school or university':'institution','university':'institution','school':'institution','degree':'degree',
+ 'field of study':'discipline','major':'discipline','gpa':'gpa','country of residence':'countryName',
+ 'state / province':'stateProvince','state or province':'stateProvince','address line 1':'addressLine',
  'work arrangement':'workArrangement','preferred work arrangement':'workArrangement',
  'english proficiency':'englishLevel',language:'language','reading proficiency':'languageRead',
  'writing proficiency':'languageWrite','speaking proficiency':'languageSpeak'
@@ -41,6 +44,7 @@ export function resolveField(field,profile,custom){
  if(custom&&['city','residencyState','postalCode'].includes(key)){
   value=fieldValue(profile,{kind:key}).value;
  }else if(custom&&kind){
+  if(['institution','degree','discipline','gpa'].includes(kind)&&profile.education?.length!==1)return null;
   if(kind==='englishLevel'){
    if((saved.language||'English')==='English'&&saved.languageFluent!==false)value='Fluent';
   }else if(kind.startsWith('language'))value=saved[kind]??(kind==='language'?'English':'Fluent');
@@ -63,7 +67,7 @@ export function resolveField(field,profile,custom){
 }
 
 // The model returns data only. Bind every action to the original tab, frame and field snapshot.
-export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,request=applicationRequest}){
+export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,request=applicationRequest}){
  const session=await backendConnection();
  const frame={tabId,documentIds:[documentId]};
  const files=['form-controls.js',...(custom?['job-description.js']:[])];
@@ -89,10 +93,19 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  const attempted=new Set(),localMisses=new Map();
  const stats={local:0,sent:0,checked:0,returned:0,applied:0};
  let measured=true;
- let filled=0, failed=false, batches=0;
- // Run local passes before asking the model. A choice can reveal additional controls.
- for(let pass=0;pass<8;pass++){
-  const fields=await call('scan',custom);
+ let filled=0, failed=false, settled=false, limited=false;
+ const verified=new Set();
+ const scan=async(final=false)=>{
+  const inventory=await call('scan',custom,Boolean(onFields));
+  onFields?.(inventory.map(({id,label,required,occupied,valid})=>({
+   id,label,required,status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
+  })));
+  return inventory.filter(field=>!field.occupied);
+ };
+ // Bound runaway forms that keep replacing controls. Process long forms in
+ // batches until there are no new eligible fields, then check delayed updates.
+ for(let pass=0;pass<24;pass++){
+  const fields=await scan();
   const pending=[],local=[];
   for(const field of fields){
    if(attempted.has(field.id))continue;
@@ -102,10 +115,18 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
   }
+  if(!local.length&&!pending.length){
+   if(settled)break;
+   settled=true;
+   await new Promise(resolve=>setTimeout(resolve,650));
+   continue;
+  }
+  settled=false;
+  if(pass===23){limited=true;break;}
   if(local.length){
    for(const [field,values] of local){
     if(await call('fill',custom,field,values)){
-     attempted.add(field.id);filled++;stats.local++;
+     attempted.add(field.id);verified.add(field.id);filled++;stats.local++;
     }else{
      // A previous choice can replace a control or change its options. Only
      // retry local lookups the AI endpoint can resolve without personal data.
@@ -119,9 +140,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    }
    continue;
   }
-  if(!pending.length||batches>=4)break;
   const batch=pending.slice(0,8);
-  batches++;
   await progress('Sending '+batch.length+' field'+(batch.length===1?'':'s')+' to Astra for AI review…');
   let result;
   try{
@@ -152,10 +171,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
     values=field.options.length?field.options.filter(o=>normalize(o)===normalize(saved)):[saved];
     if(values.length!==1)continue;
    }
-   if(await call('fill',custom,field,values)){filled++;stats.applied++;}
+   if(await call('fill',custom,field,values)){verified.add(field.id);filled++;stats.applied++;}
   }
  }
- const remaining=await call('scan',custom);
+ const remaining=await scan(true);
  const required=remaining.filter(f=>f.required).map(f=>f.label);
  const notes=[];
  if(stats.local)notes.push('Profile filled '+stats.local+'.');
@@ -167,6 +186,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(measured&&stats.sent>stats.checked)notes.push('Astra filtered '+(stats.sent-stats.checked)+'.');
   }
  }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
+ if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');
  return {filled,remaining,failed,stats,summary,message:summary+

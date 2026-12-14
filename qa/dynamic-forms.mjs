@@ -106,6 +106,17 @@ try{
  assert.equal(await page.inputValue('#ref'),'');
  assert.equal(await page.inputValue('#tool'),'Python');
  assert.equal(await page.inputValue('[type=email]'),'candidate@example.test');
+ await page.evaluate(()=>{
+  document.body.innerHTML='<form id="apply"><label>Email<input type=email></label><label hidden>Phone No<input type=tel maxlength=10></label></form>';
+  document.querySelector('input').onchange=()=>setTimeout(()=>document.querySelector('[hidden]').hidden=false,450);
+ });
+ assert.equal((await runContact()).result.filled,2);
+ await page.evaluate(()=>{
+  document.body.innerHTML='<form id="apply">'+Array.from({length:35},(_,i)=>'<label>Tool '+i+'<input></label>').join('')+'</form>';
+ });
+ const long=await runContact();
+ assert.deepEqual(long.batches.map(b=>b.fields.length),[8,8,8,8,3]);
+ assert.equal(long.result.filled,35);
  const outcomes=await page.evaluate(async()=>{
   const {fillRemaining}=await import('/form-assistant.js');
   const reports=[];
