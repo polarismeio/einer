@@ -201,6 +201,8 @@ async function fillApplication({tabId,posting,profile,job,record}){
    moved=now.signature!==signature&&now.fields.length+(now.review?1:0)>0;
   }
   if(!moved)return `${step} did not advance. Check the page, then press Apply again.`+resumeNote;
+  // Keep labels and completion flags only after Workday accepts the step.
+  await record('Saved '+step,true,scan);
   // Give the next step a moment to render all of its fields.
   await sleep(1000);
  }
@@ -216,8 +218,15 @@ async function start({tabId,url,profileId}){
  if(pending.has(tabId))throw Error('Workday is already opening.');
  pending.add(tabId);
  cancelledInputs.delete(tabId);
- const record=async (status,busy=false)=>{
-  await chrome.storage.session.set({[key]:{posting,status,busy,expires:Date.now()+(busy?240000:1800000)}});
+ const steps=prior?.posting===posting&&prior.profileId===profileId&&prior.expires>Date.now()?prior.steps||[]:[];
+ const record=async (status,busy=false,saved)=>{
+  if(saved){
+   const index=steps.findIndex(entry=>entry.step===saved.step);
+   const entry={step:saved.step,questions:saved.checklist};
+   if(index<0)steps.push(entry);
+   else steps[index]=entry;
+  }
+  await chrome.storage.session.set({[key]:{posting,profileId,steps,status,busy,expires:Date.now()+(busy?240000:1800000)}});
   return status;
  };
  const finish=async status=>{
@@ -330,15 +339,16 @@ async function submit({tabId,url}){
  pending.add(tabId);
  cancelledInputs.delete(tabId);
  const key='workday:'+tabId;
- let posting;
+ let posting,progress={};
  const record=async (status,busy=false)=>{
-  await chrome.storage.session.set({[key]:{posting,status,busy,expires:Date.now()+(busy?60000:1800000)}});
+  await chrome.storage.session.set({[key]:{...progress,posting,status,busy,expires:Date.now()+(busy?60000:1800000)}});
   return status;
  };
  try{
   await requireAccess();
   const prior=(await chrome.storage.session.get(key))[key];
   posting=workdayEntry(url)||prior?.posting;
+  if(prior?.posting===posting&&prior.expires>Date.now())progress={profileId:prior.profileId,steps:prior.steps};
   const tab=await chrome.tabs.get(tabId);
   if(!tab.active||tab.url!==url||!workdayRegistrationRoute(posting,url))throw Error('Return to the Workday application and try again.');
   if(!await page(tabId,'ready'))throw Error('Open the Review step before submitting.');

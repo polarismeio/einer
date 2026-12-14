@@ -240,8 +240,11 @@
    if(!info)return [];
    box.dataset.einerField||=String(++sequence);
    const label=labelOf(box,info);
-   const required=/\*\s*$/.test(label)||!!box.querySelector('[aria-required="true"],[required],abbr[title="required" i]');
-   return [{id:box.dataset.einerField,label:label.replace(/\s*\*+\s*$/,''),type:info.type,required,value:valueOf(info),
+   const required=/\*\s*$/.test(label)||box.matches('[aria-required="true"]')||!!box.querySelector('[aria-required="true"],[required],abbr[title="required" i]');
+   const invalid=box.matches('[aria-invalid="true"]')||!!box.querySelector('[aria-invalid="true"]')||
+    !!info.control.validity&&!info.control.validity.valid&&info.type==='text'||
+    shown('[data-automation-id="errorMessage"],[data-automation-id="inputAlert"]',box).length>0;
+   return [{invalid,id:box.dataset.einerField,label:label.replace(/\s*\*+\s*$/,''),type:info.type,required,value:valueOf(info),
     maxLength:info.control.maxLength>0?info.control.maxLength:0,multiline:info.control.tagName==='TEXTAREA',...sectionOf(box)}];
   });
  }
@@ -267,7 +270,12 @@
    clean(shown('main h2,h2')[0]?.innerText);
   const next=shown(nextSelector)[0];
   const items=fields();
-  return {step,review:/^review\b/i.test(step)||plain(next?.innerText)==='submit',
+  const checklist=items.filter(f=>f.required&&f.label).map(f=>{
+   const section={work:'Work experience',education:'Education',website:'Website'}[f.section];
+   const label=section?section+' '+(f.index+1)+' · '+f.label:f.label;
+   return {label,complete:!!f.value&&!f.invalid};
+  });
+  return {step,checklist,review:/^review\b/i.test(step)||plain(next?.innerText)==='submit',
    signature:step+'|'+items.map(f=>f.label).join('|'),fields:items,
    errors:shown('[data-automation-id="errorMessage"],[data-automation-id="inputAlert"]').map(el=>clean(el.innerText)).filter(Boolean).slice(0,6),
    sections:Object.fromEntries(Object.entries(sections()).map(([key,value])=>[key,{count:value.count}]))};

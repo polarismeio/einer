@@ -1,5 +1,4 @@
 import {workdayEntry,workdayRegistrationRoute} from './workday.js';
-import {workdayAccount} from './workday-account.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
@@ -27,18 +26,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
-  const passwordButton=$('workday-password');
-  async function showPassword(url,version){
-    const account=await workdayAccount(url,selected()?.email||'');
-    if(version!==generation||!hasAccess())return;
-    passwordButton.hidden=!account;
-    passwordButton.onclick=account?async()=>{
-      try{await navigator.clipboard.writeText(account.password);$('form-status').textContent='Workday password copied.';}
-      catch{$('form-status').textContent='Could not copy the password.';}
-    }:null;
-  }
+  let checklist=[];
   function reset() {
-    passwordButton.hidden=true;
+    checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -46,21 +36,24 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function rows() { return snapshots.flatMap(s=>s.result.fields.map(field=>({...field, snapshot:s, key:s.documentId+':'+s.result.documentKey+':'+field.id}))); }
   function render(force=false) {
-    const fields=rows(), profile=selected();
-    const next=JSON.stringify([profile,fields.map(f=>[f.key,f.label,f.required,f.missing,f.automatic,f.status,f.owner,f.filledValue,f.message])]);
+    const fields=workday?checklist:rows(), profile=selected();
+    const next=workday?JSON.stringify(['workday',checklist]):JSON.stringify([profile,fields.map(f=>[f.key,f.label,f.required,f.missing,f.automatic,f.status,f.owner,f.filledValue,f.message])]);
     if (!force && signature===next) return;
     signature=next;
     $('form-fields').replaceChildren(...fields.map(field=>{
-      const fromProfile=!field.kind&&Boolean(profileKind(field));
+      const fromProfile=!workday&&!field.kind&&Boolean(profileKind(field));
       const useSaved=fromProfile&&profileKind(field)!=='compensation';
-      const value=!useSaved&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
+      let value='';
+      if(!workday)value=!useSaved&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
       const title=fieldLabel(field.label,field.required);
       const status=document.createElement('span');status.className='field-state';
-      const success=field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
-      status.textContent=success?'✓':field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!fromProfile?'Manual':!value?'Missing':'Pending';
+      const success=workday?field.complete:field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
+      if(success)status.textContent='✓';
+      else if(!workday)status.textContent=field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!fromProfile?'Manual':!value?'Missing':'Pending';
       if(field.missing)status.textContent=field.snapshot.result.ashby&&!field.automatic&&!fromProfile?'Review':'';
+      if(workday&&!success)status.setAttribute('aria-label','Unanswered or invalid');
       if(success&&!field.missing){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
       if(value||field.automatic||fromProfile){
@@ -77,16 +70,22 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     $('submit-application').hidden=workday?!workdayReady:!!snapshots[0]?.result.ashby;
     $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||(workday?workdayBusy:snapshots.length!==1);
   }
-  async function onReview(tabId){
+  async function workdayPage(tabId){
     try{
       const target={tabId,frameIds:[0]};
       await chrome.scripting.executeScript({target,files:['application-options.js','workday-form.js']});
-      const [result]=await chrome.scripting.executeScript({target,func:()=>globalThis.einerWorkdayForm.ready()});
-      return result?.result===true;
-    }catch{return false;}
+      const [result]=await chrome.scripting.executeScript({target,func:()=>{
+        const form=globalThis.einerWorkdayForm;
+        const ready=form.ready();
+        // Only inspect application steps. Keep account fields and answers out of the UI.
+        const questions=form.gate()==='application'&&!ready?form.scan().checklist:[];
+        return {ready,questions};
+      }});
+      return result?.result;
+    }catch{return null;}
   }
   async function scan({reloadProfiles=false}={}) {
-    if(!hasAccess()||!Number.isInteger(getTabId())||scanning||filling)return;
+    if(!hasAccess()||!Number.isInteger(getTabId())||scanning||(filling&&!workday))return;
     scanning=true;updateButton();const version=generation;
     try {
       const tab=await chrome.tabs.get(getTabId());
@@ -115,13 +114,16 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         $('enable-form').hidden=true;
         $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
         $('submit-status').textContent='';
-        const ready=!workdayBusy&&await onReview(tab.id);
+        const page=await workdayPage(tab.id);
         if(version!==generation||!hasAccess())return;
-        workdayReady=ready;
-        await showPassword(tab.url,version);
+        workdayReady=!workdayBusy&&!!page?.ready;
+        const saved=state?.profileId===selected()?.id?state?.steps||[]:[];
+        const questions=page?.ready||state?.status==='Application submitted.'?
+          saved.flatMap(entry=>entry.questions):page?.questions||[];
+        checklist=questions.map(item=>({...item,required:true}));
         onScan([]);render();return;
       }
-      passwordButton.hidden=true;workdayReady=false;
+      checklist=[];workdayReady=false;
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','application-options.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
@@ -152,7 +154,14 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
   }
-  $('fill-profile').onchange=()=>{passwordButton.hidden=true;generation++;signature='';render(true);chrome.storage.session.set({['fill-profile:'+getTabId()]:$('fill-profile').value}).catch(()=>{});};
+  $('fill-profile').onchange=()=>{
+    generation++;
+    signature='';
+    if(workday)checklist=[];
+    render(true);
+    if(workday)void scan();
+    chrome.storage.session.set({['fill-profile:'+getTabId()]:$('fill-profile').value}).catch(()=>{});
+  };
   $('enable-form').onclick=async()=>{
     try {if(permissions.length&&await chrome.permissions.request({origins:permissions}))await scan();}
     catch{$('form-status').textContent='Could not access the embedded form. Open it directly on Greenhouse.';}
@@ -250,6 +259,6 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   setInterval(()=>{if(hasAccess()&&!$('application').hidden){if(submitting){
     const key='submit-result:'+getTabId();
     chrome.storage.session.get(key).then(data=>{if(submitting&&hasAccess()&&data[key]&&!data[key].done)$('submit-status').textContent=data[key].message;});
-   }else if(!filling)void scan();else if(!workday)chrome.storage.session.get('tailor-result:'+getTabId()).then(data=>{const state=data['tailor-result:'+getTabId()];if(state&&filling&&hasAccess())$('form-status').textContent=state.message;}).catch(()=>{});}},2000);
+   }else if(!filling||workday)void scan();else chrome.storage.session.get('tailor-result:'+getTabId()).then(data=>{const state=data['tailor-result:'+getTabId()];if(state&&filling&&hasAccess())$('form-status').textContent=state.message;}).catch(()=>{});}},2000);
   return {reset,refresh:()=>scan({reloadProfiles:true})};
 }

@@ -95,13 +95,15 @@ Einer then:
 6. For **How did you hear about us?**, Einer types **LinkedIn** and presses Enter in searchable fields. It selects only an exact match and keeps existing answers.
 7. Stops at **Review**, where Einer shows its own **Submit** button. Review the application on Workday, then press it to send. Einer never submits without that press.
 
+Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.
+
 For Workday screening, Einer answers **Yes** to the generic job-country and Spain work authorization questions and **2 weeks** for start availability. Sponsorship and U.S. work authorization follow the selected profile separately. Desired annual salary uses the profile compensation amount. Check the currency before submitting a local-currency form. Einer does not convert the USD amount.
 
 While the Workday tab is in front, Einer works it with the same pointer, scroll and typing model as Greenhouse (see [docs/input-rhythm.md](docs/input-rhythm.md)); text over 120 characters is inserted in one step, like a paste. A full application takes a few minutes. If you switch tabs, it carries on by setting fields directly. **Cancel** on Chrome’s debugging bar stops it. Einer does not attempt CAPTCHAs or other verification challenges.
 
 It also stops, and names what it needs, when it cannot find the verification email (the profile email must be the connected Gmail), when a required field has no answer in your profile (add your street address and postal code to the profile so those are filled), and at agreements about marketing, background checks, arbitration or waivers, which it never accepts. Do that on Workday, then press **Apply** again; values already on the page are kept.
 
-The password is stored unencrypted in this Chrome profile, one per employer site and email. **Copy Workday password** copies it. Removing the extension deletes it.
+The password is stored unencrypted in this Chrome profile, one per employer site and email. Removing the extension deletes it.
 
 Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
 
