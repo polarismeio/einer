@@ -16,7 +16,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   const {tabId,documentId,url,topUrl,profileId,request,frameId}=message;
   if(!Number.isInteger(tabId)||typeof documentId!=='string'||typeof profileId!=='string'||!request)throw Error('Reopen Einer on the application.');
   const target=new URL(url);
-  if(target.protocol!=='https:'||!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse application to generate and attach its resume.');
+  const ashby=target.hostname==='jobs.ashbyhq.com'&&/^\/[^/]+\/[^/]+\/application\/?$/.test(target.pathname);
+  if(target.protocol!=='https:'||!ashby&&!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse or Ashby application to generate and attach its resume.');
   if(running.has(tabId))throw Error('This application is already being prepared.');running.add(tabId);
   const record=state=>chrome.storage.session.set({['tailor-result:'+tabId]:{documentId,url,...state}});
   try{
@@ -86,7 +87,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     // Resolve explicit, approved employer questions during the initial fill.
     const direct=scan.result.fields.filter(f=>f.freeText&&directContractCompany(f.label));
     const {answers:localAnswers}=await answersFor(direct,selected,job,requestAnswer);
-    if(frameId===0&&await foreground()){
+    if(!ashby&&frameId===0&&await foreground()){
      const menus=scan.result.fields.filter(f=>f.choiceControl&&category(f.label)&&category(f.label)!=='compensation');
      const {answers:menuAnswers}=await answersFor(menus,selected,job,requestAnswer);
      await check();
@@ -171,7 +172,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const field=current.fields[0],original=initial.fields[0];
    const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
    if(current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
-   await record({status:'running',message:'Attaching PDF to Greenhouse…'});
+   await record({status:'running',message:'Attaching PDF to application…'});
    const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
     try{
      const current=globalThis.einerJobDescription.capture();
@@ -183,7 +184,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    if(attached?.result?.error)throw Error(attached.result.error);
    if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
    const confirmed=attached.result.status==='attached';
-   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+'. Review before Submit.'+questionWarning});
+   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(ashby?'. Review and submit on Ashby.':'. Review before Submit.')+questionWarning});
    // The local download is complete. An optional cache failure must not block attachment.
    await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
    return filled;

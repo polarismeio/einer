@@ -216,7 +216,7 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
    if(key==='residencyState')value=residencyStates.get(saved.residencyState);
    if(key==='city')value=profile.city;
    if(key==='location'&&(value===undefined||value==='Auto'))value=usLocation(profile.location);
-   if(value)answers.push({id:field.id,label:field.label,key,value,...(key==='city'&&{regions:cityRegions(profile.location,value)}),...(key==='residencyState'&&{regions:[saved.residencyState]})});
+   if(value)answers.push({id:field.id,label:field.label,key,value,...(key==='race'&&saved.hispanic==='No'&&['East Asian','South Asian','Southeast Asian','Asian'].includes(value)&&{nonHispanicAsian:true}),...(key==='city'&&{regions:cityRegions(profile.location,value)}),...(key==='residencyState'&&{regions:[saved.residencyState]})});
   }
  }
  if(open.length&&!job)failed=true;
