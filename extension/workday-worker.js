@@ -29,7 +29,7 @@ async function restorePopup(tab){
  }catch{/* Chrome may prevent reopening. The status is available on the next click. */}
 }
 
-const acting=new Set(['tap','press','signIn','register','fill','add','next']);
+const acting=new Set(['tap','press','signIn','register','fill','add','next','submit']);
 // Call one workday-form.js operation in the current top document.
 async function page(tabId,operation,...args){
  const target={tabId,frameIds:[0]};
@@ -169,11 +169,23 @@ async function fillStep(tabId,profile,job,context,progress){
 async function fillApplication({tabId,posting,profile,job,record}){
  const context={employer:[job?.company,new URL(posting).hostname.split('.')[0]].filter(Boolean)};
  let generation,resumeNote='';
+ // Remembered across presses: Submit needs a resume on this application.
+ const resumeKey='workday-resume:'+posting;
+ const sawResume=async fields=>{if(fields.some(f=>f.type==='file'&&f.value))await chrome.storage.local.set({[resumeKey]:true});};
  for(let count=0;count<9;count++){
   await requireAccess();
   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
   let scan=await page(tabId,'scan');
-  if(scan.review)return 'Review your application on Workday, then press Submit yourself.'+resumeNote;
+  if(scan.review){
+   // An application missing its resume is not sent.
+   if(resumeNote||scan.errors.length||!(await chrome.storage.local.get(resumeKey))[resumeKey])return 'Not submitted. Check the Review page, then press Submit on Workday.'+resumeNote;
+   // Recorded before the click, so a repeated Apply can never send it twice.
+   const sentKey='workday-submitted:'+posting;
+   if((await chrome.storage.local.get(sentKey))[sentKey])return 'Einer already pressed Submit for this job. Check Workday.';
+   await record('Submitting your application…',true);
+   await chrome.storage.local.set({[sentKey]:Date.now()});
+   return await page(tabId,'submit')?'Application submitted.':'Pressed Submit, but Workday did not confirm it. Check the page.';
+  }
   const step=scan.step||'This step';
   await record(`Filling ${step}…`,true);
   await fillStep(tabId,profile,job,context,()=>record(`Filling ${step}…`,true));
@@ -192,6 +204,7 @@ async function fillApplication({tabId,posting,profile,job,record}){
    }
    scan=await page(tabId,'scan');
   }
+  await sawResume(scan.fields);
   const missing=scan.fields.filter(f=>f.required&&!f.value).map(f=>f.label);
   if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;
   const signature=scan.signature;

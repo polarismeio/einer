@@ -104,7 +104,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       workdayBusy=!!state?.busy;
       if(workday){
         $('enable-form').hidden=true;
-        $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
+        $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and submits.';
         $('submit-status').textContent='';
         await showPassword(tab.url,version);
         onScan([]);render();return;

@@ -405,7 +405,17 @@
   return !!await waitFor(()=>shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length,30000);
  }
 
- // Only ever moves to the next step. Submit is left to the applicant.
+ const sent=()=>/application (has been |was )?(successfully )?submitted|thank you for (applying|your application)|successfully submitted/i.test(clean(document.body?.innerText));
+ // Press Submit once on the Review step and wait for Workday to confirm it.
+ async function submit(){
+  const button=shown(nextSelector)[0];
+  if(!button||button.disabled||plain(button.innerText)!=='submit'||sent())return false;
+  const filter=button.parentElement?.querySelector(':scope > [data-automation-id="click_filter"]');
+  await click(filter||button);
+  return !!await waitFor(sent,30000);
+ }
+
+ // Only ever moves to the next step.
  async function next(){
   const button=shown(nextSelector)[0]||shown('button').find(el=>/^save and continue$/i.test(clean(el.innerText)));
   if(!button||button.disabled||!/^(save and continue|next|continue)$/i.test(clean(button.innerText)))return false;
@@ -413,5 +423,5 @@
   await click(filter||button);return true;
  }
 
- globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,add,attach,next};
+ globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,add,attach,next,submit};
 })();
