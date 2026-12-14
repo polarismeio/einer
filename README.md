@@ -81,7 +81,7 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 ## Availability and currency
 
-Greenhouse, Ashby, ApplyToJob, Zoho Recruit and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
+Greenhouse, Ashby, ApplyToJob, Workable, Zoho Recruit and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
 
 ## Workday applications
 
@@ -128,6 +128,14 @@ It also stops, and names what it needs, when it cannot find the verification ema
 The password is stored unencrypted in this Chrome profile, one per employer site and email. Removing the extension deletes it.
 
 Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a reload. Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
+
+## Workable
+
+Start on the **Overview** at `https://apply.workable.com/<company>/j/<job-id>/`. Choose a profile in Einer and click **Apply**. Einer opens the matching Application tab, fills contact details and supported screening questions, and selects the tailored PDF in the résumé field. Starting directly on a fresh application skips drafting and résumé generation until you return to Overview and click Apply there.
+
+Review the cover letter and written answers, check that Workable accepted the PDF, and complete any optional education, experience or summary entries yourself. Submit on Workable.
+
+Run `node qa/workable.mjs` with Playwright for an offline test. To replay saved rendered HTML, set `EINER_WORKABLE_REPLAY=1` and provide `/tmp/work-posting.html` and `/tmp/work-form.html`.
 
 ## Zoho Recruit
 

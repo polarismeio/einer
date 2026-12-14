@@ -1,7 +1,7 @@
 import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
 import {buildValues} from './field-values.js';
-import {openAshbyApplication} from './ashby-navigation.js';
+import {openHostedApplication} from './hosted-navigation.js';
 import {answersFor,category,directContractCompany,prompt,mapQuestions} from './questions.js';
 import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
@@ -16,11 +16,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   let {documentId,url,topUrl,request}=message;
   if(!Number.isInteger(tabId)||typeof documentId!=='string'||typeof profileId!=='string'||!request)throw Error('Reopen Einer on the application.');
   const target=new URL(url);
+  const workable=frameId===0&&url===topUrl&&target.origin==='https://apply.workable.com'&&/^\/[\w-]+\/j\/[\w-]+(?:\/apply)?\/?$/.test(target.pathname);
   const overview=target.hostname==='jobs.ashbyhq.com'&&frameId===0&&topUrl===url&&/^\/[^/]+\/[^/]+\/?$/.test(target.pathname);
   const ashby=overview||target.hostname==='jobs.ashbyhq.com'&&/^\/[^/]+\/[^/]+\/application\/?$/.test(target.pathname);
   const zoho=frameId===0&&url===topUrl&&/^[a-z0-9-]+\.zohorecruit\.com$/i.test(target.host)&&/^\/jobs\/[^/]+\/\d+(?:\/[^/]+)?\/?$/.test(target.pathname);
   const jazz=frameId===0&&url===topUrl&&/^[a-z0-9-]+\.applytojob\.com$/i.test(target.host)&&/^\/apply\/[a-z0-9_-]+(?:\/[^/]+)?\/?$/i.test(target.pathname);
-  if(target.protocol!=='https:'||!zoho&&!jazz&&!ashby&&!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse, Ashby, Zoho Recruit or ApplyToJob application to generate and attach its resume.');
+  if(target.protocol!=='https:'||!workable&&!zoho&&!jazz&&!ashby&&!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse, Ashby, Workable, Zoho Recruit or ApplyToJob application to generate and attach its resume.');
   if(running.has(tabId))throw Error('This application is already being prepared.');running.add(tabId);
   const record=state=>chrome.storage.session.set({['tailor-result:'+tabId]:{documentId,url,...state}});
   try{
@@ -38,9 +39,9 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     },args:[request.documentKey,url]});
     if(!opened?.result)throw Error('Open the Zoho application form and press Apply again.');
    }
-   if(overview){
-    await record({status:'running',message:'Opening Ashby application…'});
-    const page=await openAshbyApplication({tabId,documentId,url,documentKey:request.documentKey});
+   if(overview||workable&&!/\/apply\/?$/.test(target.pathname)){
+    await record({status:'running',message:'Opening application…'});
+    const page=await openHostedApplication({tabId,documentId,url,documentKey:request.documentKey});
     documentId=page.documentId;
     url=topUrl=page.scan.url;
     request={...request,url,documentKey:page.scan.documentKey,values:buildValues(selected,page.scan.fields)};
@@ -111,7 +112,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     // Resolve explicit, approved employer questions during the initial fill.
     const direct=scan.result.fields.filter(f=>f.freeText&&directContractCompany(f.label));
     const {answers:localAnswers}=await answersFor(direct,selected,job,requestAnswer);
-    if(!zoho&&!ashby&&!jazz&&frameId===0&&await foreground()){
+    if(!workable&&!zoho&&!ashby&&!jazz&&frameId===0&&await foreground()){
      const menus=scan.result.fields.filter(f=>f.choiceControl&&category(f.label)&&category(f.label)!=='compensation');
      const {answers:menuAnswers}=await answersFor(menus,selected,job,requestAnswer);
      await check();
@@ -211,7 +212,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    if(attached?.result?.error)throw Error(attached.result.error);
    if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
    const confirmed=attached.result.status==='attached';
-   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.')+questionWarning});
+   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.')+questionWarning});
    // The local download is complete. An optional cache failure must not block attachment.
    await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
    return filled;

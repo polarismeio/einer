@@ -247,3 +247,17 @@ test('postal code labels use the profile verbatim without a model request',async
  assert.deepEqual((await answersFor(fields,{},null,offline)).answers,[]);
  for(const label of ['Employer ZIP code','Verification code','City / Postal Code','School postcode'])assert.equal(category(label),'');
 });
+
+test('working in the US without sponsorship combines both profile answers',async()=>{
+ const field={label:'Are you legally authorized to work in the United States without sponsorship?',status:'manual',choiceControl:true};
+ for(const [workAuthorization,sponsorship,expected] of [['Yes','No','Yes'],['Yes','Yes','No'],['No','No','No'],['Yes','Default',undefined]]){
+  const {answers}=await answersFor([field],{applicationAnswers:{workAuthorization,sponsorship}},null,async()=>({}));
+  assert.equal(answers[0]?.value,expected);
+ }
+});
+
+test('cover letter drafting only applies to the designated required field',()=>{
+ const field={label:'Cover letter',required:true,freeText:true,maxLength:900};
+ assert.equal(prompt(field),null);
+ assert.equal(prompt({...field,coverLetter:true}).characters,900);
+});

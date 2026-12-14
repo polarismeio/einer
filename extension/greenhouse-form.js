@@ -1,6 +1,8 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v29') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v30') return;
+  const workable=globalThis.einerWorkable;
+  const groups=workable||globalThis.einerAshby;
   const zoho=globalThis.einerZoho;
   const ashby=globalThis.einerAshby;
   const jazz=location.protocol==='https:'&&window===window.top&&/^[a-z0-9-]+\.applytojob\.com$/i.test(location.host);
@@ -37,6 +39,7 @@
   }
   const clean = s => (s || '').replace(/\s+/g,' ').trim();
   function label(el) {
+    if(workable)return clean(workable.label(el)).slice(0,2000);
     if(zoho)return zoho.label(el);
     if(jazz&&el.id==='resumator-postal-value'&&!el.labels?.length)return 'Postal / ZIP code';
     if(ashby)return clean(ashby.title(el)).slice(0,2000);
@@ -53,6 +56,7 @@
     return clean((['radio','checkbox'].includes(el.type) && legend ? legend + ' — ' : '') + (own || el.name || el.id || 'Unlabelled field')).slice(0,2000);
   }
   function kind(el, title) {
+    if(workable)return workable.kind(el);
     if(zoho)return zoho.kind(el);
     if(jazz&&jazzKind(el))return jazzKind(el);
     const normalized = title.toLowerCase().replace(/\*/g,'').replace(/\s*\((?:required|optional)\)\s*/g,'').replace(/[:\s]+$/g,'').trim();
@@ -78,6 +82,7 @@
     return '';
   }
   function roots() {
+    if(workable)return workable.roots();
     if(zoho)return zoho.roots();
     if(jazz){
       if(!/^\/apply\/[a-z0-9_-]+(?:\/[^/]+)?\/?$/i.test(location.pathname))return [];
@@ -91,6 +96,7 @@
       (form.querySelector('#first_name,[name="job_application[first_name]"]') && form.querySelector('#email,[name="job_application[email]"]')));
   }
   function controls() {
+    if(workable)return workable.controls().filter(el=>visible(workable.isGroup(el)?el.closest('fieldset'):el));
     if(zoho)return zoho.controls().filter(el=>visible(el));
     if(ashby)return ashby.controls().filter(el=>visible(ashby.isGroup(el)?el.closest("fieldset"):el));
     return [...new Set(roots().flatMap(form => [...form.querySelectorAll('input,textarea,select,[role="combobox"]')]))].filter(el =>
@@ -110,7 +116,7 @@
   const shell = el => el.closest('.select-shell') || el.closest('.select__container') || el.parentElement;
   const isCombo = el => el.getAttribute('role') === 'combobox';
   function selected(el) {
-    const choice=ashby?.selected(el);if(choice)return choice;
+    const choice=groups?.selected(el);if(choice)return choice;
     if(el.tagName==='SELECT')return el.value ? {text:clean(el.selectedOptions[0]?.textContent),token:el.value} : {text:'',token:''};
     if(isCombo(el)) {
       const option=shell(el)?.querySelector('.select__single-value,[class*="-singleValue"]');
@@ -129,15 +135,15 @@
     const unavailable=el.disabled||el.getAttribute('aria-disabled')==='true'||(el.readOnly&&!isCombo(el)), own=filled.get(el), current=selected(el);
     const valid=(!el.validity||el.validity.valid) && el.getAttribute('aria-invalid')!=='true';
     const success=Boolean(own?.token && current.token===own.token && valid);
-    const occupied=ashby?.isGroup(el)?!!current.token:el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
+    const occupied=groups?.isGroup(el)?!!current.token:el.type==='checkbox'||el.type==='radio'?el.checked:Boolean(current.token || (choice && el.value && !own));
     const freeText=el.tagName==='TEXTAREA'||(el.type==='text'&&!choice&&!el.hasAttribute('aria-autocomplete'));
     const required=el.required||!!ashby?.required(el)||el.getAttribute('aria-required')==='true'||/\*|\(required\)/i.test(title)||!!el.closest('.required,[aria-required="true"]');
-    const answered=ashby?.isGroup(el)?!!current.token:el.type==='radio'&&el.name?[...el.form.elements].some(other=>other.type==='radio'&&other.name===el.name&&other.checked):
+    const answered=groups?.isGroup(el)?!!current.token:el.type==='radio'&&el.name?[...el.form.elements].some(other=>other.type==='radio'&&other.name===el.name&&other.checked):
       el.type==='checkbox'&&el.closest('fieldset[aria-required=true],[role=group][aria-required=true]')&&!el.required?
         !!el.closest('fieldset[aria-required=true],[role=group][aria-required=true]').querySelector('input[type=checkbox]:checked'):!!current.token.trim();
     const missing=required&&!el.disabled&&(!answered||!valid);
     const draftOptional=jazz&&el.tagName==='TEXTAREA'&&el.id.startsWith('resumator-questionnaire-');
-    return {required,missing,occupied,freeText,draftOptional,combobox:isCombo(el),choiceControl:choice||['radio','checkbox'].includes(el.type),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
+    return {coverLetter:!!workable&&el.name==="cover_letter"&&el.tagName==="TEXTAREA",required,missing,occupied,freeText,draftOptional,combobox:isCombo(el),choiceControl:choice||['radio','checkbox'].includes(el.type),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
       automatic:automatic&&!unavailable,
       status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
@@ -147,13 +153,13 @@
     reset();
     const fields = controls().map(describe);
     const splitPhone=fields.some(field=>field.kind==='phoneCountry');
-    fields.forEach(field=>{field.splitPhone=zoho?!!zoho.prefix(elements.get(field.id)):splitPhone;});
+    fields.forEach(field=>{field.splitPhone=(workable||zoho)?!!(workable||zoho).prefix(elements.get(field.id)):splitPhone;});
     const children = [...document.querySelectorAll('iframe[src]')].filter(visible).flatMap(frame => {
       try { const url = new URL(frame.src); return ['http:','https:'].includes(url.protocol) ? [url.href] : []; } catch {return [];}
     });
     const frames = children.filter(url => { const parsed = new URL(url); return parsed.protocol === 'https:' && hosts.has(parsed.hostname); });
-    const applicationUrl=zoho?.applicationUrl()||ashby?.applicationUrl()||'';
-    return {documentKey,url:pageUrl,applicationUrl,zoho:!!zoho,jazz,ashby:!!ashby,supported:zoho?!!applicationUrl||roots().length===1:jazz?roots().length===1:ashby?!!applicationUrl||!!roots().length:hosts.has(location.hostname),fields,frames,children};
+    const applicationUrl=workable?.applicationUrl()||zoho?.applicationUrl()||ashby?.applicationUrl()||'';
+    return {documentKey,url:pageUrl,applicationUrl,workable:!!workable,zoho:!!zoho,jazz,ashby:!!ashby,supported:workable||zoho?!!applicationUrl||roots().length===1:jazz?roots().length===1:ashby?!!applicationUrl||!!roots().length:hosts.has(location.hostname),fields,frames,children};
   }
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
   function validRequest(request,version) {return location.href===request.url && documentKey===request.documentKey && operation===version;}
@@ -433,7 +439,8 @@
         }
       }
       if(key==='phone') {
-        if(zoho&&zoho.prefix(el)&&zoho.prefix(el)!==item.code){filled.set(el,{error:'Select the matching country code in Zoho.'});continue;}
+        const prefix=(workable||zoho)?.prefix(el);
+        if(prefix&&prefix!==item.code){filled.set(el,{error:'Select the matching country code on the form.'});continue;}
         const country=controls().find(e=>kind(e,label(e))==='phoneCountry');
         if(country) {
           const entry=items.find(x=>elements.get(x.id)===country), actual=selected(country);
@@ -582,7 +589,7 @@
           peers.some(node=>clean(node.labels?.[0]?.textContent)==='Asian (Not Hispanic or Latino)')?
           'Asian (Not Hispanic or Latino)':value;
         const hit=questionMatch(key,optionValue,peers.filter(n=>!n.disabled).map(node=>({node,text:node.labels?.[0]?.innerText||node.getAttribute('aria-label')})));
-        if(!hit||(!ashby&&hit.node!==el)||!focusAnswer(hit.node,request,version))continue;
+        if(!hit||(!groups&&hit.node!==el)||!focusAnswer(hit.node,request,version))continue;
         hit.node.click();
         retained=()=>hit.node.checked;
       }else if(el.tagName==='SELECT'){
@@ -666,6 +673,7 @@
   }
   function resumeInputs() {
     return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
+      if(workable)return el.dataset.ui==='resume'&&!el.disabled;
       if(zoho)return zoho.isResume(el)&&!el.disabled;
       if(jazz)return el.id==='resumator-resume-value'&&!el.disabled;
       if(ashby)return ashby.resume(el)&&!el.disabled&&visible(el.parentElement);
@@ -676,6 +684,7 @@
     });
   }
   function resumeWidgetState(){
+    if(workable)return {attached:roots().some(form=>!!form.querySelector('[data-ui="resume"]')?.files?.length),uploading:false};
     if(zoho)return zoho.uploadState();
     if(jazz)return {uploading:false,attached:roots().some(form=>!!form.querySelector('#resumator-resumetext-value')?.value.trim()||[...form.querySelectorAll('#resumator-two-stage-resume-toggle')].some(visible))};
     const widgets=roots().flatMap(form=>[...form.querySelectorAll(ashby?
@@ -764,6 +773,7 @@
   }
   let submittedForm=null;
   function submitApplication(request){
+    if(workable)throw Error('Review and submit on Workable.');
     if(zoho)throw Error('Review and submit on Zoho Recruit.');
     if(jazz)throw Error('Review and submit on ApplyToJob.');
     if(ashby)throw Error('Review and submit on Ashby.');
@@ -807,5 +817,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v29'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v30'};
 })();

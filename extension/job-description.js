@@ -11,6 +11,8 @@
  }
  function htmlText(html){const template=document.createElement('template');template.innerHTML=html;return text(template.content);}
  function capture(){
+  const workable=globalThis.einerWorkable?.capture();
+  if(workable)return workable;
   if(globalThis.einerZoho)return globalThis.einerZoho.capture();
   if(location.protocol!=='https:'&&location.protocol!=='http:')throw Error('Open a job page first.');
   const postings=[];
@@ -37,6 +39,11 @@
    if(nodes.length!==1)continue;
    const candidate=text(nodes[0]);
    if(candidate.length>=100){description=candidate;source='page:'+selector;break;}
+  }
+  if(globalThis.einerWorkable){
+   const sections=document.querySelectorAll('section[data-ui="job-description"],section[data-ui="job-requirements"],section[data-ui="job-benefits"]');
+   const content=[...sections].map(text).join('\n');
+   if(content.length>=100){description=content;source='page:workable';}
   }
   if(!description&&typeof posting?.description==='string'){description=htmlText(posting.description);source='JobPosting.description';}
   if(location.hostname==='jobs.ashbyhq.com'&&description.length>=100){
