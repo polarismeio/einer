@@ -139,11 +139,11 @@ Run `node qa/workable.mjs` with Playwright for an offline test. To replay saved 
 
 ## Zoho Recruit
 
-Open a hosted posting at `https://<company>.zohorecruit.com/jobs/Careers/<job-id>/<title>`. Choose your profile and press **Apply** in the side panel. Einer reads the description before opening **I’m interested**, fills empty contact and address fields, and selects the tailored PDF in the Resume attachment. If you opened the form before Einer could read the description, reopen the posting to generate a résumé.
+Open a hosted posting at `https://<company>.zohorecruit.com/jobs/Careers/<job-id>/<title>`. Choose your profile and press **Apply** in the side panel. Einer reads the description before opening **I’m interested**, uploads the tailored PDF to **Autofill Application**, waits for Zoho to confirm parsing, then fills empty contact and address fields. On postings without the parser, Einer uses the standard Resume attachment first. If you opened the form before Einer could read the description, reopen the posting to generate a résumé.
 
-Check the country and phone prefix, complete custom questions, optional history and any CAPTCHA, then submit on Zoho. Einer leaves the photo and résumé parsing controls untouched.
+Check the country and phone prefix, complete custom questions, optional history and any CAPTCHA, then submit on Zoho. Einer skips the photo input and keeps existing résumés. If parsing fails, check the uploader before retrying.
 
-Run `node qa/zoho.mjs` with the Playwright setup for the offline test. To replay saved rendered copies, put the posting and form HTML in `/tmp/zoho-posting.html` and `/tmp/zoho-form.html` and set `EINER_ZOHO_REPLAY=1`.
+Run `node qa/zoho.mjs` with the Playwright setup for the offline test. To replay saved rendered copies, put the posting and form HTML in `/tmp/zoho-posting.html` and `/tmp/zoho-form.html` and set `EINER_ZOHO_REPLAY=1`. Use `EINER_ZOHO_ERROR=1` or `EINER_ZOHO_FALLBACK=1` separately to test failed parsing or the standard attachment.
 
 ## ApplyToJob (JazzHR)
 

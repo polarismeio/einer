@@ -17,15 +17,57 @@
    (!el.closest('crux-phone-component')||el.name.startsWith('rec-form_')));
  }
  function label(el){
+  if(isParser(el))return "Autofill Application";
   const name=component(el)?.getAttribute('cx-prop-label')||kind(el);
   return name+(el.closest('.crc-form-row')?.querySelector('.crc-label-text')?.textContent.includes('*')?'*':'');
  }
  const prefix=el=>el.closest('crux-phone-component')?.innerText.match(/\+\d{1,4}/)?.[0];
  const resume='rec-file-upload-component[data-zcqa="rec_RESUME"]';
+ // Autofill is a sibling of the application form, scoped to this posting.
+ const parserSelector='portal-easy-resume-component';
+ function parsers(){
+  const forms=roots();
+  if(forms.length!==1)return [];
+  const portal=forms[0].closest('portal-manual-apply');
+  return [...portal.querySelectorAll(parserSelector)].filter(el=>el.getAttribute('cx-prop-job-id')===jobId());
+ }
+ function resumeInputs(){
+  const widgets=parsers();
+  const inputs=widgets.length?widgets.flatMap(box=>[...box.querySelectorAll('[data-zcqa="easy_apply"] input[type=file][name="rec-easyresume_file"]')]):
+   roots().flatMap(form=>[...form.querySelectorAll(resume+' input[type=file]')]);
+  return inputs.filter(el=>!el.disabled);
+ }
+ const isParser=el=>!!el.closest(parserSelector);
+ const parsedName=box=>box.querySelector('[data-zcqa="cw-resume-uploaded-name"]')?.textContent.trim();
+ function parsed(box){
+  const status=box.querySelector('.crc-resume-progress');
+  return !!status&&!status.closest('.disN,[hidden]')&&status.getClientRects().length>0&&
+   getComputedStyle(status).visibility==='visible'&&/parsed successfully/i.test(status.textContent);
+ }
  function uploadState(){
   const boxes=roots().flatMap(form=>[...form.querySelectorAll(resume)]);
-  return {attached:boxes.some(el=>/\.(pdf|docx?|rtf|odt|txt)\b/i.test(el.innerText.replace(/(?:allowed|supported) (?:file )?(?:formats|types).*/ig,''))),
-   uploading:boxes.some(el=>!!el.querySelector('[aria-busy="true"],[role="progressbar"]'))};
+  const widgets=parsers();
+  const attached=boxes.some(el=>el.querySelector('input[type=file]')?.files?.length||
+   /\.(pdf|docx?|rtf|odt|txt)\b/i.test(el.innerText.replace(/(?:allowed|supported) (?:file )?(?:formats|types).*/ig,'')));
+  return {attached:attached||widgets.some(box=>parsed(box)||!!parsedName(box)),
+   uploading:[...boxes,...widgets].some(el=>!!el.querySelector('[aria-busy="true"],[role="progressbar"]'))||
+    widgets.some(box=>!parsed(box)&&(!!parsedName(box)||!!box.querySelector('input[type=file]')?.files?.length))};
+ }
+ async function waitForParse(file,valid,pause){
+  const deadline=Date.now()+45000;
+  while(Date.now()<deadline){
+   await pause(250);
+   if(!valid())throw Error('The Zoho application changed during résumé import.');
+   const [box]=parsers();
+   if(!box)continue;
+   if(box.querySelector('[role="alert"]:not(:empty),[aria-invalid="true"]'))
+    throw Error('Zoho reported an import error. Check Autofill Application.');
+   if(!parsed(box))continue;
+   const name=parsedName(box);
+   if(name&&name!==file.name)throw Error('Zoho shows a different résumé. Review it before continuing.');
+   return {name:file.name,size:file.size,status:'parsed'};
+  }
+  throw Error('Zoho did not confirm parsing. Check Autofill Application before retrying. The PDF is in Downloads/Einer.');
  }
  let saved;
  function capture(){
@@ -58,5 +100,5 @@
   }
   return false;
  }
- globalThis.einerZoho={roots,controls,kind,label,prefix,isResume:el=>!!el.closest(resume),uploadState,applicationUrl,capture,open};
+ globalThis.einerZoho={roots,controls,kind,label,prefix,resumeInputs,isParser,waitForParse,uploadState,applicationUrl,capture,open};
 })();

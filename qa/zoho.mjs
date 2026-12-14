@@ -34,7 +34,8 @@ try{
  const heading='<h1 class="job_detil">AI Software Engineer - Remote</h1><share-job cx-prop-company-name="Simple Solutions"></share-job>';
  const sample='<career-website-detail>'+heading+'<div id="cw-rich-description">'+'Build production services. '.repeat(10)+'</div><div id="detail-page-applybtn"><button>Interested</button></div></career-website-detail>';
  const fields=['First_Name','Last_Name','Email','Street','Zip_Code','City','State','Country','LinkedIn__s'];
- const form='<career-website-detail>'+heading+'<portal-manual-apply id="441940000108749132"><input type=file><form>'+
+ const parser=process.env.EINER_ZOHO_FALLBACK?'':'<portal-easy-resume-component cx-prop-job-id="441940000108749132"><div data-zcqa="easy_apply"><input type=file name="rec-easyresume_file"></div><div class="crc-resume-progress disN">Resume parsed successfully.</div><span data-zcqa="cw-resume-uploaded-name"></span></portal-easy-resume-component>';
+ const form='<career-website-detail>'+heading+'<portal-manual-apply id="441940000108749132">'+parser+'<form>'+
   fields.map(key=>'<div data-zcqa="rec_'+key+'"><lyte-dropdown><input type=text></lyte-dropdown></div>').join('')+
   '<crux-phone-component data-zcqa="rec_Mobile">(+1)<input placeholder="Search"><input name="rec-form_123"></crux-phone-component>'+
   '<input type=file><rec-file-upload-component data-zcqa="rec_RESUME"><input type=file hidden></rec-file-upload-component>'+
@@ -43,16 +44,40 @@ try{
  const body=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'"><body></body>`;
  await job.route('**/*',r=>r.request().url()===start&&r.request().method()==='GET'?r.fulfill({contentType:'text/html; charset=utf-8',body}):r.abort());
  await job.goto(start);
- await job.evaluate(([posting,application])=>{
+ await job.evaluate(([posting,application,fail])=>{
   function show(html){
    const root=new DOMParser().parseFromString(html,'text/html').querySelector('career-website-detail');
    root.querySelectorAll('script,iframe').forEach(el=>el.remove());
    document.body.replaceChildren(root);
   }
   show(posting);
+  window.order=[];
+  document.addEventListener('input',e=>{
+   if(e.target.type!=='file'&&!window.order.includes('fill'))window.order.push('fill');
+  });
+  document.addEventListener('change',e=>{
+   if(e.target.type!=='file')return;
+   window.order.push(e.target.name||'attachment');
+   if(e.target.name!=='rec-easyresume_file')return;
+   const name=e.target.files[0].name;
+   e.target.value='';
+   setTimeout(()=>{
+    if(fail){
+     e.target.setAttribute('aria-invalid','true');
+     return;
+    }
+    const first=document.querySelector('[data-zcqa=rec_First_Name] input');
+    const replacement=first.cloneNode();
+    replacement.value='Imported';
+    first.replaceWith(replacement);
+    document.querySelector('[data-zcqa=cw-resume-uploaded-name]').textContent=name;
+    document.querySelector('.crc-resume-progress').classList.remove('disN');
+    window.order.push('parsed');
+   },650);
+  });
   document.addEventListener('submit',e=>{window.sent=true;e.preventDefault();});
   document.querySelector('#detail-page-applybtn button').onclick=e=>{e.preventDefault();setTimeout(()=>show(application),200);};
- },replay?[await readFile('/tmp/zoho-posting.html','utf8'),await readFile('/tmp/zoho-form.html','utf8')]:[sample,form]);
+ },replay?[await readFile('/tmp/zoho-posting.html','utf8'),await readFile('/tmp/zoho-form.html','utf8')]:[sample,form,!!process.env.EINER_ZOHO_ERROR]);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
@@ -71,9 +96,18 @@ try{
    if(result&&result.status!=='running')break;
   }
   assert(result,'Apply did not start');
+  if(process.env.EINER_ZOHO_ERROR){
+   assert.equal(result.status,'error');
+   assert.match(result.message,/import error/);
+   assert.deepEqual(await job.evaluate(()=>window.order),['rec-easyresume_file']);
+   return null;
+  }
   assert.equal(result.status,'complete',result.message);
   return result;
  }
+ if(process.env.EINER_ZOHO_ERROR){
+  await waitForApply();console.log('Import failure stopped fill');
+ }else{
  const result=await waitForApply();
  assert.equal(result.url,start);
 
@@ -81,11 +115,15 @@ try{
  assert.equal(posting.company,'Simple Solutions');
  assert.equal(posting.title,'AI Software Engineer - Remote');
  assert(posting.description.length>100);
- for(const [key,value] of Object.entries({First_Name:'Jane',Last_Name:'Test',Email:'jane@example.test',Street:'100 Test Ave',City:'Seattle',State:'WA',Zip_Code:'02108',Country:'United States',LinkedIn__s:'https://www.linkedin.com/in/einer-test-example/'}))
+ for(const [key,value] of Object.entries({First_Name:parser?'Imported':'Jane',Last_Name:'Test',Email:'jane@example.test',Street:'100 Test Ave',City:'Seattle',State:'WA',Zip_Code:'02108',Country:'United States',LinkedIn__s:'https://www.linkedin.com/in/einer-test-example/'}))
   assert.equal(await job.locator('[data-zcqa="rec_'+key+'"] input:visible').first().inputValue(),value,key);
  assert.match(await job.locator('[data-zcqa=rec_Mobile] input[name^="rec-form_"]').first().inputValue(),/512/);
- assert.equal(await job.locator('[data-zcqa=rec_RESUME] input[type=file]').evaluate(el=>el.files[0]?.name),'Jane Test.pdf');
- assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),1);
+ assert.deepEqual(await job.evaluate(()=>window.order),parser?['rec-easyresume_file','parsed','fill']:['attachment','fill']);
+ if(parser){
+  assert.match(result.message,/imported/);
+  assert.equal(await job.locator('[data-zcqa=cw-resume-uploaded-name]').textContent(),'Jane Test.pdf');
+ }else assert.equal(await job.locator('[data-zcqa=rec_RESUME] input[type=file]').evaluate(el=>el.files[0]?.name),'Jane Test.pdf');
+ assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),parser?0:1);
  assert.equal(await job.evaluate(()=>[...document.querySelectorAll('[data-zcqa="rec_$Captcha"] input,crux-phone-component input[placeholder^=Search]')].some(el=>!!el.value)),false);
  await job.locator('[data-zcqa=rec_First_Name] input:visible').fill('Edited');
  await worker.evaluate(id=>chrome.storage.session.remove('tailor-result:'+id),tabId);
@@ -99,4 +137,5 @@ try{
  await job.evaluate(()=>history.replaceState(null,'',location.pathname.replace('441940000108749132','12345')));
  assert.equal(await worker.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>globalThis.einerGreenhouse.scan().fields.length}))[0].result,tabId),0);
  console.log('Zoho Recruit passed',replay?'rendered posting':'fixture');
+ }
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
