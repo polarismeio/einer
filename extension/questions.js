@@ -65,7 +65,22 @@ function personLabel(label){
  return normalized(label).replace(/["“”]/g,'').replace(/\bu s\b/g,'us');
 }
 const personTerm=/\b(?:us|united states) person\b/;
+const preferences={availability:'2 weeks',currency:'USD'};
+export function screeningPreference(label){
+ const question=normalized(label).replace(/[? :]+$/,'');
+ const topic=question.replace(/^(?:what is your |what's your |your |please (?:provide|enter|select|choose) (?:your |the )?)/,'');
+ if(/^(?:availability to start(?: work| employment| (?:the|this) (?:role|position))?|(?:earliest )?start availability|(?:current )?notice period)$/.test(topic)||
+    /^(?:when (?:can|could|would) you (?:be available to )?start|when are you available to start|how soon (?:can|could) you start)(?: work| employment| (?:the|this) (?:role|position))?$/.test(question))
+  return {value:preferences.availability,key:'availability'};
+
+ if(/^(?:(?:preferred|desired|expected|annual|base|salary|compensation|pay|payment|remuneration) )*currency(?: code| preference| for (?:your )?(?:desired |expected )?(?:salary|compensation|pay))?$/.test(topic)||
+    /^(?:what|which) currency (?:do you prefer|is (?:your |the )?(?:desired |expected )?(?:salary|compensation|pay)(?: in)?)$/.test(question))
+  return {value:preferences.currency,key:'currency'};
+ return null;
+}
 export function category(label){
+ const preference=screeningPreference(label);
+ if(preference)return preference.key;
  const q=normalized(label);
  if(/^(?:in office hybrid remote preference|(?:preferred )?(?:work arrangement|work mode|workplace type)(?: preference)?|work location preference|what is your preferred (?:work arrangement|work mode|workplace type))[? :]*$/.test(q))return 'workArrangement';
  const person=personLabel(label);
@@ -164,7 +179,7 @@ function allowedMapping(label,key){
 
 export async function mapQuestions(fields,request){
  const labels=[...new Set(fields.filter(f=>!f.kind&&!f.occupied&&f.status==='manual')
-   .map(f=>f.label).filter(label=>label&&label.length<=500&&!directContractCompany(label)&&!personTerm.test(personLabel(label))&&!/password|verification code|social security|@/i.test(label)))];
+   .map(f=>f.label).filter(label=>label&&label.length<=500&&!screeningPreference(label)&&!directContractCompany(label)&&!personTerm.test(personLabel(label))&&!/password|verification code|social security|@/i.test(label)))];
  const mapping=new Map();
  for(let i=0;i<labels.length;i+=24){
   const batch=labels.slice(i,i+24);
@@ -199,7 +214,7 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
    }catch{/* Use the profile fallback when extraction is unavailable. */}
   }
-  const needsDefault=key=>!['workArrangement','usPerson','citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>!Object.hasOwn(preferences,key)&&!['workArrangement','usPerson','citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
@@ -214,6 +229,7 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(value==null||value==='Default')value='Remote';
     if(!['Remote','Hybrid','On-site'].includes(value))continue;
    }
+   if(Object.hasOwn(preferences,key))value=preferences[key];
    if(key==='compensation')value=pay||saved.compensation;
    if(key==='contractRole'){
     try{value=await contractAnswer(field,profile,job,request);}catch{failed=true;continue;}

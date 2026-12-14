@@ -1,5 +1,6 @@
 // Answers for Workday's standard fields, taken only from the saved profile.
 // Anything the profile does not state is left for the applicant.
+import {screeningPreference} from './questions.js';
 import {phoneParts} from './phone.js';
 
 const regionNames=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
@@ -61,9 +62,8 @@ function screeningAnswer(label,answers={}){
    return {value:'Yes',key:'jobAuthorization'};
  }
  const topic=question.replace(/^(?:what is your |what's your |your |please (?:provide|enter) your )/,'');
- if(/^(?:availability to start(?: work| employment| (?:the|this) (?:role|position))?|(?:earliest )?start availability|(?:current )?notice period)$/.test(topic)||
-    /^(?:when (?:can|could|would) you (?:be available to )?start|when are you available to start|how soon (?:can|could) you start)(?: work| employment| (?:the|this) (?:role|position))?$/.test(question))
-  return {value:'2 weeks',key:'availability'};
+ const preference=screeningPreference(question);
+ if(preference)return preference;
 
  const salary=topic.match(/^(?:desired|expected|target) (?:annual )?(?:base )?(?:salary|compensation|pay)\s*(.*)$/);
  if(!salary)return null;

@@ -17,7 +17,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
   if(path==='/applications/map-questions'){
    const {labels}=JSON.parse(file);
-   await new Promise(r=>globalThis.releaseLabels=r);
+   if(!globalThis.releaseLabels)await new Promise(r=>globalThis.releaseLabels=r);
    return {keys:labels.map(label=>label.includes('annual earnings')?'compensation':'manual')};
   }
   if(path==='/applications/compensation'){globalThis.payCalls=(globalThis.payCalls||0)+1;return {midpoint:150000};}
@@ -38,7 +38,7 @@ try{
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
  await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane',location:'Austin, TX',city:'Austin',applicationAnswers:{contractNA:'N/A',workAuthorization:'Yes',citizenship:'No',sponsorship:'Yes',residencyState:'CA'},email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'}))[0].id);
- await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['greenhouse-form.js']}),tabId);
+ await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},files:['application-options.js','greenhouse-form.js']}),tabId);
  const [snapshot]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>einerGreenhouse.scan()}),tabId);
  const message={type:'einer-tailored-apply',tabId,documentId:snapshot.documentId,frameId:0,topUrl:job.url(),url:job.url(),profileId:'jane',request:{url:job.url(),documentKey:snapshot.result.documentKey,owner:'jane',values:{'firstName:0':{value:'Jane'}},count:0}};
  const preview=await ui.evaluate(async()=>{
@@ -80,6 +80,8 @@ try{
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
    <label for="hispanic">Are you Hispanic/Latino?*</label><select id="hispanic"><option value="">Select</option><option>Yes</option><option>No</option></select>
    <label for="referral">Who referred you?</label><input id="referral">
+   <label for="currency">Preferred currency</label><select id="currency"><option value="">Select</option><option>EUR</option><option>USD - United States Dollar</option></select>
+   <label for="start">What is your availability to start?</label><select id="start"><option value="">Select</option><option>Available Immediately</option><option>1-2 weeks</option><option>2-4 weeks</option></select>
    <label for="pay-band">Expected annual salary</label><select id="pay-band"><option value="">Select</option><option>$100k-$125k</option><option>$140k-$160k</option></select>
    <div class="select"><label for="person">To conform to U.S. Government space technology export regulations, including the International Traffic in Arms Regulations (ITAR), in order to be eligible for this role you must be a U.S. person, defined as a U.S. citizen, lawful permanent resident of the U.S. (i.e., current Green Card holder), or protected individual as defined by 8 U.S.C. 1324b(a)(3). Please consult with a knowledgeable advisor if you are unsure whether you are a U.S. person. Are you a U.S. person?*</label>
    <div class="select-shell"><input id="person" role="combobox" aria-required="true" aria-controls="person-options"><div id="person-options"></div></div></div>
@@ -137,7 +139,9 @@ try{
   };
  });
  await job.bringToFront();
- const pending=ui.evaluate(message=>chrome.runtime.sendMessage(message),{...message,request:{...message.request,values:{}}});
+ await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+ await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#fill-profile')?.value==='jane'),null,{polling:100,timeout:12000});
+ const pending=ui.evaluate(message=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).chrome.runtime.sendMessage(message),{...message,request:{...message.request,values:{}}});
  pending.catch(()=>{}); // Closing the fixture on assertion failure also cancels the pending call.
  await job.waitForFunction(()=>document.querySelector('#work-auth').value==='Yes'&&document.querySelector('#citizen').value==='No');
  assert.equal(await job.locator('#person-options').innerText(),'Yes');
@@ -158,6 +162,8 @@ try{
  assert.equal(await job.locator('#state-options').innerText(),'California (CA)');
  assert.equal(await job.locator('#hispanic').inputValue(),'No');
  assert.equal(await job.locator('#referral').inputValue(),'N/A');
+ assert.equal(await job.locator('#currency').inputValue(),'USD - United States Dollar');
+ assert.equal(await job.locator('#start').inputValue(),'1-2 weeks');
  assert.equal(await job.locator('#pay-band').inputValue(),'$140k-$160k');
  assert.equal(await job.locator('#earnings').inputValue(),'150000');
  assert.equal(await worker.evaluate(()=>globalThis.payCalls),1);
@@ -177,7 +183,7 @@ try{
  assert(await job.locator('#race').isChecked());
  assert(!await job.locator('#other').isChecked());
  assert.equal(await job.locator('#choices').innerText(),'Woman');
- assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,22);
+ assert.equal(reply.result.fields.filter(f=>f.question&&f.status==='filled').length,24);
  assert.deepEqual(await worker.evaluate(()=>globalThis.asked),[{label:'Describe your experience with Python (100 words)',limit:100,characters:4000}]);
  const [verification]=await worker.evaluate(tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{
    const scan=einerGreenhouse.scan();

@@ -25,7 +25,7 @@ export async function openAshbyApplication({tabId,documentId,url,documentKey}){
   if(current.status!=='complete')continue;
   const top={tabId,frameIds:[0]};
   if(!injected){
-   await chrome.scripting.executeScript({target:top,files:['ashby-form.js','greenhouse-form.js','job-description.js']});
+   await chrome.scripting.executeScript({target:top,files:['ashby-form.js','application-options.js','greenhouse-form.js','job-description.js']});
    injected=true;
   }
   const [page]=await chrome.scripting.executeScript({target:top,func:()=>{

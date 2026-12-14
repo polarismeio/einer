@@ -5,8 +5,6 @@ import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://jobs.ashbyhq.com/*');
-// Legacy popup harness only. The shipped extension uses the side panel.
-manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
@@ -43,6 +41,8 @@ try{
  ${entry('_systemfield_resume','Resume','<div><input type="file" id="_systemfield_resume"><span id="filename"></span></div>')}
  ${entry('cover','Cover letter','<input type="file" id="cover">')}
  ${entry('motivation','What Excites You About This Role?','<textarea required></textarea>')}
+ ${radios('availability','When can you start?',['2-4 weeks','1–2 weeks','Immediately'])}
+ ${entry('currency','Salary currency','<select><option value="">Select</option><option>CAD</option><option>US Dollar (USD)</option></select>')}
  ${entry('salary','What are your salary expectations?','<input type="number" required>')}
  ${radios('sponsor','Do you now, or will you at any point in the future, require visa sponsorship to work in the United States?',['Yes','No'])}
  ${entry('office','In office/hybrid/remote preference','<fieldset><label><input type="checkbox">Willing to relocate to an office location</label><label><input type="checkbox">Remote</label><label><input type="checkbox">Hybrid- Irvine, CA</label></fieldset>')}
@@ -53,7 +53,7 @@ try{
  const start=process.env.EINER_ASHBY_DIRECT?application:overview;
  const detail=`<script type="application/ld+json">${JSON.stringify(posting)}</script>
   <a id="job-application-form" role="tab" href="${application}">Application</a>`;
- await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:r.request().url()===overview?detail:body}));
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:r.request().url()===overview?detail:body}));
  await job.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
   if(!location.pathname.endsWith('/application'))return;
   const city=document.querySelector('[role=combobox]');
@@ -71,11 +71,11 @@ try{
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
  await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane Test',phoneCountry:'US',phoneCountryCode:'+1',phone:'5125550100',linkedinUrl:'https://www.linkedin.com/in/einer-test-example/',location:'Seattle, WA',city:'Seattle',applicationAnswers:{sponsorship:'No',residencyState:'CA',hispanic:'No',gender:'Man',race:'East Asian'},email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://jobs.ashbyhq.com/*'}))[0].id);
- await job.bringToFront();await worker.evaluate(()=>chrome.action.openPopup());
- await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#fill-profile')?.value==='jane'&&!chrome.extension.getViews({type:'popup'})[0].document.querySelector('#apply').disabled);
+ await job.bringToFront();await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+ await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'))?.document.querySelector('#fill-profile')?.value==='jane'&&!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').disabled);
  assert.equal(job.url(),start);
- assert(await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#submit-application').hidden));
- await ui.evaluate(()=>{const p=chrome.extension.getViews({type:'popup'})[0];p.chrome.permissions.request=async()=>true;p.document.querySelector('#apply').click()});
+ assert(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#submit-application').hidden));
+ await ui.evaluate(()=>{const p=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));p.chrome.permissions.request=async()=>true;p.document.querySelector('#apply').click()});
  let result;
  for(let i=0;i<100;i++){
   await job.waitForTimeout(150);
@@ -89,6 +89,8 @@ try{
  assert.equal(await job.locator('[data-field-path=_systemfield_name] input').inputValue(),'Jane Test');
  assert.equal(await job.locator('input[type=email]').inputValue(),'existing@example.test');
  assert.equal(await job.locator('[role=combobox]').inputValue(),'Seattle, Washington, United States');
+ assert.equal(await job.locator('input[name=availability]').nth(1).isChecked(),true);
+ assert.equal(await job.locator('[data-field-path=currency] select').inputValue(),'US Dollar (USD)');
  assert.equal(await job.locator('input[type=number]').inputValue(),'250000');
  assert.deepEqual(await job.locator('[data-field-path=office] input').evaluateAll(nodes=>nodes.map(el=>el.checked)),[false,true,false]);
  assert.equal(await job.locator('input[name=communicationConsent]').isChecked(),false);
