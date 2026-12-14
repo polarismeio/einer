@@ -375,7 +375,7 @@
   return null;
  }
 
- async function choose(info,value,kind){
+ async function choose(info,value,kind,code){
   if(info.type==='radio'){
    const labels=info.radios.map(el=>el.labels?.[0]).filter(Boolean);
    const label=pick(labels,value,kind);
@@ -387,7 +387,7 @@
    const before=clean(info.control.innerText);
    await click(info.control);
    if(!await waitFor(()=>options().length))return 'failed';
-   const option=pick(options(),value,kind);
+   const option=kind==='state'?options().find(el=>[plain(value),plain(code)].includes(plain(el.innerText))):pick(options(),value,kind);
    if(!option){await key(info.control,'Escape',27);return 'unmatched';}
    const chosen=clean(option.innerText);
    await click(option);
@@ -408,7 +408,17 @@
  }
 
  // Recheck before writing in case Workday restored an answer after the scan.
- async function fill(id,instruction){
+ async function fill(id,instruction,original){
+  // Match only an unambiguous replacement on the same information step.
+  if(original){
+   const current=scan();
+   if(!/^my information$/i.test(current.step))return 'failed';
+   const matching=current.fields.filter(f=>f.label===original.label&&f.type===original.type&&f.section===original.section&&f.index===original.index);
+   if(!matching.some(f=>f.id===id)){
+    if(matching.length!==1||matching[0].value||matching[0].unavailable)return 'failed';
+    id=matching[0].id;
+   }
+  }
   const box=document.querySelector('[data-einer-field="'+CSS.escape(id)+'"]');
   const info=box&&describe(box);
   if(!info)return 'failed';
@@ -443,7 +453,7 @@
   }
   if(info.type==='file')return 'kept';
   if(instruction.value===undefined)return 'unmatched';
-  return choose(info,instruction.value,instruction.key);
+  return choose(info,instruction.value,instruction.key,instruction.code);
  }
 
  async function add(section){

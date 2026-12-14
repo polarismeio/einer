@@ -1,6 +1,6 @@
 // Answers for Workday's standard fields, taken only from the saved profile.
 // Anything the profile does not state is left for the applicant.
-import {screeningPreference} from './questions.js';
+import {screeningPreference,residencyStates,usLocation} from './questions.js';
 import {phoneParts} from './phone.js';
 
 const regionNames=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
@@ -106,7 +106,7 @@ export function standardAnswer(field,profile,context={}){
  const screening=screeningAnswer(label,profile.applicationAnswers);
  if(screening)return screening;
  if(/how did you (first )?(hear|learn|find)|hear about (us|this)/.test(label))return {value:'LinkedIn',key:'source'};
- const parts=(profile.name||'').trim().split(/\s+/);
+ const parts=(profile.name||profile.linkedin?.fullName||'').trim().split(/\s+/);
  const phone=phoneParts(profile);
  if(/^(given|first) name(\(s\))?$/.test(label))return text(parts[0]);
  if(/^(family|last) name$/.test(label))return text(parts.slice(1).join(' '));
@@ -116,6 +116,17 @@ export function standardAnswer(field,profile,context={}){
   return phone.phoneCountry?{value:`${regionNames.of(phone.phoneCountry)} (${phone.phoneCountryCode})`,key:'phoneCode',replace:true}:null;
  if(/^phone( number)?$/.test(label))return text(phone.phone.startsWith('+')?'':phone.phone);
  if(/^city( or town)?$/.test(label))return text(profile.city);
+ if(/^(state|state ?\/ ?province|province ?\/ ?state)$/.test(label)){
+  const location=profile.location||'';
+  if(usLocation(location)==='No'||context.country&&!/^united states(?: of america)?$/i.test(context.country))return null;
+  const parts=location.split(',').map(s=>s.trim().replace(/\s+\d{5}(?:-\d{4})?$/,''));
+  if(locationCountry(location)==='United States')parts.pop();
+  const region=parts.at(-1)?.toLowerCase();
+  const state=[...residencyStates].find(([code,name])=>code.toLowerCase()===region||name.toLowerCase()===region);
+  const saved=profile.applicationAnswers?.residencyState;
+  const code=state?.[0]||saved;
+  return residencyStates.has(code)?{value:residencyStates.get(code),key:'state',code}:null;
+ }
  if(/^(address line 1|street address|address)$/.test(label))return text(profile.addressLine);
  if(/^(postal|post|zip) ?code$/.test(label))return text(profile.postalCode);
  if(/^country( ?\/ ?territory)?$/.test(label)){

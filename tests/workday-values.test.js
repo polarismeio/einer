@@ -60,3 +60,24 @@ test('Workday uses two weeks and the saved annual amount only for compatible que
   assert.equal(answer(label),null);
  assert.equal(standardAnswer({label:'Desired salary'},{}),null);
 });
+
+test('My Information uses the profile address, then the saved US state',()=>{
+ const state=(profile,country='United States of America')=>standardAnswer({label:'State',type:'dropdown'},profile,{country});
+ const saved={applicationAnswers:{residencyState:'WA'}};
+ assert.deepEqual(state({...saved,location:'San Diego, CA, United States'}),{value:'California',key:'state',code:'CA'});
+ assert.equal(state({...saved,location:'Austin, Texas 78701'}).code,'TX');
+ assert.equal(state(saved).value,'Washington');
+ assert.equal(state({}),null);
+ assert.equal(state({...saved,location:'Berlin, Germany'}),null);
+ assert.equal(state(saved,'Canada'),null);
+});
+
+test('My Information accepts WEX contact labels',()=>{
+ const profile={linkedin:{fullName:'Test Candidate'},city:'San Diego',phone:'6195550100'};
+ const value=label=>standardAnswer({label,type:'text'},profile)?.value;
+ assert.equal(value('First Name'),'Test');
+ assert.equal(value('Last Name'),'Candidate');
+ assert.equal(value('City'),'San Diego');
+ assert.equal(value('Phone Device Type'),'Mobile');
+ assert.equal(value('Phone Number'),'6195550100');
+});
