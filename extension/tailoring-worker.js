@@ -57,15 +57,14 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     return result.result;
    };
    await record({status:'running',message:'Checking current application fields…'});
-   const initial=await settledForm(async()=>{
+   const readForm=()=>settledForm(async()=>{
     const resume=await check();
     const [form]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
     return {...resume,loading:resume.uploading,controls:form.result.fields};
    });
-   request={...request,values:buildValues(selected,initial.controls)};
+   const initial=await readForm();
    const keepResume=initial.attached||initial.fields.some(f=>f.filename);
-   // Read the posting before editing the form. A missing upload field or
-   // incomplete posting should only disable the resume part of Apply.
+   // Zoho needs the posting and résumé before any edits. Other forms can fill independently.
    let job,resumeError;
    try{
     await record({status:'running',message:'Reading job description…'});
@@ -75,17 +74,23 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
     if(!keepResume&&initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
     if(!keepResume&&(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']})))throw Error('Allow downloads to save the generated resume locally.');
-   }catch(error){resumeError=error;}
+   }catch(error){
+    if(zoho&&!keepResume)throw error;
+    resumeError=error;
+   }
    await check();
-   // Astra runs generation independently. Handle early rejection immediately
-   // and defer its result until the browser has finished filling fields.
+   // Observe early failures even on sites that fill fields during generation.
    const generation=keepResume?null:resumeError?Promise.resolve({error:resumeError}):
     tailoringRequest('',{...job,profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
      .then(task=>({task}),error=>({error}));
-   await record({status:'running',message:keepResume||resumeError?'Filling application fields…':'Filling fields and preparing resume…'});
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
    let questionWarning='',payRequest;
+   // Zoho parses into new controls. Finish the import before collecting fill targets.
+   const imported=zoho&&!keepResume?await uploadResume():null;
+   const ready=imported?await readForm():initial;
+   request={...request,values:buildValues(selected,ready.controls)};
+   await record({status:'running',message:keepResume||resumeError||imported?'Filling application fields…':'Filling fields and preparing resume…'});
    const requestAnswer=(path,payload)=>{
     if(path==='/applications/compensation')return payRequest??=applicationRequest(path,payload);
     return applicationRequest(path,payload);
@@ -166,56 +171,67 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     chrome.runtime.onMessage.removeListener(guard);
    }
    const live=await check();
+   if(imported){
+    if(!live.attached&&!live.fields.some(f=>f.filename))throw Error('The imported résumé was removed. Review the Zoho form before retrying.');
+    await record({status:'complete',message:imported+questionWarning});
+    return filled;
+   }
    if(keepResume||live.attached||live.fields.some(f=>f.filename)){
     if(!live.attached&&!live.fields.some(f=>f.filename))throw Error('The résumé was removed. Check the form and press Apply again.');
     await record({status:'complete',message:'Existing résumé kept. Review the application.'+questionWarning});
     return filled;
    }
-   await record({status:'running',message:'Checking resume status…'});
-   const {task,error}=await generation;
-   await check();
-   if(error)throw error;
-   let state=task.state==='running'?await tailoringRequest('/status',{id:task.id}):task,finished=false;
-   for(let attempt=0;attempt<130;attempt++){
-    await check();
-    if(!task.id||state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
-    if(state.state==='complete'){finished=true;break;}
-    if(state.state==='failed')throw Error(state.message||'Resume generation failed.');
-    await record({status:'running',message:state.message||'Tailoring resume…'});
-    await new Promise(resolve=>setTimeout(resolve,2000));
-    state=await tailoringRequest('/status',{id:task.id});
-   }
-   if(state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
-   if(!finished&&state.state!=='complete')throw Error('The resume is still processing. Press Apply later to resume.');
-   await requireAccess();await check();
-   await record({status:'running',message:'Downloading tailored PDF…'});
-   const file=await tailoringRequest('/download',{id:task.id});
-   const {name}=checkTailoredFile(file,selected);
-   // Keep the employer-facing name unchanged. Never look up a file by basename.
-   const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+runId.slice(0,12);
-   await check();
-   const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+name,saveAs:false,conflictAction:'uniquify'});
-   const downloaded=await waitForDownload(downloadId);await requireAccess();
-   const current=await check();
-   const field=current.fields[0],original=initial.fields[0];
-   const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
-   if(current.attached||current.uploading||current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
-   await record({status:'running',message:'Attaching PDF to application…'});
-   const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
-    try{
-     const current=globalThis.einerJobDescription.capture();
-     if(['url','company','title','description'].some(key=>current[key]!==request.job[key]))throw Error('Job posting changed. Press Apply again for this job.');
-     return await globalThis.einerGreenhouse.attachResume(request);
-    }
-    catch(error){return {error:error.message};}
-   },args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file,job}]});
-   if(attached?.result?.error)throw Error(attached.result.error);
-   if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
-   const confirmed=attached.result.status==='attached';
-   await record({status:'complete',message:(confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.')+questionWarning});
-   // The local download is complete. An optional cache failure must not block attachment.
-   await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
+   const messageText=await uploadResume();
+   await record({status:'complete',message:messageText+questionWarning});
    return filled;
+
+   async function uploadResume(){
+    await record({status:'running',message:'Checking resume status…'});
+    const {task,error}=await generation;
+    await check();
+    if(error)throw error;
+    let state=task.state==='running'?await tailoringRequest('/status',{id:task.id}):task,finished=false;
+    for(let attempt=0;attempt<130;attempt++){
+     await check();
+     if(!task.id||state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
+     if(state.state==='complete'){finished=true;break;}
+     if(state.state==='failed')throw Error(state.message||'Resume generation failed.');
+     await record({status:'running',message:state.message||'Tailoring resume…'});
+     await new Promise(resolve=>setTimeout(resolve,2000));
+     state=await tailoringRequest('/status',{id:task.id});
+    }
+    if(state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
+    if(!finished&&state.state!=='complete')throw Error('The resume is still processing. Press Apply later to resume.');
+    await requireAccess();await check();
+    await record({status:'running',message:'Downloading tailored PDF…'});
+    const file=await tailoringRequest('/download',{id:task.id});
+    const {name}=checkTailoredFile(file,selected);
+    // Keep the employer-facing name unchanged. Never look up a file by basename.
+    const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+runId.slice(0,12);
+    await check();
+    const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+name,saveAs:false,conflictAction:'uniquify'});
+    const downloaded=await waitForDownload(downloadId);await requireAccess();
+    const current=await check();
+    const field=current.fields[0],original=initial.fields[0];
+    const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
+    if(current.attached||current.uploading||current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
+    await record({status:'running',message:zoho?'Uploading résumé to Zoho and waiting for import…':'Attaching PDF to application…'});
+    const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
+     try{
+      const current=globalThis.einerJobDescription.capture();
+      if(['url','company','title','description'].some(key=>current[key]!==request.job[key]))throw Error('Job posting changed. Press Apply again for this job.');
+      return await globalThis.einerGreenhouse.attachResume(request);
+     }
+     catch(error){return {error:error.message};}
+    },args:[{url,documentKey:request.documentKey,id:current.fields[0].id,file,job}]});
+    if(attached?.result?.error)throw Error(attached.result.error);
+    if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
+    const confirmed=attached.result.status==='attached';
+
+    // The local download is complete. An optional cache failure must not block attachment.
+    await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
+    return (attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.');
+   }
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
   finally{running.delete(tabId);}
  }

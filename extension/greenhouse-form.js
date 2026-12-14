@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v30') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v31') return;
   const workable=globalThis.einerWorkable;
   const groups=workable||globalThis.einerAshby;
   const zoho=globalThis.einerZoho;
@@ -672,9 +672,9 @@
     return scan();
   }
   function resumeInputs() {
+    if(zoho)return zoho.resumeInputs();
     return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
       if(workable)return el.dataset.ui==='resume'&&!el.disabled;
-      if(zoho)return zoho.isResume(el)&&!el.disabled;
       if(jazz)return el.id==='resumator-resume-value'&&!el.disabled;
       if(ashby)return ashby.resume(el)&&!el.disabled&&visible(el.parentElement);
       const name=clean(label(el)+' '+el.name+' '+el.id).toLowerCase();
@@ -735,11 +735,13 @@
     const form=ashby?el.closest('.ashby-application-form-container'):el.form;
     const labelId=widget?.getAttribute('aria-labelledby');
     if(widget?.querySelector('.file-upload__filename,[role="progressbar"]'))throw Error('A resume is already present or uploading. Check Resume/CV.');
+    const parse=zoho?.isParser(el);
     el.files=transfer.files;
     verifySelection();
     el.dispatchEvent(new Event('input',{bubbles:true}));
     verifySelection();
     el.dispatchEvent(new Event('change',{bubbles:true}));
+    if(parse)return zoho.waitForParse(file,()=>location.href===request.url&&documentKey===request.documentKey,pause);
     if(ashby)return ashby.checkUpload(el,file,()=>location.href===request.url&&documentKey===request.documentKey,pause);
     // Greenhouse unmounts the input while uploading. Follow the same resume
     // widget through its progress and filename states, even across a rerender.
@@ -817,5 +819,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v30'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v31'};
 })();
