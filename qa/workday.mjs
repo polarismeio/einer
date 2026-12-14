@@ -242,13 +242,18 @@ async function run(){
   const result=await apply(/Ready. Review your application|Application Questions: fill in/);
   assert.match(result,/USD amount without conversion/);
   assert.deepEqual(await job.evaluate(()=>window.saved),['Yes','No','145000','1-2 weeks','USD - US Dollar','$120,000 - $150,000']);
+  const steps=await worker.evaluate(async()=>Object.entries(await chrome.storage.session.get(null)).find(([key])=>key.startsWith('workday:'))[1].steps);
+  assert.equal(steps.length,1);
+  assert.equal(steps[0].questions.length,6);
+  assert(steps[0].questions.every(q=>q.complete&&Object.keys(q).sort().join(',')==='complete,label'));
+  assert(!JSON.stringify(steps).includes('145000'));
   console.log('PASS: authorization, sponsorship, salary, availability and salary ranges through Review.');
   return;
  }
  if(process.env.EINER_PANEL_TEST){
   await job.route('**/apply/applyManually',r=>r.fulfill({contentType:'text/html',body:'<main><h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button></main>'}));
   await job.evaluate(()=>{
-   document.body.innerHTML='<main><h2>My Information</h2><div data-automation-id="formField-city"><label for="city">City*</label><input id="city" type="text" required></div><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
+   document.body.innerHTML='<main><h2>My Information</h2><div data-automation-id="formField-city"><label for="city">City*</label><input id="city" type="text" required></div><div data-automation-id="formField-optional"><label>Optional question</label><input type="text"></div><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
    window.addEventListener('click',event=>{
     if(event.target.textContent!=='Save and Continue')return;
     event.stopImmediatePropagation();
@@ -264,6 +269,21 @@ async function run(){
    const d=v.document;
    return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
   }),null,{polling:100,timeout:12000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#application-tab').click());
+  const expectCity=async checked=>ui.waitForFunction(done=>{
+   const d=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'))?.document;
+   return d&&!d.querySelector('#workday-password')&&d.querySelectorAll('#form-fields .form-field').length===1&&
+    d.querySelector('#form-fields .form-field-name')?.textContent==='City *'&&
+    !!d.querySelector('#form-fields .field-state.success')===done;
+  },checked,{polling:100,timeout:10000});
+  await expectCity(false);
+  await job.locator('#city').fill('Berlin');
+  await expectCity(true);
+  await job.locator('#city').evaluate(el=>el.setAttribute('aria-invalid','true'));
+  await expectCity(false);
+  await job.locator('#city').fill('');
+  await job.locator('#city').evaluate(el=>el.removeAttribute('aria-invalid'));
+  await expectCity(false);
   await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#form-status').textContent.includes('My Information')),null,{polling:100,timeout:15000});
   const panel=()=>worker.evaluate(async()=>(await chrome.runtime.getContexts({contextTypes:['SIDE_PANEL']}))[0]?.documentId);
@@ -272,6 +292,7 @@ async function run(){
   await job.waitForURL('**/apply/applyManually',{timeout:30000});
   assert.equal(await job.evaluate(()=>sessionStorage.getItem('city')),'Berlin');
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#form-status')?.textContent.includes('Ready. Review')&&!v.document.querySelector('#submit-application').hidden),null,{timeout:10000,polling:200});
+  await expectCity(true);
   assert.equal(await panel(),initial);
   assert.equal(await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length),0);
   const other=await c.newPage();
@@ -279,6 +300,7 @@ async function run(){
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#submit-application').disabled),null,{polling:150,timeout:8000});
   await job.bringToFront();
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#submit-application').disabled),null,{polling:150,timeout:8000});
+  await expectCity(true);
   assert.equal(await panel(),initial);
   console.log('PASS: Workday side panel stayed through Save and Continue to Review.');
   return;
@@ -324,7 +346,7 @@ async function run(){
  assert.equal((await log()).filter(x=>x==='Submit').length,1);
  assert.deepEqual((await log()).filter(x=>x.startsWith('untrusted')),[]);
  if(!await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length)){await job.bringToFront();await openPopup();}
- await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#workday-password')?.hidden===false);
+ assert.equal(await ui.evaluate(()=>!!chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#workday-password')),false);
 
  // Check what My Experience was given by rendering it again and running that step alone.
  await job.evaluate(()=>{sessionStorage.setItem('step','1');window.render();});
