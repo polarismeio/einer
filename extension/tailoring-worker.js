@@ -173,6 +173,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     const report=await fillRemaining({tabId,documentId,url,profile:selected,job,check,
      progress:message=>record({status:'running',message})});
     if(report.failed||report.remaining.some(f=>f.required))questionWarning=' Review remaining questions on the application.';
+    if(report.summary)questionWarning+=' '+report.summary;
     if(report.filled){
      const [updated]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
      filled.result=updated.result;

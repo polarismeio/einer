@@ -86,7 +86,9 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  };
  revision=await call('revision');
  const description=(job?.description||(custom?await call('job'):'')).slice(0,20000);
- const attempted=new Set();
+ const attempted=new Set(),localMisses=new Map();
+ const stats={local:0,sent:0,checked:0,returned:0,applied:0};
+ let measured=true;
  let filled=0, failed=false, batches=0;
  // Run local passes before asking the model. A choice can reveal additional controls.
  for(let pass=0;pass<8;pass++){
@@ -94,24 +96,40 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   const pending=[],local=[];
   for(const field of fields){
    if(attempted.has(field.id))continue;
-   const answer=resolveField(field,profile,custom);
+   const miss=localMisses.get(field.id);
+   if(miss&&miss.snapshot!==JSON.stringify(field))localMisses.delete(field.id);
+   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom);
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
   }
   if(local.length){
    for(const [field,values] of local){
-    attempted.add(field.id);
-    if(await call('fill',custom,field,values))filled++;
+    if(await call('fill',custom,field,values)){
+     attempted.add(field.id);filled++;stats.local++;
+    }else{
+     // A previous choice can replace a control or change its options. Only
+     // retry local lookups the AI endpoint can resolve without personal data.
+     const name=normalize(field.label);
+     const lookup=contactKind(name)||aliases.get(name);
+     const context=[field.label,field.placeholder,field.section,field.help,...field.options].join(' ');
+     if(['phone','email','language','languageSpeak','languageRead','languageWrite','workArrangement'].includes(lookup)&&
+       !privateField.test(context)&&!thirdParty.test(context))localMisses.set(field.id,{lookup,snapshot:JSON.stringify(field)});
+     else attempted.add(field.id);
+    }
    }
    continue;
   }
   if(!pending.length||batches>=4)break;
   const batch=pending.slice(0,8);
   batches++;
-  await progress('Checking remaining application questions with AI…');
+  await progress('Sending '+batch.length+' field'+(batch.length===1?'':'s')+' to Astra for AI review…');
   let result;
   try{
    result=await request('/applications/form-answers',{profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true}),description,fields:batch.map(({dialCode,...info})=>info)});
+   if(!Array.isArray(result?.items))throw Error('Invalid form response');
+   stats.sent+=batch.length;
+   if(Number.isInteger(result.aiFields)&&result.aiFields>=0&&result.aiFields<=batch.length)stats.checked+=result.aiFields;
+   else measured=false;
   }catch{failed=true;break;}
   for(const field of batch){
    attempted.add(field.id);
@@ -119,6 +137,8 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(answers.length!==1)continue;
    let values=answers[0].values;
    if(!Array.isArray(values)||!values.length||!values.every(v=>typeof v==='string'))continue;
+   stats.returned++;
+   if(localMisses.has(field.id)&&values[0]!=='$'+localMisses.get(field.id).lookup)continue;
    if(values.length===1&&['$phone','$email'].includes(values[0])){
     if(!custom)continue;
     values=contactValue(field,profile,values[0].slice(1));
@@ -132,10 +152,24 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
     values=field.options.length?field.options.filter(o=>normalize(o)===normalize(saved)):[saved];
     if(values.length!==1)continue;
    }
-   if(await call('fill',custom,field,values))filled++;
+   if(await call('fill',custom,field,values)){filled++;stats.applied++;}
   }
  }
  const remaining=await call('scan',custom);
  const required=remaining.filter(f=>f.required).map(f=>f.label);
- return {filled,remaining,failed,message:(failed?'AI unavailable. ':'')+filled+' fields verified by the assistant. '+(required.length?'Check required answers for '+required.slice(0,4).join(', ')+'. ':'')+'Review the form and attachments before submitting.'};
+ const notes=[];
+ if(stats.local)notes.push('Profile filled '+stats.local+'.');
+ if(stats.sent){
+  if(measured&&stats.checked===0)notes.push('Astra skipped all '+stats.sent+' fields before AI review.');
+  else{
+   notes.push((measured?'AI checked '+stats.checked:'Astra received '+stats.sent)+
+    ' · '+stats.returned+' answered · '+stats.applied+' applied.');
+   if(measured&&stats.sent>stats.checked)notes.push('Astra filtered '+(stats.sent-stats.checked)+'.');
+  }
+ }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
+ if(failed)notes.push('Astra request failed. Retry Apply.');
+ const summary=notes.join(' ');
+ return {filled,remaining,failed,stats,summary,message:summary+
+  (required.length?' Check required answers for '+required.slice(0,4).join(', ')+'.':'')+
+  ' Review the form and attachments before submitting.'};
 }

@@ -42,7 +42,7 @@ try{
     document.getElementById('edit').value='Manual';
     const answers={Area:['Backend'],Skills:['Python','Go'],'Primary framework':['Django'],'Explain your work':['Built APIs'],
      'Years in Python':['3'],'Cloud vendor':['AWS'],'How well do you speak?':['$languageSpeak'],'Outside contribution':['Wrong']};
-    return {items:payload.fields.map(f=>({id:f.id,values:answers[f.label]||[]}))};
+    return {aiFields:payload.fields.length,items:payload.fields.map(f=>({id:f.id,values:answers[f.label]||[]}))};
    }});
   return {batches,report,submitted:!!window.submitted,chosen:!!window.chosen};
  });
@@ -81,12 +81,13 @@ try{
    profile:{id:'test',browserScoped:true,phoneCountryCode:'+1',phone:'5125550100',email:'candidate@example.test'},
    request:async(path,payload)=>{
     batches.push(payload);
-    return {items:payload.fields.map(f=>({id:f.id,values:[f.type==='email'?'$email':f.type==='tel'?'$phone':'Python']}))};
+    return {aiFields:payload.fields.length,items:payload.fields.map(f=>({id:f.id,values:[f.type==='email'?'$email':f.type==='tel'?'$phone':'Python']}))};
    }});
   return {result,batches,continued:!!window.continued};
  });
  const local=await runContact();
  assert.equal(local.result.filled,2);
+ assert.match(local.result.summary,/Profile filled 2.*No eligible fields left for AI/);
  assert.equal(local.batches.length,0);
  assert.equal(local.continued,false);
  assert.equal(await page.inputValue('#contact'),'5125550100');
@@ -99,11 +100,34 @@ try{
   <button>Continue</button></form>`;});
  const mapped=await runContact();
  assert.equal(mapped.result.filled,3);
+ assert.match(mapped.result.summary,/AI checked 3 · 3 answered · 3 applied/);
  assert.deepEqual(mapped.batches[0].fields.map(f=>f.type),['tel','email','text']);
  assert.doesNotMatch(JSON.stringify(mapped.batches),/5125550100|candidate@example.test/);
  assert.equal(await page.inputValue('#ref'),'');
  assert.equal(await page.inputValue('#tool'),'Python');
  assert.equal(await page.inputValue('[type=email]'),'candidate@example.test');
+ const outcomes=await page.evaluate(async()=>{
+  const {fillRemaining}=await import('/form-assistant.js');
+  const reports=[];
+  for(const mode of ['filtered','empty','failed','retry']){
+   document.body.innerHTML=mode==='retry'?'<form id="apply"><label>Email Id<input type="email"></label></form>':
+    '<form id="apply"><label>Tools used<input type="text"></label></form>';
+   const control=document.querySelector('input');
+   if(mode==='retry')control.addEventListener('input',()=>{control.value='';},{once:true});
+   const result=await fillRemaining({tabId:1,documentId:'mock',url:location.href,custom:true,profile:{id:'demo',email:'jane@example.test'},
+    check:async()=>{},progress:()=>{},request:async(_,payload)=>{
+     if(mode==='failed')throw Error('network');
+     if(mode==='retry')return {aiFields:1,items:[{id:payload.fields[0].id,values:['$email']}]};
+     return {aiFields:mode==='filtered'?0:1,items:[]};
+    }});
+   reports.push(result.summary);
+  }
+  return reports;
+ });
+ assert.match(outcomes[0],/before AI review/);
+ assert.match(outcomes[1],/AI checked 1 · 0 answered · 0 applied/);
+ assert.match(outcomes[2],/request failed/);
+ assert.match(outcomes[3],/AI checked 1 · 1 answered · 1 applied/);
  await page.evaluate(()=>{document.body.innerHTML='<form><input type=password><input type=email><button>Continue</button></form>';});
  await assert.rejects(runContact(),/Open one application form/);
  console.log('Hash routes, detached labels, local contact references and excluded fields passed.');
