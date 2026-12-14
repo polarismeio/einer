@@ -145,7 +145,7 @@ async function verifyByEmail({tabId,posting,email,since,record}){
 
 // Choice questions and written answers use the same saved answers as other sites.
 async function questionAnswers(fields,profile,job){
- const open=fields.filter(f=>!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox'].includes(f.type)).map(f=>({
+ const open=fields.filter(f=>!(f.selfIdentify&&/^(?:employee id\b|(?:full )?name$|date$)/i.test(f.label))&&!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox'].includes(f.type)).map(f=>({
   id:f.id,label:f.label,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
   freeText:f.type==='text',choiceControl:f.type!=='text'
  }));

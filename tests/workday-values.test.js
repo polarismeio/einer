@@ -130,3 +130,19 @@ test('education respects reordered schools, campus ambiguity and duplicate flags
  const rows=[field(0,'School or University','UC Davis'),field(1,'School or University','University of California - Berkeley')];
  assert.equal(educationMatches(rows,[first,second]).get(1),first);
 });
+
+test('Self Identify uses the full name and local calendar day only on that step',t=>{
+ const local=new Date(2026,0,2,0,15);
+ t.mock.timers.enable({apis:['Date'],now:local.getTime()});
+ const profile={name:'Alex Morgan Lee',linkedin:{fullName:'Other Name'}};
+ const answer=(label,type='text',selfIdentify=true)=>standardAnswer({label,type,selfIdentify},profile);
+ assert.deepEqual(answer('Name'),{value:'Alex Morgan Lee'});
+ assert.deepEqual(answer('Date','date'),{month:'01',day:'02',year:'2026'});
+ assert.deepEqual(answer('Date'),{value:'01/02/2026'});
+ assert.equal(answer('Employee ID (if applicable)'),null);
+ assert.equal(answer('Date of Birth','date'),null);
+ assert.equal(answer('Name','text',false),null);
+ assert.equal(answer('Date','date',false),null);
+ t.mock.timers.tick(86400000);
+ assert.deepEqual(answer('Date'),{value:'01/03/2026'});
+});

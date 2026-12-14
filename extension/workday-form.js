@@ -236,6 +236,8 @@
  function describe(box){
   const file=box.querySelector('input[type="file"]');
   if(file)return {type:'file',control:file};
+  const nativeDate=shown('input[type="date"]',box)[0];
+  if(nativeDate)return {type:'date',control:nativeDate,dates:[nativeDate]};
   const dates=all('input[data-automation-id^="dateSection"]',box);
   if(dates.length)return {type:'date',control:dates[0],dates};
   const multi=box.querySelector('[data-automation-id="multiSelectContainer"]');
@@ -374,7 +376,10 @@
    clean(shown('main h2,h2')[0]?.innerText);
   const next=shown(nextSelector)[0];
   const items=fields();
+  const selfIdentify=/\bself[ -]?identif(?:y|ication)\b/i.test(step)||
+   shown('main h1,main h2,main h3,main [role="heading"]').some(el=>/voluntary self[ -]?identification of disability/i.test(el.innerText));
   for(const item of items){
+   if(selfIdentify)item.selfIdentify=true;
    const duplicate=duplicateSchool(item,items);
    if(duplicate)item.duplicate=duplicate.info;
   }
@@ -492,6 +497,13 @@
    return info.control.checked?'filled':'failed';
   }
   if(info.type==='date'){
+   if(info.control.type==='date'){
+    if(info.control.readOnly||!instruction.day||!instruction.month||!instruction.year)return 'unmatched';
+    const iso=[instruction.year,instruction.month,instruction.day].join('-');
+    setValue(info.control,iso);
+    await wait(100);
+    return info.control.value===iso?'filled':'failed';
+   }
    for(const part of info.dates){
     const name=part.dataset.automationId.match(/dateSection(Month|Day|Year)/)?.[1];
     const value=name==='Month'?instruction.month:name==='Year'?instruction.year:instruction.day;

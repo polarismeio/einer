@@ -137,6 +137,16 @@ export function standardAnswer(field,profile,context={}){
   return null;
  }
  if(field.section)return null;
+ if(field.selfIdentify){
+  if(field.type==='text'&&/^(?:full )?name$/.test(label))return text(profile.name?.trim()||profile.linkedin?.fullName?.trim());
+  if(label==='date'&&['date','text'].includes(field.type)){
+   const today=new Date();
+   const month=String(today.getMonth()+1).padStart(2,'0');
+   const day=String(today.getDate()).padStart(2,'0');
+   const year=String(today.getFullYear());
+   return field.type==='date'?{month,day,year}:text([month,day,year].join('/'));
+  }
+ }
  const screening=screeningAnswer(label,profile.applicationAnswers);
  if(screening)return screening;
  if(/how did you (first )?(hear|learn|find)|hear about (us|this)/.test(label))return {value:'LinkedIn',key:'source'};
