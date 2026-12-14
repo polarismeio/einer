@@ -31,18 +31,20 @@ try{
    <button type="submit">Submit Application</button>
  </div>`;
  const direct=process.env.EINER_WORKDAY_DIRECT==='1';
+ const login='https://dentsuaegis.wd3.myworkdayjobs.com/en-US/dan_global/login';
  const body=`<button data-automation-id="jobPostingApplyButton">Apply</button>
  <script>
- window.clicks=[];
+ window.clicks=JSON.parse(sessionStorage.getItem('clicks')||'[]');
  document.addEventListener('click',event=>{
   window.clicks.push(event.target.innerText);
   if(event.target.innerText==='Apply')setTimeout(()=>document.body.insertAdjacentHTML('beforeend',${JSON.stringify(menu)}),450);
   if(event.target.id==='manual'){
-   history.pushState({},'',location.pathname+'/apply/applyManually');
    if(!${direct}){
-    document.body.innerHTML='<button>Sign in with Google</button><button id="email">Sign in with Email</button><a href="#">Create Account</a><input hidden type="password" data-automation-id="verifyPassword">';
+    sessionStorage.setItem('clicks',JSON.stringify(window.clicks));
+    location.assign('${login}');
     return;
    }
+   history.pushState({},'',location.pathname+'/apply/applyManually');
   }
   if(event.target.id==='manual'||event.target.id==='email'){
    setTimeout(()=>document.body.innerHTML='<input type="email"><input type="password"><button>Sign In</button><a id="register" data-automation-id="createAccountLink" href="#">Create Account</a>',550);
@@ -52,6 +54,9 @@ try{
    setTimeout(()=>document.body.innerHTML='<form><input type="email"><input type="password"><input type="password"><input type="checkbox"><button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button></form>',350);
   }
  });
+ if(location.href==='${login}'){
+    document.body.innerHTML='<button>Sign in with Google</button><button id="email">Sign in with Email</button><a href="#">Create Account</a><input hidden type="password" data-automation-id="verifyPassword">';
+ }
  </script>`;
  await job.route('**/*',r=>r.fulfill({contentType:'text/html',body}));
  await job.goto(url);
@@ -75,10 +80,40 @@ try{
   if(!popup.document.querySelector('#submit-application').hidden)throw Error('Unexpected submit button');
   popup.document.querySelector('#apply').click();
  });
+ if(!direct){
+  await job.waitForFunction(()=>window.clicks?.length===1);
+  await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0]?.close());
+  await job.waitForURL(login);
+ }
  await job.waitForFunction(()=>document.querySelector('form input[type=email]')?.value==='candidate@example.test');
  await job.waitForTimeout(400);
  assert.deepEqual(await job.evaluate(()=>window.clicks),['Apply','Apply Manually',...(direct?[]:['Sign in with Email']),'Create Account']);
- assert.deepEqual(await job.locator('input[type=password]').evaluateAll(nodes=>nodes.map(el=>el.value)),['','']);
+ assert(await job.locator('input[type=password]').evaluateAll(([a,b])=>a.value.length>=16&&a.value===b.value&&
+  [/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(a.value))));
+ if(!direct)await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('password filled'));
+ assert(await worker.evaluate(async()=>{
+  const states=Object.entries(await chrome.storage.session.get(null)).filter(([key])=>key.startsWith('workday:'));
+  return states.length===1&&!states[0][1].busy&&Object.keys(states[0][1]).every(k=>['posting','status','busy','expires'].includes(k));
+ }));
  assert.equal(await job.locator('input[type=checkbox]').isChecked(),false);
- console.log('PASS: Workday popup opens registration after Apply Manually, fills the profile email and leaves password, consent and submission untouched.');
+ // Test the injected function directly without returning passwords to Node.
+ const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://dentsuaegis.wd3.myworkdayjobs.com/*'}))[0].id);
+ const inject=async()=>{
+  const [response]=await ui.evaluate(async id=>{
+   const {chooseWorkdayAction}=await import('./workday.js');
+   const tab=await chrome.tabs.get(id);
+   return chrome.scripting.executeScript({target:{tabId:id},func:chooseWorkdayAction,args:[tab.url,'manual','candidate@example.test']});
+  },tabId);
+  return response.result;
+ };
+ await job.evaluate(()=>{
+  document.body.innerHTML='<form><input type="email"><input type="password"><input type="password"><button data-automation-id="createAccountSubmitButton">Create Account</button></form>';
+  document.querySelector('input[type=password]').value='fixture';
+ });
+ assert.equal(await inject(),'review');
+ assert(await job.evaluate(()=>{const [a,b]=document.querySelectorAll('input[type=password]');return a.value==='fixture'&&!b.value;}));
+ await job.evaluate(()=>{document.body.innerHTML='<form><input type="email"><input type="password"><button>Sign In</button></form>';});
+ assert.equal(await inject(),'waiting');
+ assert(await job.evaluate(()=>[...document.querySelectorAll('input')].every(el=>!el.value)));
+ console.log('PASS: Workday popup opens registration after Apply Manually, fills both password fields and leaves consent and submission untouched.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

@@ -8,7 +8,7 @@ import { saveJob, searchApplications, notionJob } from "./backend.js";
 import { connection } from "./connection.js";
 
 chrome.tabs.onRemoved.addListener(tabId => {
-  chrome.storage.session.remove([`attached:${tabId}`, `fill-profile:${tabId}`, `input-result:${tabId}`]);
+  chrome.storage.session.remove([`workday:${tabId}`, `attached:${tabId}`, `fill-profile:${tabId}`, `input-result:${tabId}`]);
 });
 
 const origins = ["http://*/*", "https://*/*"];
