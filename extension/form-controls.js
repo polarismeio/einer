@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls)return;
+ if(globalThis.einerControls?.version===2)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -17,18 +17,58 @@
  const visible=el=>(!el.checkVisibility||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden=true]')&&getComputedStyle(el).visibility==='visible';
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const placeholder=s=>/^(?:[-–— ]*|(?:please )?(?:select|choose)(?: (?:one|an? option))?[. …-]*)$/i.test(clean(s));
+ const excluded='nav,header,footer,[role=search],[role=navigation],[role=dialog][aria-label*="login" i]';
+ const unsafe='input[type=password],input[autocomplete="one-time-code"],input[autocomplete^="cc-"]';
+ const structural='form,[role=form],[data-testid="application-form"]';
+ function contextLabel(el){
+  const direct=label(el);
+  if(direct)return direct;
+  // Legacy layouts often put unlinked labels beside a nested phone widget.
+  for(let row=el.parentElement;row&&!row.matches('form,body');row=row.parentElement){
+   if(row.querySelectorAll('input:not([type=hidden]):not([type=search]),textarea,select').length!==1)break;
+   const labels=row.querySelectorAll('label,.input-label,.control-label,th,dt');
+   if(labels.length===1)return text(labels[0]);
+   const first=row.firstElementChild;
+   if(first&&!first.contains(el)&&first.matches('td,span,div')&&!first.querySelector('input,button,a,select')){
+    const value=text(first);
+    if(value&&value.length<=100&&/[:*]/.test(value))return value;
+   }
+  }
+  return '';
+ }
  function region(custom){
   if(!custom)return document;
-  const forms=[...document.querySelectorAll('form,[role=form]:not(form *),[data-testid="application-form"]:not(form *)')].filter(form=>{
-   if(form.closest('nav,header,footer,[role=search]')||form.querySelector('input[type=password]'))return false;
+  const route=location.pathname+location.hash.split('?')[0];
+  const application=/(?:^|[#/._-])(?:apply|application|candidate|careers?|jobs?)(?:$|[#/._-])/i.test(route)||
+   [...document.querySelectorAll('h1,h2,h3,h4,[role=heading]')].some(el=>visible(el)&&/\b(applying for|job application|apply for|candidate information)\b/i.test(text(el)));
+  const usable=el=>visible(el)&&!el.matches('[type=hidden],[type=button],[type=submit],[type=search]')&&!el.closest(excluded);
+  const forms=[...document.querySelectorAll(structural)].filter(form=>{
+   if(form.closest(excluded)||form.querySelector(unsafe)||form.parentElement?.closest(structural))return false;
    const hint=[form.id,form.className,form.dataset.testid,form.getAttribute('aria-label'),form.getAttribute('action'),
     text(form.querySelector('h1,h2,h3')),text(form.querySelector('button[type=submit]'))].join(' ');
-   return [...form.querySelectorAll('input,textarea,select')].some(visible)&&
+   const count=[...form.querySelectorAll('input,textarea,select')].filter(usable).length;
+   return count>0&&!/newsletter|subscribe|sign.?in|log.?in|job.alert|search/i.test(hint)&&
     (/appl(?:y|ication)|candidate|careers?|resume|résumé/i.test(hint)||
-     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||
-     /\b(apply|application|careers?|jobs?)\b/i.test(location.pathname)&&form.querySelectorAll('input:not([type=hidden]),textarea,select').length>=2);
+     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2);
   });
-  return forms.length===1?forms[0]:null;
+  if(forms.length)return forms.length===1?forms[0]:null;
+  if(!application)return null;
+  // For a form-less application step require a unique bounded container with
+  // an application action. Never scan the whole document as the custom form.
+  const candidates=new Set();
+  for(const action of document.querySelectorAll('button,a,[role=button],input[type=submit],input[type=button]')){
+   if(!visible(action)||action.closest(structural+','+excluded)||
+      !/^(continue|next(?: step)?|save and continue|apply(?: now)?|submit(?: application)?)$/i.test(clean(action.innerText||action.value)))continue;
+   for(let node=action.parentElement;node&&node!==document.body;node=node.parentElement){
+    if(node.querySelector(unsafe+','+structural))break;
+    const inputs=[...node.querySelectorAll('input,textarea,select')].filter(usable);
+    if(!inputs.length)continue;
+    if(inputs.length>=2||node.matches('main,section,[role=main]')||node.querySelector('h1,h2,h3,h4')){
+     candidates.add(node);break;
+    }
+   }
+  }
+  return candidates.size===1?[...candidates][0]:null;
  }
  function fields(custom){
   const root=region(custom);
@@ -51,16 +91,19 @@
    if(check?members.some(x=>x.checked||x.indeterminate):el.tagName==='SELECT'?
     [...el.selectedOptions].some(o=>o.value&&!placeholder(o.text)):clean(el.value))continue;
    if(type==='combobox'&&el.parentElement?.querySelector('[class*="singleValue"],[class*="multiValue"],[aria-selected=true]'))continue;
-   const nearby=el.closest('.field,.question,.form-group,.input-wrapper')?.querySelectorAll('label,.input-label');
-   const title=check&&members.length>1?legend:label(el)||(nearby?.length===1?text(nearby[0]):'')||clean(el.placeholder)||
-    clean(el.name).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ');
+
+   const title=check&&members.length>1?legend:contextLabel(el)||clean(el.placeholder)||
+    clean(el.name||el.id||(['tel','email'].includes(type)?type:'')).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ');
    if(!title||title.length>500)continue;
    const choices=check?members:el.tagName==='SELECT'?[...el.options].filter(o=>!o.matches(':disabled')&&o.value&&!placeholder(o.text)):
     el.list?[...el.list.options]:[];
    const options=choices.map(o=>check?label(o):clean(o.text||o.value));
    if(options.length>100||options.some(o=>!o||o.length>180)||new Set(options).size!==options.length)continue;
    if(!ids.has(el))ids.set(el,'f'+ ++serial);
-   const info={id:ids.get(el),type,label:title,options,required:members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
+   const phone=el.closest('.iti,.intl-tel-input,[data-phone-input]');
+   const flag=phone?.querySelector('.iti__selected-country,.iti__selected-flag,.selected-flag');
+   const dialCode=[flag?.title,flag?.getAttribute('aria-label'),phone?.querySelector('.iti__selected-dial-code,.selected-dial-code')?.textContent].join(' ').match(/\+\d{1,4}/)?.[0];
+   const info={id:ids.get(el),type,label:title,options,...(phone&&['tel','text'].includes(type)?{dialCode:dialCode||''}:{}),required:title.includes('*')||members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
     placeholder:clean(el.placeholder).slice(0,180),section:legend.slice(0,160),help:refs(el,'aria-describedby').slice(0,400),
     limit:el.maxLength>0?Math.min(4000,el.maxLength):4000,min:el.min||'',max:el.max||''};
    rows.push({el,info,choices,check});
@@ -69,7 +112,10 @@
  }
  async function fill(custom,field,values){
   const row=fields(custom)?.find(r=>r.info.id===field.id);
-  if(!row||JSON.stringify(row.info)!==JSON.stringify(field)||!values?.length)return false;
+  // chrome.scripting may reorder object keys. Compare the complete field
+  // snapshot by key while retaining the order of the choices.
+  if(!row||!values?.length||Object.keys(row.info).length!==Object.keys(field).length||
+     !Object.entries(row.info).every(([key,value])=>Object.hasOwn(field,key)&&JSON.stringify(value)===JSON.stringify(field[key])))return false;
   const {el,info,choices,check}=row;
   const selected=values.map(value=>choices[info.options.indexOf(value)]);
   if(values.length>1&&!['multiple','checkbox'].includes(info.type))return false;
@@ -112,10 +158,10 @@
     match.click();
    }
    el.blur();
-   verify=()=>el.value===value;
+   verify=()=>info.dialCode!==undefined?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===value;
   }
   await wait(180);
   return el.isConnected&&verify()&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true';
  }
- globalThis.einerControls={revision:()=>revision,scan:custom=>fields(custom)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:2,revision:()=>revision,scan:custom=>fields(custom)?.map(row=>row.info)??null,fill};
 })();

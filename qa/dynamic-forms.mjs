@@ -59,4 +59,52 @@ try{
  assert.equal(await page.isChecked('#terms'),false);
  assert.equal(await page.locator('input:checked').count(),3);
  console.log('Custom form, conditional controls, privacy and preservation passed.');
+ // A hash-routed first step with a phone widget, detached labels and no form.
+ await page.goto('https://jobs.example.test/candidate/#apply/job/123');
+ await page.evaluate(()=>{document.body.innerHTML=`
+  <h2>You are applying for Principal - Architecture</h2>
+  <section><div><label>*Phone No:</label><div><div class="intl-tel-input">
+   <div class="selected-flag" title="United States: +1"></div><input id="contact" maxlength="10" type="tel">
+  </div></div></div>
+  <div><label>*Email Id:</label><div><input id="mail" type="email"></div></div>
+  <button onclick="window.continued=true">Continue</button></section>`;});
+ const runContact=async()=>page.evaluate(async()=>{
+  const {connection}=await import('/connection.js');
+  await connection({token:'mock'},'astra-session');
+  window.chrome.scripting={executeScript:async({files,func,args})=>{
+   if(files){for(const file of files)await import('/'+file);return [];}
+   return [{result:await func(...args)}];
+  }};
+  const {fillRemaining}=await import('/form-assistant.js');
+  const batches=[];
+  const result=await fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,check:async()=>{},progress:()=>{},
+   profile:{id:'test',browserScoped:true,phoneCountryCode:'+1',phone:'5125550100',email:'candidate@example.test'},
+   request:async(path,payload)=>{
+    batches.push(payload);
+    return {items:payload.fields.map(f=>({id:f.id,values:[f.type==='email'?'$email':f.type==='tel'?'$phone':'Python']}))};
+   }});
+  return {result,batches,continued:!!window.continued};
+ });
+ const local=await runContact();
+ assert.equal(local.result.filled,2);
+ assert.equal(local.batches.length,0);
+ assert.equal(local.continued,false);
+ assert.equal(await page.inputValue('#contact'),'5125550100');
+ assert.equal(await page.inputValue('#mail'),'candidate@example.test');
+ await page.evaluate(()=>{document.body.innerHTML=`
+  <form><label>Best way to reach you by phone<input type="tel"></label>
+  <label>Inbox for updates<input type="email"></label>
+  <label>Preferred programming tool<input id="tool"></label>
+  <label>Reference phone<input type="tel" id="ref"></label>
+  <button>Continue</button></form>`;});
+ const mapped=await runContact();
+ assert.equal(mapped.result.filled,3);
+ assert.deepEqual(mapped.batches[0].fields.map(f=>f.type),['tel','email','text']);
+ assert.doesNotMatch(JSON.stringify(mapped.batches),/5125550100|candidate@example.test/);
+ assert.equal(await page.inputValue('#ref'),'');
+ assert.equal(await page.inputValue('#tool'),'Python');
+ assert.equal(await page.inputValue('[type=email]'),'candidate@example.test');
+ await page.evaluate(()=>{document.body.innerHTML='<form><input type=password><input type=email><button>Continue</button></form>';});
+ await assert.rejects(runContact(),/Open one application form/);
+ console.log('Hash routes, detached labels, local contact references and excluded fields passed.');
 }finally{await browser.close();}
