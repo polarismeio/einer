@@ -4,8 +4,10 @@ import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
-const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://jobs.ashbyhq.com/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
-await writeFile(ext+'/auto-open-worker.js','');
+const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://jobs.ashbyhq.com/*');
+// Legacy popup harness only. The shipped extension uses the side panel.
+manifest.action.default_popup='popup.html';
+await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
  if(config?.token==='fixture'){

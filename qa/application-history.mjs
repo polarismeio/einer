@@ -10,7 +10,6 @@ const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromiu
 const fixture={state:'ready',company:'Acme',since:'2026-09-11',dateBasis:'Date added in Notion',results:[{position:'Platform Engineer',profile:'James — Backend',date:'2026-12-01',notionUrl:'https://notion.so/example'},{position:'Product Engineer',profile:'James — Full Stack',date:'2026-11-15',notionUrl:'https://notion.so/another'}]};
 try {
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker'),id=new URL(worker.url()).host;
- await worker.evaluate(()=>{chrome.action.openPopup=async()=>{};});
  await worker.evaluate(data=>{globalThis.historyFixture=data;globalThis.historyCalls=[];const original=fetch;globalThis.fetch=async(url,options)=>{
   if(String(url).endsWith('/applications/search')){historyCalls.push(JSON.parse(options.body));if(globalThis.delayHistory)await new Promise(r=>globalThis.releaseHistory=r);return new Response(JSON.stringify(historyFixture),{headers:{'Content-Type':'application/json'}})}
   if(String(url).endsWith('/jobs'))return new Response(JSON.stringify({message:'Saved fixture'}),{headers:{'Content-Type':'application/json'}});

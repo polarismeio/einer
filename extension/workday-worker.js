@@ -1,4 +1,3 @@
-import {panelOpen} from './workday-panel.js';
 // Runs a Workday application from the posting to its Review page. It stops at
 // anything only the applicant can do, and never presses Submit.
 import './vendor/phone.js';
@@ -20,15 +19,6 @@ const labels={
 };
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const list=names=>names.slice(0,6).join(', ')+(names.length>6?` and ${names.length-6} more`:'');
-
-async function restorePopup(tab){
- // Navigation can dismiss the toolbar popup. Filling never depends on it.
- try{
-  if(!tab.active||!(await chrome.windows.get(tab.windowId)).focused)return;
-  const popups=await chrome.runtime.getContexts({contextTypes:['POPUP'],windowIds:[tab.windowId]});
-  if(!popups.length&&!await panelOpen(tab.id))await chrome.action.openPopup({windowId:tab.windowId});
- }catch{/* Chrome may prevent reopening. The status is available on the next click. */}
-}
 
 const acting=new Set(['tap','press','signIn','register','fill','add','next','submit']);
 // Call one workday-form.js operation in the current top document.
@@ -232,7 +222,6 @@ async function start({tabId,url,profileId}){
  };
  const finish=async status=>{
   await record(status);
-  await restorePopup(await chrome.tabs.get(tabId));
   return status;
  };
  try{
@@ -254,7 +243,6 @@ async function start({tabId,url,profileId}){
     if(lastPage!==tab.url){
      lastPage=tab.url;
      if(!workdayPosting(tab.url)&&['initial','opened'].includes(phase))phase='manual';
-     void restorePopup(tab);
     }
     let action;
     try{
@@ -318,7 +306,6 @@ async function start({tabId,url,profileId}){
      phase=action;
      deadline=Date.now()+20000;
      await record(labels[phase],true);
-     if(action==='email')void restorePopup(tab);
     }
    }
    await sleep(250);
@@ -372,12 +359,4 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  }
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-workday-apply')return;
  start(message).then(status=>reply({status}),error=>reply({error:error.message}));return true;
-});
-
-// A tab can be reused for an unrelated site after an application.
-chrome.tabs.onUpdated.addListener((tabId,change)=>{
- if(!change.url||!chrome.sidePanel||/^https:\/\/[^/]+\.myworkdayjobs\.com\//i.test(change.url))return;
- void chrome.sidePanel.getOptions({tabId}).then(options=>{
-  if(options.path==='popup.html'&&options.enabled)return chrome.sidePanel.setOptions({tabId,enabled:false});
- }).catch(()=>{});
 });

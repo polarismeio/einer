@@ -11,20 +11,23 @@ import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, cachedProfiles, saveProfile, updateProfile } from "./store.js";
 
-// The connection closes automatically when Chrome closes the popup.
-let popupConnection;
-function connectPopup() {
-  popupConnection = chrome.runtime.connect({ name: "einer-popup" });
-  popupConnection.onDisconnect.addListener(() => {
-    if (chrome.runtime.id) setTimeout(connectPopup, 250);
-  });
+const inPanel=!(await chrome.tabs.getCurrent());
+if(inPanel)document.body.classList.add('einer-panel');
+const panelWindow=(await chrome.windows.getCurrent()).id;
+let panelConnection;
+function announcePanel(){
+  panelConnection?.postMessage({windowId:panelWindow,visible:!document.hidden});
 }
-connectPopup();
-
-// The toolbar popup and the tab-specific panel share this document and its controls.
-const toolbarPopup=chrome.extension.getViews({type:'popup'}).includes(window);
-const inPanel=!toolbarPopup && !(await chrome.tabs.getCurrent());
-if(inPanel)document.body.classList.add('workday-panel');
+function connectPanel(){
+  panelConnection=chrome.runtime.connect({name:'einer-popup'});
+  panelConnection.onDisconnect.addListener(()=>{
+    panelConnection=null;
+    if(chrome.runtime.id)setTimeout(connectPanel,250);
+  });
+  announcePanel();
+}
+if(inPanel)connectPanel();
+document.addEventListener('visibilitychange',announcePanel);
 
 const $ = id => document.getElementById(id);
 const profileAnswers=setupAnswers($("answer-fields"));
@@ -72,7 +75,7 @@ const tabNames = ["application", "profile", "settings"];
 const verificationUI = setupVerification({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
 const resumeUI = setupResume({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
 const savedJobUI = setupSavedJob({hasAccess:()=>authenticated,getTabId:()=>activeTabId,notify,onChanged:()=>void loadApplications(true)});
-const formUI = setupAutofill({toolbarPopup,onApply:()=>showTab("application"),getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
+const formUI = setupAutofill({onApply:()=>showTab("application"),getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
 
 function paintUsage(data) {
   const usd=value=>!Number.isFinite(value)?'Unavailable':value>0&&value<0.0001?'<$0.0001':
@@ -199,17 +202,22 @@ $("pin").onchange = async () => {
   } finally { pin.disabled = false; }
 };
 
+let tabRevision=0;
 async function initTabControls() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const revision=++tabRevision;
+  const [tab] = await chrome.tabs.query(inPanel?{active:true,windowId:panelWindow}:{active:true,currentWindow:true});
+  if(revision!==tabRevision)return;
   if (!Number.isInteger(tab?.id)) throw new Error("No active tab.");
   activeTabId = tab.id;
-  if(inPanel)chrome.runtime.onMessage.addListener((message,sender,reply)=>{
-    if(message?.type==='einer-panel-visible'&&message.tabId===activeTabId&&!document.hidden)reply(true);
-  });
-  paintPin((await chrome.storage.local.get("pagePinned")).pagePinned === true);
+  const {pagePinned}=await chrome.storage.local.get('pagePinned');
+  if(revision!==tabRevision)return;
+  paintPin(pagePinned===true);
   $("pin").disabled = false;
   attachmentKey = `attached:${tab.id}`;
-  paintAttach((await chrome.storage.session.get(attachmentKey))[attachmentKey]);
+  const key=attachmentKey;
+  const saved=await chrome.storage.session.get(key);
+  if(revision!==tabRevision)return;
+  paintAttach(saved[key]);
   savedJobUI.setPending(!authenticated);
   if (authenticated) void loadApplications();
 }
@@ -232,7 +240,6 @@ for(const id of tabNames) {
  },{passive:true});
 }
 async function initialTab() {
- if(inPanel)return "application";
  if(viewState.tab)return viewState.tab;
  try {
   await tabReady;
@@ -352,6 +359,19 @@ async function loadApplications(refresh = false) {
   } finally { if (version === historyVersion) $("refresh-applications").disabled = false; }
 }
 $("refresh-applications").onclick = () => void loadApplications(true);
+if(inPanel)chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
+  if(windowId!==panelWindow||tabId===activeTabId)return;
+  clearTimeout(historyTimer);
+  historyVersion++;
+  activeTabId=tabId;
+  attachmentKey=undefined;
+  paintAttach(null);
+  formUI.reset();resumeUI.reset();verificationUI.reset();savedJobUI.reset();
+  $('history-section').hidden=true;
+  $('history-error').hidden=true;
+  $('application-results').replaceChildren();
+  void initTabControls().catch(()=>notify('Tab controls are unavailable.'));
+});
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (tabId !== activeTabId || !change.url || (!authenticated && !preview)) return;
   historyVersion++;
@@ -730,7 +750,7 @@ async function showBackend() {
         if (cache.usage) paintUsage(cache.usage);
         if (cache.google) paintGoogleConnections(cache.google);
         setPendingAccess(true);
-        showTab(inPanel?"application":viewState.tab || "profile",false);
+        showTab(viewState.tab || "profile",false);
         document.body.removeAttribute("data-starting");
         void refreshProfiles(true);
         void restoreApplication(cache,epoch);
@@ -863,10 +883,10 @@ setInterval(() => { if (authenticated && document.querySelector('#settings-tab[a
 async function refreshJobPageAccess(){
  const allowed=await chrome.permissions.contains({origins:pageOrigins});
  $('enable-job-pages').hidden=allowed;
- $('job-page-access-status').textContent=allowed?'Opens automatically on job and career pages.':'Allow website access to open Einer automatically on job pages.';
+ $('job-page-access-status').textContent=allowed?'Job-page access enabled.':'Allow Einer to read application fields as you switch tabs.';
 }
 $('enable-job-pages').onclick=async()=>{
- try{if(await chrome.permissions.request({origins:pageOrigins}))await chrome.runtime.sendMessage({type:'einer-enable-auto-open'});await refreshJobPageAccess();}
+ try{await chrome.permissions.request({origins:pageOrigins});await refreshJobPageAccess();}
  catch{notify('Could not enable job-page access. Try again.');}
 };
 void refreshJobPageAccess();

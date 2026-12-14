@@ -21,9 +21,8 @@ export function fieldLabel(label,required=false) {
   return title;
 }
 
-export function setupAutofill({toolbarPopup=false,getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
+export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let panelTab;
   let workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
@@ -113,12 +112,6 @@ export function setupAutofill({toolbarPopup=false,getTabId,hasAccess,getAttached
       workday=!!(workdayEntry(currentUrl)||state);
       workdayBusy=!!state?.busy;
       if(workday){
-        if(toolbarPopup&&chrome.sidePanel&&panelTab!==tab.id){
-          try{
-            await chrome.sidePanel.setOptions({tabId:tab.id,path:'popup.html',enabled:true});
-            panelTab=tab.id;
-          }catch{/* The regular popup still works without side panel support. */}
-        }
         $('enable-form').hidden=true;
         $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
         $('submit-status').textContent='';
@@ -197,13 +190,8 @@ export function setupAutofill({toolbarPopup=false,getTabId,hasAccess,getAttached
     if(filling||scanning||!hasAccess())return;
     if(workday){
       const version=generation;
-      // Open under the Apply gesture. Dispatch the run before the toolbar popup
-      // can be dismissed when Chrome moves focus into the panel.
-      const tabId=getTabId();
-      void chrome.permissions.request({permissions:['downloads']}).catch(()=>false);
-      if(toolbarPopup&&panelTab===tabId&&selected()){
-        void chrome.sidePanel.open({tabId}).then(()=>window.close()).catch(()=>{});
-      }
+      await chrome.permissions.request({permissions:['downloads']}).catch(()=>false);
+      if(version!==generation||!hasAccess())return;
       onApply();filling=true;updateButton();
       $('form-status').textContent='Opening Workday…';
       try{

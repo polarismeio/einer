@@ -2,7 +2,10 @@ const {chromium}=await import(process.env.EINER_PLAYWRIGHT_MODULE||'playwright')
 import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-phone-education-'),ext=temp+'/extension';
-await cp(process.cwd()+'/dist',ext,{recursive:true});const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));assert(manifest.permissions.includes('debugger'),'The shipped manifest must declare debugger as required');assert(!manifest.optional_permissions?.includes('debugger'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(p=>p!=='downloads');manifest.host_permissions.push('https://job-boards.greenhouse.io/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
+await cp(process.cwd()+'/dist',ext,{recursive:true});const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));assert(manifest.permissions.includes('debugger'),'The shipped manifest must declare debugger as required');assert(!manifest.optional_permissions?.includes('debugger'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(p=>p!=='downloads');manifest.host_permissions.push('https://job-boards.greenhouse.io/*');
+// Legacy popup harness only. The shipped extension uses the side panel.
+manifest.action.default_popup='popup.html';
+await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/browser-input.js',(await readFile(ext+'/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';","const requireAccess=async()=>({email:'fixture'});"));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`  if(config?.token==='fixture') {if(path==='/resume/tailor'){globalThis.tailorJob=JSON.parse(file);return {id:'fixture',state:'running'};}if(path==='/resume/tailor/status'){await new Promise(r=>setTimeout(r,500));return {id:'fixture',state:'complete'};}if(path==='/resume/tailor/download'){
  const [tab]=await chrome.tabs.query({url:'https://job-boards.greenhouse.io/*'});
