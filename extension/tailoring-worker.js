@@ -85,7 +85,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    }
    await check();
    // Observe early failures even on sites that fill fields during generation.
+   const prepared=custom&&message.prepared;
+   if(prepared&&(!job||prepared.id!==request.id||prepared.posting.url!==target.origin+target.pathname||
+     ['title','description','company','source'].some(key=>prepared.posting[key]!==job[key])))
+    throw Error('The job or résumé field changed. Press Apply again.');
    const generation=keepResume?null:resumeError?Promise.resolve({error:resumeError}):
+    prepared?Promise.resolve({task:prepared.task}):
     tailoringRequest('',{...job,...(custom&&{url:target.origin+target.pathname}),profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
      .then(task=>({task}),error=>({error}));
    // Keep the original document as the destination even if Chrome closes the popup.

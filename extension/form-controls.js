@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===4)return;
+ if(globalThis.einerControls?.version===5)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -93,8 +93,9 @@
     Boolean(type==='combobox'&&el.parentElement?.querySelector('[class*="singleValue"],[class*="multiValue"],[aria-selected=true]'));
    if(occupied&&!inventory)continue;
 
-   const title=check&&members.length>1?legend:contextLabel(el)||clean(el.placeholder)||
+   const rawTitle=check&&members.length>1?legend:contextLabel(el)||clean(el.placeholder)||
     clean(el.name||el.id||(['tel','email'].includes(type)?type:'')).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ');
+   const title=rawTitle.replace(/(?:\s*\*+\s*(?:required)?|\s*\(required\))\s*$/i,'').trim();
    if(!title||title.length>500)continue;
    const choices=check?members:el.tagName==='SELECT'?[...el.options].filter(o=>!o.matches(':disabled')&&o.value&&!placeholder(o.text)):
     el.list?[...el.list.options]:[];
@@ -104,7 +105,7 @@
    const phone=el.closest('.iti,.intl-tel-input,[data-phone-input]');
    const flag=phone?.querySelector('.iti__selected-country,.iti__selected-flag,.selected-flag');
    const dialCode=[flag?.title,flag?.getAttribute('aria-label'),phone?.querySelector('.iti__selected-dial-code,.selected-dial-code')?.textContent].join(' ').match(/\+\d{1,4}/)?.[0];
-   const info={id:ids.get(el),type,label:title,options,...(phone&&['tel','text'].includes(type)?{dialCode:dialCode||''}:{}),required:title.includes('*')||members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
+   const info={id:ids.get(el),type,label:title,options,...(phone&&['tel','text'].includes(type)?{dialCode:dialCode||''}:{}),required:/\*|\(required\)$/i.test(rawTitle)||members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
     placeholder:clean(el.placeholder).slice(0,180),section:legend.slice(0,160),help:refs(el,'aria-describedby').slice(0,400),
     limit:el.maxLength>0?Math.min(4000,el.maxLength):4000,min:el.min||'',max:el.max||''};
    if(inventory&&occupied){
@@ -180,12 +181,22 @@
    if(!visible(el)&&!visible(zone||el)&&![...el.labels].some(visible))return [];
    if(!ids.has(el))ids.set(el,'cv'+ ++serial);
    const accepts=!el.accept||el.accept.split(',').some(t=>/^(?:\.pdf|application\/(?:pdf|\*)|\*\/\*)$/i.test(t.trim()));
-   const box=zone||el.parentElement;
-   const busy=!!box.closest('[aria-busy=true]')||!!box.querySelector('[role=progressbar]');
-   const existing=el.files.length>0||/\S+\.(pdf|docx?|rtf)\b/i.test(box.innerText);
+   // File pickers are frequently replaced after selection. Find the containing
+   // field so a sibling preview can confirm the original upload.
+   let box=zone||el.parentElement;
+   for(let parent=box;parent&&parent!==root;parent=parent.parentElement){
+    if(parent.querySelectorAll('input[type=file]').length!==1)break;
+    if(parent.querySelector('.dz-message,[data-dropzone],[data-dz-name],[data-upload-preview]')&&
+       [...parent.querySelectorAll('label')].some(node=>/resume|résumé|\bcv\b/i.test(text(node)))){
+     box=parent;break;
+    }
+   }
+   const busy=!!box.closest('[aria-busy=true]')||!!box.querySelector('.dz-processing:not(.dz-complete)')||
+    [...box.querySelectorAll('[role=progressbar]')].some(visible);
+   const existing=el.files.length>0||!!box.querySelector('.dz-success,[data-upload-complete=true]')||/\S+\.(pdf|docx?|rtf)\b/i.test(box.innerText);
    const limit=box.innerText.match(/(\d+(?:\.\d+)?)\s*(MB|KB)\b/i);
    const max=limit?Number(limit[1])*(limit[2].toUpperCase()==='KB'?1024:1024*1024):5*1024*1024;
-   return [{el,box,info:{id:ids.get(el),label:title,required:el.required||title.includes('*')||el.getAttribute('aria-required')==='true',
+   return [{el,box,info:{id:ids.get(el),label:title.replace(/\s*\*\s*required$/i,''),required:el.required||title.includes('*')||el.getAttribute('aria-required')==='true',
     accept:el.accept,existing,max,ready:accepts&&!busy&&!existing&&!el.matches(':disabled,[aria-disabled=true]')}}];
   });
  }
@@ -201,13 +212,23 @@
   const transfer=new DataTransfer();
   const upload=new File([Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0))],file.name,{type:'application/pdf'});
   transfer.items.add(upload);
+  const managed=!!row.box.querySelector('.dz-message,[data-upload-preview]');
   row.el.files=transfer.files;
   for(const name of ['input','change'])row.el.dispatchEvent(new Event(name,{bubbles:true}));
-  await wait(400);
-  if(url!==location.href||!row.el.isConnected||row.el.getAttribute('aria-invalid')==='true'||!row.el.validity.valid||
-    (row.el.files.length?row.el.files[0]!==upload:!row.box.innerText.includes(file.name)))
-   throw Error('Check the résumé on the page. Could not verify selection.');
-  return {status:'selected'};
+  for(let poll=0;poll<60;poll++){
+   await wait(250);
+   if(url!==location.href||documentKey!==String(revision)||!row.box.isConnected)break;
+   if(row.el.getAttribute('aria-invalid')==='true'||row.box.querySelector('.dz-error,[data-upload-error=true]'))break;
+   const progress=row.box.querySelector('.dz-processing:not(.dz-complete),[aria-busy=true],[role=progressbar]');
+   if(progress&&visible(progress))continue;
+   const preview=[...row.box.querySelectorAll('[data-dz-name],[data-upload-preview],.file-name,[data-filename]')]
+    .some(node=>visible(node)&&clean(node.innerText)===file.name);
+   const completed=row.box.querySelector('.dz-success,[data-upload-complete=true]')||
+    [...row.box.querySelectorAll('input[name*=url]:enabled')].some(input=>input.value);
+   if(preview&&(completed||!row.box.querySelector('.dz-message')))return {status:'attached'};
+   if(!managed&&poll>=1&&row.el.isConnected&&row.el.validity.valid&&row.el.files[0]===upload)return {status:'selected'};
+  }
+  throw Error('Check the résumé on the page. Could not verify selection.');
  }
- globalThis.einerControls={version:4,resumeScan,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:5,resumeScan,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();
