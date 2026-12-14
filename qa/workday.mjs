@@ -310,7 +310,7 @@ async function run(){
   return;
  }
  if(process.env.EINER_IMPORT_TEST){
-  const installImport=page=>page.evaluate(()=>{
+  const installImport=page=>page.evaluate(accountFirst=>{
    window.events=[];
    document.addEventListener('click',e=>{
     const label=e.target.textContent;
@@ -320,12 +320,27 @@ async function run(){
     e.stopImmediatePropagation();
     if(label==='Autofill with Resume'){
      history.pushState({},'',location.pathname+'/apply/autofillWithResume');
-     document.body.innerHTML='<main><h2>Autofill with Resume</h2><input type="file"><div class="uploaded"></div><button disabled>Continue</button></main>';
-     document.querySelector('input').onchange=async e=>{
-      const file=e.target.files[0];
-      window.events.push(file.name,await file.text());
-      setTimeout(()=>document.querySelector('button').disabled=false,700);
-     };
+     document.body.innerHTML='<main data-automation-id="applicationForm"></main>';
+     setTimeout(()=>{
+      document.body.innerHTML='<main><h2>Autofill with Resume</h2><input type="file"><div class="uploaded"></div><button disabled>Continue</button></main>';
+      document.querySelector('input').onchange=async e=>{
+       const file=e.target.files[0];
+       window.events.push(file.name,await file.text());
+       setTimeout(()=>document.querySelector('button').disabled=false,700);
+      };
+      if(!accountFirst)return;
+      document.body.insertAdjacentHTML('beforeend','<div role="dialog"><h2>Create Account</h2><form><input type="email"><input type="password"></form></div>');
+      setTimeout(()=>{
+       const form=document.querySelector('form');
+       form.insertAdjacentHTML('beforeend','<input type="password" aria-label="Verify New Password"><button type="submit">Create Account</button>');
+       form.onsubmit=event=>{
+        event.preventDefault();
+        const [email,first,second]=form.querySelectorAll('input');
+        if(email.value==='candidate@example.test'&&first.value.length>=8&&first.value===second.value)window.events.push('Account created');
+        form.closest('[role=dialog]').remove();
+       };
+      },1200);
+     },1400);
     }
     if(label==='Continue'){
      if(window.accountAfterImport){
@@ -352,7 +367,7 @@ async function run(){
      window.screening=true;
     }
    },true);
-  });
+  },!!process.env.EINER_ACCOUNT_FIRST);
   await installImport(job);
   await job.bringToFront();
   await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
@@ -378,9 +393,13 @@ async function run(){
    return;
   }
   await job.waitForFunction(()=>document.querySelector('h2')?.textContent==='Review',null,{timeout:35000});
-  assert.deepEqual(await job.evaluate(()=>window.events),['Apply','Autofill with Resume','Test Candidate.pdf','%PDF-1.4 fixture resume','Continue']);
+  assert.deepEqual(await job.evaluate(()=>window.events),['Apply','Autofill with Resume',...(process.env.EINER_ACCOUNT_FIRST?['Account created']:[]),'Test Candidate.pdf','%PDF-1.4 fixture resume','Continue']);
   assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#submit-application').disabled),null,{polling:100});
+  if(process.env.EINER_ACCOUNT_FIRST){
+   console.log('PASS: registration first, then one upload of the prepared PDF through Review.');
+   return;
+  }
   await worker.evaluate(async()=>{
    globalThis.failGeneration=true;
    const keys=Object.keys(await chrome.storage.session.get(null)).filter(k=>k.startsWith('workday:'));

@@ -91,7 +91,7 @@ If a privacy notice locks the registration fields, review it on Workday and pres
 
 Einer then:
 
-1. Generates and checks a tailored PDF before clicking Workday’s **Apply**. Selects **Autofill with Resume** and uploads the PDF when prompted. If sign-in comes first, Einer keeps the prepared PDF through sign-in. If generation fails or autofill is unavailable, Einer stops.
+1. Generates and checks a tailored PDF before clicking Workday’s **Apply**. After selecting **Autofill with Resume**, Einer waits for Workday to show the next screen. It uploads directly when the uploader is ready. If Create Account or sign-in appears first, it keeps the same PDF and waits until the account screen closes before uploading. If generation fails or autofill is unavailable, Einer stops.
 2. For a new account, chooses **Sign in with Email** and **Create Account**. Fills your profile email and a generated password, ticks the required agreements and presses **Create Account**.
 3. If Workday asks you to verify the email, reads the link from the Gmail account connected in **Settings** and opens it. The link must be on the same Workday site.
 4. Signs in with the saved password.

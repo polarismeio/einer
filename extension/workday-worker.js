@@ -385,6 +385,7 @@ async function start({tabId,url,profileId}){
     let action;
     try{
      screen=await page(tabId,'gate');
+     if(screen==='mounting'){await sleep(250);continue;}
      if(screen==='submitted')return await finish('Application submitted.');
      if(screen==='application')return await finish(await fillApplication({tabId,posting,profile,job,record,prepare,fresh:!prior&&!!workdayPosting(url)}));
      if(screen==='import'){
@@ -398,13 +399,13 @@ async function start({tabId,url,profileId}){
        const file=await prepare();
        await record('Uploading résumé for Workday autofill…',true);
        uploaded=await page(tabId,'importResume',state.key,{name:file.name,mimeType:file.mimeType,base64:file.base64});
+       if(!uploaded&&await page(tabId,'gate')!=='import'){await sleep(250);continue;}
        if(!uploaded)return await finish('The upload field changed. Check Workday and press Apply again.');
        deadline=Date.now()+60000;
       }else if(state?.ready&&!continued){
        await record('Importing résumé into Workday…',true);
-       continued=true;
-       deadline=Date.now()+45000;
-       await page(tabId,'continueImport');
+       continued=await page(tabId,'continueImport');
+       if(continued)deadline=Date.now()+45000;
       }
       await sleep(350);
       continue;
@@ -471,7 +472,9 @@ async function start({tabId,url,profileId}){
      submitted=true;deadline=Date.now()+30000;
     }
     if(action==='review')return await finish('Check your email and password fields on Workday.');
-    if(action==='continue')return await finish('Continue on Workday.');
+    // A bare applicationForm often renders before either destination.
+    if(action==='continue'&&!['opened','autofill','creating','email'].includes(phase))
+     return await finish('Continue on Workday.');
     if(action==='changed'&&(await chrome.tabs.get(tabId)).url===tab.url)
      throw Error('Return to the Workday job and try again.');
     if(['opened','autofill','email','creating'].includes(action)){
@@ -489,7 +492,8 @@ async function start({tabId,url,profileId}){
    return await finish('Check Workday for a message about your new account, then press Apply again.');
   }
   if(signedIn)return await finish('Sign-in did not go through. Verify your email if Workday asked, then press Apply again.');
-  if(['autofill','email','creating'].includes(phase))return await finish('Continue registration on Workday.');
+  if(phase==='autofill')return await finish('Waiting for the résumé upload or account form timed out. Check Workday and press Apply again.');
+  if(['email','creating'].includes(phase))return await finish('Continue registration on Workday.');
   throw Error(phase==='opened'?'Autofill with Resume is unavailable. Choose how to continue on Workday.':'Could not find Apply. Check the Workday page.');
  }catch(error){
   await record(error.message||'Check the Workday page.');
