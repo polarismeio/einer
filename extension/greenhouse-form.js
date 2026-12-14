@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v31') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v32') return;
   const workable=globalThis.einerWorkable;
   const groups=workable||globalThis.einerAshby;
   const zoho=globalThis.einerZoho;
@@ -422,7 +422,15 @@
       const current=selected(el), description=describe(el), key=description.kind;
       const previous=partial.get(el);
       const resume=request.background&&previous?.runId===request.runId&&previous?.token===current.token&&previous?.value===item.value;
-      if(!resume&&description.occupied)continue;
+      if(!resume&&description.occupied){
+        if(workable&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true'){
+          const expected=el.type==='tel'?item.value.replace(/[^0-9+]/g,''):item.value.trim();
+          const matches=current.token.trim()===expected&&(!workable.prefix(el)||workable.prefix(el)===item.code);
+          if(matches)filled.set(el,{value:item.value,token:current.token,owner:request.owner});
+          else filled.set(el,{error:'The current value differs from the profile. Review it on Workable.'});
+        }
+        continue;
+      }
       // Validate before writing so a rejected email cannot block a later retry.
       if(key==='email'&&el.type==='email'){
         const probe=el.cloneNode(false);
@@ -672,9 +680,9 @@
     return scan();
   }
   function resumeInputs() {
+    if(workable)return workable.resumeTargets();
     if(zoho)return zoho.resumeInputs();
     return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
-      if(workable)return el.dataset.ui==='resume'&&!el.disabled;
       if(jazz)return el.id==='resumator-resume-value'&&!el.disabled;
       if(ashby)return ashby.resume(el)&&!el.disabled&&visible(el.parentElement);
       const name=clean(label(el)+' '+el.name+' '+el.id).toLowerCase();
@@ -684,7 +692,7 @@
     });
   }
   function resumeWidgetState(){
-    if(workable)return {attached:roots().some(form=>!!form.querySelector('[data-ui="resume"]')?.files?.length),uploading:false};
+    if(workable)return workable.uploadState();
     if(zoho)return zoho.uploadState();
     if(jazz)return {uploading:false,attached:roots().some(form=>!!form.querySelector('#resumator-resumetext-value')?.value.trim()||[...form.querySelectorAll('#resumator-two-stage-resume-toggle')].some(visible))};
     const widgets=roots().flatMap(form=>[...form.querySelectorAll(ashby?
@@ -721,12 +729,16 @@
     if(state.uploading||state.attached||el.files?.length)throw Error('A file is already selected. Remove it on the page before attaching another.');
     const types=['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
     if(!file||!types.includes(file.mimeType)||typeof file.name!=='string'||!file.name||file.name.length>160||/[\\/\x00-\x1f]/.test(file.name)||typeof file.base64!=='string'||file.base64.length>7*1024*1024)throw Error('Invalid resume file.');
-    const accept=el.accept.toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
+    const accept=(el.accept||'').toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
     if(accept.length&&!accept.some(value=>value==='*/*'||value===file.mimeType||value.endsWith('/*')&&file.mimeType.startsWith(value.slice(0,-1))||value.startsWith('.')&&file.name.toLowerCase().endsWith(value)))throw Error('This application does not accept the selected file type.');
     const raw=atob(file.base64);if(!raw.length||raw.length>5*1024*1024||raw.length!==file.size)throw Error('Invalid resume size.');
     const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),transfer=new DataTransfer();
     const upload=new File([bytes],file.name,{type:file.mimeType});
     transfer.items.add(upload);
+    if(workable&&el.tagName==='BUTTON'){
+      const version=operation;
+      return workable.importResume(el,transfer,()=>validRequest(request,version),pause);
+    }
     // File objects are immutable. A different object may have the same name and size.
     const verifySelection=()=>{
       if(el.files?.length!==1||el.files[0]!==upload)throw Error('Resume selection changed. Remove the file and retry Apply.');
@@ -819,5 +831,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v31'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v32'};
 })();

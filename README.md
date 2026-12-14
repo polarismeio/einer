@@ -131,11 +131,11 @@ Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a 
 
 ## Workable
 
-Start on the **Overview** at `https://apply.workable.com/<company>/j/<job-id>/`. Choose a profile in Einer and click **Apply**. Einer opens the matching Application tab, fills contact details and supported screening questions, and selects the tailored PDF in the résumé field. Starting directly on a fresh application skips drafting and résumé generation until you return to Overview and click Apply there.
+Start on the **Overview** at `https://apply.workable.com/<company>/j/<job-id>/`. Choose a profile in Einer and click **Apply**. Einer opens the matching application, downloads the tailored PDF and sends the same PDF through **Import resume from → My computer**. It waits for parsing, rescans the form and fills empty supported fields. Existing résumés are kept. If the posting has no import menu, Einer uses the standard résumé attachment first.
 
-Review the cover letter and written answers, check that Workable accepted the PDF, and complete any optional education, experience or summary entries yourself. Submit on Workable.
+Matching contact values get a checkmark. Differences stay on the page for review. Check the imported history, cover letter and written answers before submitting on Workable. If you started on a fresh application without the posting, return to Overview to prepare the résumé.
 
-Run `node qa/workable.mjs` with Playwright for an offline test. To replay saved rendered HTML, set `EINER_WORKABLE_REPLAY=1` and provide `/tmp/work-posting.html` and `/tmp/work-form.html`.
+Run `node qa/workable.mjs` with Playwright for an offline test. Set `EINER_WORKABLE_ERROR=1` for the rejection case. To replay saved rendered HTML, set `EINER_WORKABLE_REPLAY=1` and provide `/tmp/work-posting.html` and `/tmp/work-form.html`.
 
 ## Zoho Recruit
 
