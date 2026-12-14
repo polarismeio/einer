@@ -33,3 +33,11 @@ test('an emailed link is opened only on the same Workday site',()=>{
  for(const link of ['https://other.wd3.myworkdayjobs.com/dan_global/activate/abc/',origin+'/dan_global/userHome','javascript:alert(1)',''])
   assert.equal(workdayActivationLink(job,link),'');
 });
+
+test('Workday autofill stays on the original job',()=>{
+ for(const suffix of ['/apply/autofillWithResume','/apply/autofillFromResume/?source=referral','/apply/autofill']){
+  assert.equal(workdayEntry(job+suffix),job);
+  assert(workdayRegistrationRoute(job,job+suffix));
+  assert(!workdayRegistrationRoute(job,job+'-other'+suffix));
+ }
+});

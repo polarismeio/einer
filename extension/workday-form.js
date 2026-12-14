@@ -124,6 +124,7 @@
   const text=clean(document.body?.innerText);
   if(/verify your (account|email)|verification (email|link) (has been )?sent|sent (you )?(an? )?(account )?verification|check your email to (verify|activate)/i.test(text))return 'verify';
   if(passwords.length===1)return 'signin';
+  if(importArea())return 'import';
   // The account screens have a progress bar too, so only the step footer counts.
   if(shown(nextSelector).length)return 'application';
   // A posting can thank candidates in its description before they even apply.
@@ -479,18 +480,58 @@
   return !!await waitFor(()=>(sections()[section]?.count||0)>entry.count);
  }
 
+ // The initial parser is separate from the later My Experience attachment.
+ function importArea(){
+  const heading=shown('h1,h2,h3,[role="heading"],[data-automation-id="progressBarActiveStep"]').find(el=>
+   /^(?:current step \d+ of \d+ )?auto[ -]?fill (with|from) (my )?resume$/.test(plain(el.innerText).normalize('NFD').replace(/[\u0300-\u036f]/g,'')));
+  if(!heading||heading.closest('button,a,[role="button"]'))return null;
+  return heading.closest('[role="dialog"],main')||document.body;
+ }
+ function importStatus(){
+  const area=importArea();
+  if(!area)return null;
+  const files=all('input[type="file"]',area);
+  const input=files[0];
+  const attached=!!shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',area).length||
+   !!input&&savedUpload(input.closest('[data-automation-id^="formField-"]')||input.parentElement);
+  const busy=shown('[aria-busy="true"],[data-automation-id="file-upload-progress"]',area).length>0;
+  const next=shown('button,[role="button"]',area).find(el=>/^(continue|save and continue|next)$/.test(plain(el.innerText)));
+  const ready=files.length<=1&&attached&&!busy&&!!next&&!next.matches(':disabled,[aria-disabled="true"]');
+  let key=null;
+  if(!attached&&!busy&&files.length===1&&!input.files.length&&!input.matches(':disabled,[aria-disabled="true"]')&&
+     !/additional|cover.?letter|portfolio|supporting/i.test([input.name,input.id,input.getAttribute('aria-label'),...[...input.labels||[]].map(el=>el.innerText)].join(' '))){
+   if(!resumeKeys.has(input))resumeKeys.set(input,crypto.randomUUID());
+   key=resumeKeys.get(input);
+  }
+  return {key,ready,attached};
+ }
+ async function importResume(id,file){
+  if(!id||importStatus()?.key!==id)return false;
+  setFile(importArea().querySelector('input[type="file"]'),file);
+  return true;
+ }
+ async function continueImport(){
+  if(!importStatus()?.ready)return false;
+  const next=shown('button,[role="button"]',importArea()).find(el=>/^(continue|save and continue|next)$/.test(plain(el.innerText)));
+  await click(next);
+  return true;
+ }
+
  async function attach(id,file){
   // The form may have changed while the PDF was being generated.
   const target=resumeTarget();
   if(!target||target.key!==id)return false;
   const {control,box}=target;
+  setFile(control,file);
+  return !!await waitFor(()=>shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length,30000);
+ }
+ function setFile(control,file){
   const bytes=Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0));
   const transfer=new DataTransfer();
   transfer.items.add(new File([bytes],file.name,{type:file.mimeType}));
   control.files=transfer.files;
   control.dispatchEvent(new Event('input',{bubbles:true}));
   control.dispatchEvent(new Event('change',{bubbles:true}));
-  return !!await waitFor(()=>shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length,30000);
  }
 
  const sent=()=>/application (has been |was )?(successfully )?submitted|thank you for (applying|your application)|successfully submitted/i.test(clean(document.body?.innerText));
@@ -517,5 +558,5 @@
   await click(filter||button);return true;
  }
 
- globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,next,ready,submit};
+ globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,importStatus,importResume,continueImport,next,ready,submit};
 })();

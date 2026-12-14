@@ -91,15 +91,15 @@ If a privacy notice locks the registration fields, review it on Workday and pres
 
 Einer then:
 
-1. Selects **Apply Manually**, **Sign in with Email** and **Create Account**.
-2. Fills your profile email and a generated password, ticks the required agreements and presses **Create Account**.
+1. Generates and checks a tailored PDF before clicking Workday’s **Apply**. Selects **Autofill with Resume** and uploads the PDF when prompted. If sign-in comes first, Einer keeps the prepared PDF through sign-in. If generation fails or autofill is unavailable, Einer stops.
+2. For a new account, chooses **Sign in with Email** and **Create Account**. Fills your profile email and a generated password, ticks the required agreements and presses **Create Account**.
 3. If Workday asks you to verify the email, reads the link from the Gmail account connected in **Settings** and opens it. The link must be on the same Workday site.
 4. Signs in with the saved password.
-5. Fills each application step from your profile and saved answers and presses **Save and Continue**. Einer generates and uploads a résumé only when it finds one empty **Resume/CV** field. It keeps saved résumés after refresh and leaves **Additional Attachments** and **Cover Letter** for you.
+5. Fills each application step from your profile and saved answers and presses **Save and Continue**. Einer reuses the prepared PDF if a later step still requires a résumé. It keeps saved résumés after refresh and leaves **Additional Attachments** and **Cover Letter** for you.
 6. For **How did you hear about us?**, Einer types **LinkedIn** and presses Enter in searchable fields. It selects only an exact match and keeps existing answers.
 7. Stops at **Review**, where Einer shows its own **Submit** button. Review the application on Workday, then press it to send. Einer never submits without that press.
 
-On **My Experience**, Einer attaches the résumé first. **Apply Manually** may leave work history empty. Einer only tidies bullet spacing and excess blank lines in existing role descriptions. It never adds jobs or fills missing employment details. Check imported roles, dates and employers before submitting. Education still uses the selected profile.
+On **My Experience**, check the imported history for omissions. Einer only tidies bullet spacing and excess blank lines in existing role descriptions. It never adds jobs or fills missing employment details. Check imported roles, dates and employers before submitting. Education still uses the selected profile.
 
 Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.
 
