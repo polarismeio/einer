@@ -1,0 +1,31 @@
+import {category,residencyStates} from './questions.js';
+import {phoneParts, displayPhone} from './phone.js';
+
+export function profileKind(field){
+  if(field.kind)return field.kind;
+  const key=field.label&&category(field.label);
+  return ['workArrangement','city','residencyState','usPerson','citizenship','workAuthorization','compensation'].includes(key)?key:'';
+}
+
+export function fieldValue(profile = {}, field) {
+  const fullName = (profile.name || profile.linkedin?.fullName || '').trim(), parts = fullName.split(/\s+/), phone = phoneParts(profile);
+  const entry = (profile.education || [])[field.educationIndex || 0] || {};
+  const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
+  const answers=profile.applicationAnswers||{};
+  const values = {workArrangement:answers.workArrangement??'Remote',usPerson:answers.usPerson??'Yes',citizenship:answers.citizenship??'Yes',workAuthorization:answers.workAuthorization??'Yes',
+    compensation:answers.compensation||'',residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
+    phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
+    phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,
+    linkedinUrl:profile.linkedinUrl || '', location:profile.location || '', website:profile.website || '', github:profile.github || '',
+    institution:entry.institution || '', degree:entry.degree || '', discipline:entry.fieldOfStudy || '', gpa:entry.gpa || ''};
+  return {value:values[profileKind(field)] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
+}
+
+export function buildValues(profile,fields){
+  const values={};
+  for(const field of fields)if(field.automatic)values[field.kind+':'+field.educationIndex]=fieldValue(profile,field);
+  for(let index=0;index<Math.min(20,profile.education?.length||0);index++){
+    for(const kind of ['institution','degree','discipline','gpa'])values[kind+':'+index]=fieldValue(profile,{kind,educationIndex:index});
+  }
+  return values;
+}

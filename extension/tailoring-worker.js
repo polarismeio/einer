@@ -1,3 +1,6 @@
+import './vendor/phone.js';
+import {buildValues} from './field-values.js';
+import {openAshbyApplication} from './ashby-navigation.js';
 import {answersFor,category,directContractCompany,prompt,mapQuestions} from './questions.js';
 import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
@@ -13,10 +16,12 @@ function safeName(value,limit){
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-tailored-apply')return;
  async function apply(){
-  const {tabId,documentId,url,topUrl,profileId,request,frameId}=message;
+  const {tabId,profileId,frameId}=message;
+  let {documentId,url,topUrl,request}=message;
   if(!Number.isInteger(tabId)||typeof documentId!=='string'||typeof profileId!=='string'||!request)throw Error('Reopen Einer on the application.');
   const target=new URL(url);
-  const ashby=target.hostname==='jobs.ashbyhq.com'&&/^\/[^/]+\/[^/]+\/application\/?$/.test(target.pathname);
+  const overview=target.hostname==='jobs.ashbyhq.com'&&frameId===0&&topUrl===url&&/^\/[^/]+\/[^/]+\/?$/.test(target.pathname);
+  const ashby=overview||target.hostname==='jobs.ashbyhq.com'&&/^\/[^/]+\/[^/]+\/application\/?$/.test(target.pathname);
   if(target.protocol!=='https:'||!ashby&&!['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(target.hostname))throw Error('Open a Greenhouse or Ashby application to generate and attach its resume.');
   if(running.has(tabId))throw Error('This application is already being prepared.');running.add(tabId);
   const record=state=>chrome.storage.session.set({['tailor-result:'+tabId]:{documentId,url,...state}});
@@ -27,6 +32,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const selected=(await cachedProfiles()).find(p=>p.id===profileId);
    if(!selected)throw Error('Choose a saved profile first.');
    const snapshot=JSON.stringify(selected);
+   if(overview){
+    await record({status:'running',message:'Opening Ashby application…'});
+    const page=await openAshbyApplication({tabId,documentId,url,documentKey:request.documentKey});
+    documentId=page.documentId;
+    url=topUrl=page.scan.url;
+    request={...request,url,documentKey:page.scan.documentKey,values:buildValues(selected,page.scan.fields)};
+   }
    const check=async()=>{
     const tab=await chrome.tabs.get(tabId);
     if(tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');

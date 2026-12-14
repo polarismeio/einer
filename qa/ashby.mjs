@@ -46,9 +46,14 @@ try{
  ${entry('office','In office/hybrid/remote preference','<fieldset><label><input type="checkbox">Willing to relocate to an office location</label><label><input type="checkbox">Remote</label><label><input type="checkbox">Hybrid- Irvine, CA</label></fieldset>')}
  <div class="ashby-survey-form-container">${radios('gender','Gender',['Male','Female'])}</div>
  </div>`;
- await job.route('**/*',r=>r.fulfill({contentType:'text/html',body}));
- await job.goto('https://jobs.ashbyhq.com/example/job-id/application?utm_source=fixture');
- await job.evaluate(()=>{
+ const application='https://jobs.ashbyhq.com/example/job-id/application?utm_source=fixture';
+ const overview=application.replace('/application?', '?');
+ const start=process.env.EINER_ASHBY_DIRECT?application:overview;
+ const detail=`<script type="application/ld+json">${JSON.stringify(posting)}</script>
+  <a id="job-application-form" role="tab" href="${application}">Application</a>`;
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:r.request().url()===overview?detail:body}));
+ await job.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
+  if(!location.pathname.endsWith('/application'))return;
   const city=document.querySelector('[role=combobox]');
   city.oninput=()=>{
    const option=document.createElement('div');
@@ -57,7 +62,8 @@ try{
    document.querySelector('#cities').replaceChildren(option);
   };
   document.querySelector('#_systemfield_resume').onchange=e=>document.querySelector('#filename').textContent=e.target.files[0].name;
- });
+ }));
+ await job.goto(start);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
@@ -65,6 +71,7 @@ try{
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://jobs.ashbyhq.com/*'}))[0].id);
  await job.bringToFront();await worker.evaluate(()=>chrome.action.openPopup());
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#fill-profile')?.value==='jane'&&!chrome.extension.getViews({type:'popup'})[0].document.querySelector('#apply').disabled);
+ assert.equal(job.url(),start);
  assert(await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#submit-application').hidden));
  await ui.evaluate(()=>{const p=chrome.extension.getViews({type:'popup'})[0];p.chrome.permissions.request=async()=>true;p.document.querySelector('#apply').click()});
  let result;
@@ -75,6 +82,8 @@ try{
  }
  assert(result,'Apply did not start');
  assert.equal(result.status,'complete',result.message);
+ assert.equal(job.url(),application);
+ assert.equal(result.url,application);
  assert.equal(await job.locator('[data-field-path=_systemfield_name] input').inputValue(),'Jane Test');
  assert.equal(await job.locator('input[type=email]').inputValue(),'existing@example.test');
  assert.equal(await job.locator('[role=combobox]').inputValue(),'Seattle, Washington, United States');

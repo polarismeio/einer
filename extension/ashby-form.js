@@ -9,6 +9,14 @@
  const isCity=el=>entry(el)?.dataset.fieldPath==='_systemfield_location'&&el.getAttribute('role')==='combobox';
  const roots=()=>/^\/[^/]+\/[^/]+\/application\/?$/.test(location.pathname)?
   [...document.querySelectorAll('.ashby-application-form-container,.ashby-survey-form-container')]:[];
+ function applicationUrl(){
+  if(!/^\/[^/]+\/[^/]+\/?$/.test(location.pathname))return '';
+  const links=document.querySelectorAll('a#job-application-form[role="tab"][href]');
+  if(links.length!==1)return '';
+  const link=new URL(links[0].href);
+  const expected=location.pathname.replace(/\/$/,'')+'/application';
+  return link.origin===location.origin&&!link.username&&!link.password&&link.pathname.replace(/\/$/,'')===expected?link.href:'';
+ }
  function controls(){
   return [...new Set(roots().flatMap(root=>[...root.querySelectorAll('[data-field-path] input,[data-field-path] textarea,[data-field-path] select')]))]
    .filter(el=>!['file','hidden','button','submit','password'].includes(el.type)&&el.name!=='communicationConsent'&&heading(el)&&
@@ -53,7 +61,7 @@
    throw Error('Check the résumé on Ashby. The PDF is in Downloads/Einer.');
   return {name:file.name,size:file.size,status:'selected'};
  }
- globalThis.einerAshby={roots,controls,selected,isGroup,isCity,chooseCity,checkUpload,
+ globalThis.einerAshby={applicationUrl,roots,controls,selected,isGroup,isCity,chooseCity,checkUpload,
   title:el=>isCity(el)?'Location (City)':heading(el)?.textContent.trim(),
   required:el=>!!heading(el)?.matches('[class*="_required_"],[aria-required="true"]'),
   resume:el=>el.id==='_systemfield_resume'&&entry(el)?.dataset.fieldPath==='_systemfield_resume'};

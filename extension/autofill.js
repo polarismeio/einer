@@ -1,28 +1,8 @@
-import {category,residencyStates} from './questions.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
-import {phoneParts, displayPhone} from './phone.js';
-
-function profileKind(field){
-  if(field.kind)return field.kind;
-  const key=field.label&&category(field.label);
-  return ['workArrangement','city','residencyState','usPerson','citizenship','workAuthorization','compensation'].includes(key)?key:'';
-}
-
-export function fieldValue(profile = {}, field) {
-  const fullName = (profile.name || profile.linkedin?.fullName || '').trim(), parts = fullName.split(/\s+/), phone = phoneParts(profile);
-  const entry = (profile.education || [])[field.educationIndex || 0] || {};
-  const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
-  const answers=profile.applicationAnswers||{};
-  const values = {workArrangement:answers.workArrangement??'Remote',usPerson:answers.usPerson??'Yes',citizenship:answers.citizenship??'Yes',workAuthorization:answers.workAuthorization??'Yes',
-    compensation:answers.compensation||'',residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
-    phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
-    phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,
-    linkedinUrl:profile.linkedinUrl || '', location:profile.location || '', website:profile.website || '', github:profile.github || '',
-    institution:entry.institution || '', degree:entry.degree || '', discipline:entry.fieldOfStudy || '', gpa:entry.gpa || ''};
-  return {value:values[profileKind(field)] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
-}
+import {profileKind,fieldValue,buildValues} from './field-values.js';
+export {fieldValue};
 
 export function fieldLabel(label,required=false) {
   const title=document.createElement('span');
@@ -113,17 +93,17 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       while(changed){changed=false;for(const parent of reachable)for(const child of results){
         if(!reachable.has(child)&&child.result?.url&&(parent.result?.children||[]).some(url=>key(url)===key(child.result.url))){reachable.add(child);changed=true;}
       }}
-      snapshots=[...reachable].filter(s=>s.result?.supported&&s.result.fields.length);
+      snapshots=[...reachable].filter(s=>s.result?.supported&&(s.result.fields.length||s.frameId===0&&s.result.applicationUrl));
       const embedded=[...reachable].flatMap(s=>s.result?.frames||[]);
       permissions=[...new Set(embedded.map(url=>new URL(url).origin+'/*'))];
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
-      $('form-status').textContent=rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse or Ashby application to use Apply.';
+      $('form-status').textContent=snapshots[0]?.result.applicationUrl?'Apply opens the Ashby application and fills it for review.':rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse or Ashby application to use Apply.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
       const tailored=(await chrome.storage.session.get('tailor-result:'+tab.id))['tailor-result:'+tab.id];
-      if(version===generation&&hasAccess()&&tailored&&snapshots.some(snapshot=>snapshot.documentId===tailored.documentId))$('form-status').textContent=tailored.message;
+      if(version===generation&&hasAccess()&&tailored&&snapshots.some(snapshot=>snapshot.documentId===tailored.documentId&&snapshot.result.url===tailored.url))$('form-status').textContent=tailored.message;
       const submitKey='submit-result:'+tab.id;
       const progress=(await chrome.storage.session.get(submitKey))[submitKey];
       if(version!==generation||!hasAccess())return;
@@ -172,10 +152,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(running?.running)throw Error('Browser input is already running. Press Escape on the job page to stop.');
       if(version!==generation||!hasAccess())return;
       if((await chrome.tabs.get(getTabId())).url!==url)throw new Error('The page changed. Press Apply again on the new application.');
-      const snapshot=snapshots[0],profile=selected(),values={};
-      for(const field of snapshot.result.fields)if(field.automatic)values[field.kind+':'+field.educationIndex]=fieldValue(profile,field);
-      for(let index=0;index<Math.min(20,profile.education?.length||0);index++)for(const kind of ['institution','degree','discipline','gpa'])values[kind+':'+index]=fieldValue(profile,{kind,educationIndex:index});
-      $('form-status').textContent='Filling application fields…';
+      const snapshot=snapshots[0],profile=selected(),values=buildValues(profile,snapshot.result.fields);
+      $('form-status').textContent=snapshot.result.applicationUrl?'Opening Ashby application…':'Filling application fields…';
       const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',downloadAllowed,tabId:inputTab,documentId:snapshot.documentId,
         frameId:snapshot.frameId,url:snapshot.result.url,topUrl:url,profileId:profile.id,
         request:{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,values,count:profile.education?.length||0}});

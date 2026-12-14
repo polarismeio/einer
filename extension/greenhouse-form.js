@@ -131,7 +131,8 @@
       try { const url = new URL(frame.src); return ['http:','https:'].includes(url.protocol) ? [url.href] : []; } catch {return [];}
     });
     const frames = children.filter(url => { const parsed = new URL(url); return parsed.protocol === 'https:' && hosts.has(parsed.hostname); });
-    return {documentKey,url:pageUrl,ashby:!!ashby,supported:ashby?!!roots().length:hosts.has(location.hostname),fields,frames,children};
+    const applicationUrl=ashby?.applicationUrl()||'';
+    return {documentKey,url:pageUrl,applicationUrl,ashby:!!ashby,supported:ashby?!!applicationUrl||!!roots().length:hosts.has(location.hostname),fields,frames,children};
   }
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
   function validRequest(request,version) {return location.href===request.url && documentKey===request.documentKey && operation===version;}
