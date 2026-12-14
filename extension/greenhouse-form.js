@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'drive-resume-v25') return;
+  if (globalThis.einerGreenhouse?.version === 'drive-resume-v26') return;
   const hosts = new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
   let pageUrl = '', documentKey = '', sequence = 0, elements = new Map(), ids = new WeakMap(), filled = new WeakMap();
   let lastRun,applying=false;
@@ -600,7 +600,9 @@
         if(el.getAttribute('aria-expanded')==='true')el.blur();
         retained=()=>selected(el).text===text||[...shell(el).querySelectorAll('[class*="multiValue"],.select__multi-value')].some(n=>clean(n.textContent)===text);
       }else if(field.freeText||(key==='compensation'&&el.type==='number')){
-        if(key!=='draft'&&/\b(details|describe your disability|please explain|please specify|if other|what kind|give examples)\b/i.test(field.label))continue;
+        const specifyRole=key==='contractRole'&&value==='N/A'&&
+          /please specify (?:your )?(?:current )?(?:role|title|position|job title)[.! *]*$/i.test(field.label);
+        if(key!=='draft'&&!specifyRole&&/\b(details|describe your disability|please explain|please specify|if other|what kind|give examples)\b/i.test(field.label))continue;
         const text=value==='Decline'?'I prefer not to answer':value;
         if(el.maxLength>=0&&text.length>el.maxLength)continue;
         setText(el,text);
@@ -727,5 +729,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v25'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'drive-resume-v26'};
 })();
