@@ -371,6 +371,30 @@
   return true;
  }
 
+ // CC-305 presents one choice, sometimes rendered as three separate checkboxes.
+ function disabilityGroup(){
+  const inputs=all('input[type="checkbox"],input[type="radio"]').filter(el=>visible(el)||visible(el.labels?.[0]));
+  const label=el=>clean(el.labels?.[0]?.textContent||el.getAttribute('aria-label')||
+   el.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' '));
+  // Start with a disability option and expand only to its nearest three-choice group.
+  const anchors=inputs.filter(el=>/disabilit|disabled/i.test(label(el))&&!/veteran|accommodation|military/i.test(label(el)));
+  if(!anchors.length)return null;
+  let box=anchors[0].parentElement;
+  while(box&&inputs.filter(el=>box.contains(el)).length<3)box=box.parentElement;
+  if(!box||!anchors.every(el=>box.contains(el)))return null;
+  const controls=inputs.filter(el=>box.contains(el));
+  const options=controls.map(label);
+  if(options.length!==3||options.some(text=>!text||/veteran|accommodation|military/i.test(text)))return null;
+  const question=clean(box.querySelector('legend')?.textContent||box.getAttribute('aria-label')||
+   box.innerText.match(/please check one[^\n]*/i)?.[0]||'Disability status').slice(0,300);
+  const selected=controls.filter(el=>el.checked);
+  const field={id:'cc305',label:'Disability status',type:'disabilityChoice',question,options,
+   required:question.includes('*')||controls.some(el=>el.required||el.getAttribute('aria-required')==='true')||
+    !!box.closest('[aria-required="true"]')||/please check one[^\n]*\*/i.test(document.body.innerText),
+   value:selected.length===1?'selected':'',invalid:selected.length>1||controls.some(el=>el.getAttribute('aria-invalid')==='true'),
+   unavailable:selected.length>0||controls.some(el=>el.disabled||el.getAttribute('aria-disabled')==='true')};
+  return {field,controls};
+ }
  function scan(){
   const step=clean(shown('[data-automation-id="progressBarActiveStep"]')[0]?.innerText.replace(/(current )?step \d+ of \d+/i,''))||
    clean(shown('main h2,h2')[0]?.innerText);
@@ -378,6 +402,15 @@
   const items=fields();
   const selfIdentify=/\bself[ -]?identif(?:y|ication)\b/i.test(step)||
    shown('main h1,main h2,main h3,main [role="heading"]').some(el=>/voluntary self[ -]?identification of disability/i.test(el.innerText));
+  const group=selfIdentify&&disabilityGroup();
+  if(group){
+   const ids=group.controls.map(el=>el.closest('[data-einer-field]')?.dataset.einerField);
+   for(let i=items.length-1;i>=0;i--)if(ids.includes(items[i].id)){
+    group.field.required||=items[i].required;
+    items.splice(i,1);
+   }
+   items.push(group.field);
+  }
   for(const item of items){
    if(selfIdentify)item.selfIdentify=true;
    const duplicate=duplicateSchool(item,items);
@@ -468,6 +501,16 @@
 
  // Recheck before writing in case Workday restored an answer after the scan.
  async function fill(id,instruction,original){
+  if(id==='cc305'){
+   const field=scan().fields.find(f=>f.id===id);
+   if(!field||field.unavailable||JSON.stringify(field.options)!==JSON.stringify(instruction.options))return 'kept';
+   const target=disabilityGroup()?.controls[instruction.index];
+   if(!target)return 'failed';
+   await click(visible(target)?target:target.labels[0]);
+   await wait(150);
+   const current=disabilityGroup();
+   return current?.field.value&&current.controls[instruction.index]?.checked?'filled':'failed';
+  }
   // Match only an unambiguous replacement on the same information step.
   if(original){
    const current=scan();

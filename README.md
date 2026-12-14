@@ -108,6 +108,8 @@ On **My Experience**, check the imported history for omissions. Einer tidies rol
 Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.
 
 On Workday’s **Self Identify** step, Einer fills an empty Name with the selected profile’s full name and Date with today’s date in the browser’s local time zone. Employee ID stays untouched.
+For the Workday disability form (CC-305), Einer treats the three checkboxes as one question. It uses the saved Disability preference and keeps existing selections. For unfamiliar wording, Astra asks OpenAI to classify the question and three options without sending your selection. If the mapping is ambiguous or the preference is blank, choose the answer yourself.
+
 
 Under **Profile → Application answers**, each profile defaults to Yes for age 18 or older, a high school diploma or GED, and U.S. work authorization. Choose No or Leave blank separately for each question. Einer matches these questions locally.
 

@@ -146,3 +146,22 @@ test('Self Identify uses the full name and local calendar day only on that step'
  t.mock.timers.tick(86400000);
  assert.deepEqual(answer('Date'),{value:'01/03/2026'});
 });
+
+test('CC-305 uses only the saved choice and never sends that choice to the classifier',async()=>{
+ const {disabilityChoice}=await import('../extension/workday-values.js');
+ const options=['I do not want to answer','No, I do not have a disability and have not had one in the past','Yes, I have a disability, or have had one in the past'];
+ const field={question:'Please check one',options};
+ const offline=()=>assert.fail('unexpected request');
+ const pick=(disability,request=offline)=>disabilityChoice(field,{applicationAnswers:{disability}},request);
+ for(const [i,value] of ['Decline','No','Yes'].entries())assert.deepEqual(await pick(value),{options,index:i});
+ assert.equal(await pick(''),null);
+ assert.equal((await pick(undefined,async()=>({disability:'No'}))).index,1);
+ options[0]='Withhold my response';
+ let sent;
+ const result=await pick('No',async(path,data)=>{sent={path,data};return {meanings:['Decline','No','Yes']};});
+ assert.deepEqual(sent,{path:'/applications/disability-options',data:{question:field.question,options}});
+ assert.equal(result.index,1);
+ for(const meanings of [[],['No','No','Yes'],['Decline','Yes','No']])assert.equal(await pick('Yes',async()=>({meanings})),null);
+ field.value='selected';
+ assert.equal(await pick('No'),null);
+});
