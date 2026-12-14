@@ -64,7 +64,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    });
    const initial=await readForm();
    const keepResume=initial.attached||initial.fields.some(f=>f.filename);
-   // Zoho needs the posting and résumé before any edits. Other forms can fill independently.
+   // A parser may replace controls. Import before taking the snapshot used to fill.
+   const resumeFirst=zoho||workable;
    let job,resumeError;
    try{
     await record({status:'running',message:'Reading job description…'});
@@ -75,7 +76,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(!keepResume&&initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
     if(!keepResume&&(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']})))throw Error('Allow downloads to save the generated resume locally.');
    }catch(error){
-    if(zoho&&!keepResume)throw error;
+    if(resumeFirst&&!keepResume)throw error;
     resumeError=error;
    }
    await check();
@@ -86,8 +87,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
    let questionWarning='',payRequest;
-   // Zoho parses into new controls. Finish the import before collecting fill targets.
-   const imported=zoho&&!keepResume?await uploadResume():null;
+   const imported=resumeFirst&&!keepResume?await uploadResume():null;
    const ready=imported?await readForm():initial;
    request={...request,values:buildValues(selected,ready.controls)};
    await record({status:'running',message:keepResume||resumeError||imported?'Filling application fields…':'Filling fields and preparing resume…'});
@@ -172,7 +172,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    }
    const live=await check();
    if(imported){
-    if(!live.attached&&!live.fields.some(f=>f.filename))throw Error('The imported résumé was removed. Review the Zoho form before retrying.');
+    if(!live.attached&&!live.fields.some(f=>f.filename))throw Error('The imported résumé was removed. Review the form before retrying.');
     await record({status:'complete',message:imported+questionWarning});
     return filled;
    }
@@ -215,7 +215,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     const field=current.fields[0],original=initial.fields[0];
     const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
     if(current.attached||current.uploading||current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
-    await record({status:'running',message:zoho?'Uploading résumé to Zoho and waiting for import…':'Attaching PDF to application…'});
+    await record({status:'running',message:workable?'Importing résumé from My computer and waiting for Workable…':zoho?'Uploading résumé to Zoho and waiting for import…':'Attaching PDF to application…'});
     const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
      try{
       const current=globalThis.einerJobDescription.capture();

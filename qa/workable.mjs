@@ -36,6 +36,7 @@ try{
  const postingData={'@type':'JobPosting',title:'Engineer',description:'Build great applications. '.repeat(10),hiringOrganization:{name:'Skylight'}};
  const detail=heading+'<script type="application/ld+json">'+JSON.stringify(postingData)+'</script><a data-ui="application-form-tab" href="'+destination+'">Application</a>';
  const form=heading+`<form data-ui="application-form">
+ <div data-ui="autofill-button"><button aria-controls="import-menu" type="button">Import resume from</button></div>
  <input name="firstname"><input name="lastname"><input name="email" type="email">
  <div data-ui="phone"><button type="button" class="iti__selected-country" aria-label="United States (+1)"></button><input name="phone" type="tel"></div>
  <input type="file"><input type="file" data-ui="resume" required>
@@ -49,6 +50,47 @@ try{
  const pages=new Map([[start,replay?await readFile('/tmp/work-posting.html','utf8'):detail],[destination,replay?await readFile('/tmp/work-form.html','utf8'):form]]);
  await job.route('**/*',r=>pages.has(r.request().url())&&r.request().method()==='GET'?r.fulfill({contentType:'text/html; charset=utf-8',headers:{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'"},body:pages.get(r.request().url())}):r.abort());
  await job.addInitScript(()=>document.addEventListener('submit',e=>{window.sent=true;e.preventDefault();}));
+ const reject=!!process.env.EINER_WORKABLE_ERROR;
+ await job.addInitScript(({fail,replace})=>{
+  window.events=[];
+  document.addEventListener('input',e=>{
+   if(e.target.type!=='file'&&!window.events.includes('fill'))window.events.push('fill');
+  });
+  document.addEventListener('click',e=>{
+   const trigger=e.target.closest('[data-ui=autofill-button] button');
+   if(!trigger)return;
+   const menu=document.createElement('div');
+   menu.id=trigger.getAttribute('aria-controls');
+   menu.innerHTML='<label>My computer<input type=file data-ui="autofill-computer" hidden></label>';
+   document.body.append(menu);
+   menu.onchange=event=>{
+    const file=event.target.files[0];
+    window.events.push(file.name);
+    menu.remove();
+    const form=document.querySelector('form[data-ui=application-form]');
+    const progress=document.createElement('div');
+    progress.dataset.ui='resume-checklist-loader';
+    form.append(progress);
+    const resume=form.querySelector('input[data-ui=resume]');
+    if(!fail){
+     const files=new DataTransfer();files.items.add(file);resume.files=files.files;
+    }
+    setTimeout(()=>{
+     progress.remove();
+     if(fail){form.insertAdjacentHTML('beforeend','<button data-ui="close-danger-alert">Failed</button>');return;}
+     const old=form.querySelector('[name=firstname]'),fresh=old.cloneNode();
+     fresh.value='Jane';old.replaceWith(fresh);
+     form.querySelector('[name=lastname]').value='Parsed';
+     if(replace){
+      const badge=document.createElement('span');
+      badge.textContent=file.name;
+      resume.replaceWith(badge);
+     }
+     window.events.push('parsed');
+    },1400);
+   };
+  });
+ },{fail:reject,replace:!!replay});
  await job.goto(start);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
@@ -68,20 +110,31 @@ try{
    if(result&&result.status!=='running')break;
   }
   assert(result,'Apply did not start');
-  assert.equal(result.status,'complete',result.message);
+  assert.equal(result.status,reject?'error':'complete',result.message);
   return result;
  }
  const result=await waitForApply();
 
  assert.equal(result.url,destination);
+ if(reject){
+  assert.match(result.message,/rejected/);
+  assert.deepEqual(await job.evaluate(()=>window.events),['Jane Test.pdf']);
+  console.log('Workable stopped after a failed import');
+ }else{
+ assert.match(result.message,/imported/);
+ assert.deepEqual(await job.evaluate(()=>window.events),['Jane Test.pdf','parsed','fill']);
+ const fields=await worker.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>globalThis.einerGreenhouse.scan().fields}))[0].result,tabId);
+ assert.equal(fields.find(f=>f.kind==='firstName').status,'filled');
+ assert.equal(fields.find(f=>f.kind==='lastName').status,'failed');
  const posting=await worker.evaluate(()=>globalThis.posting);
  assert.equal(posting.company,'Skylight');
  assert(posting.description.length>100);
- for(const [key,value] of Object.entries({firstname:'Jane',lastname:'Test',email:'jane@example.test'}))
+ for(const [key,value] of Object.entries({firstname:'Jane',lastname:'Parsed',email:'jane@example.test'}))
   assert.equal(await job.locator('input[name='+key+']').inputValue(),value,key);
  assert.match(await job.locator('input[name=phone]').inputValue(),/512/);
- assert.equal(await job.locator('input[data-ui=resume]').evaluate(el=>el.files[0]?.name),'Jane Test.pdf');
- assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),1);
+ if(replay)assert.equal(await job.getByText('Jane Test.pdf',{exact:true}).count(),1);
+ else assert.equal(await job.locator('input[data-ui=resume]').evaluate(el=>el.files[0]?.name),'Jane Test.pdf');
+ assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),replay?0:1);
  assert.equal(await job.locator('fieldset input[type=radio]').first().isChecked(),true);
  assert.deepEqual(await job.locator('textarea[required]').evaluateAll(nodes=>nodes.map(n=>n.value)),['Fixture answer 0','Fixture answer 1','Fixture answer 2']);
  await job.locator('input[name=firstname]').fill('Edited');
@@ -95,4 +148,5 @@ try{
 
 
  console.log('Workable passed',replay?'rendered posting':'fixture');
+ }
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
