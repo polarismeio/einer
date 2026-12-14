@@ -252,3 +252,11 @@ Apply sends the job title, company, URL and description to Astra before field en
 The backend task continues if the panel closes. Return to the same job and press Apply again after an interruption; unchanged inputs reuse the task and files. Attachment continues in the original tab when you switch away. Signing out or changing the selected profile stops attachment. Files are processed in memory on Astra; only task state, generated text, IDs and hashes persist in the database. Generated PDFs also remain in Downloads and this Chrome profile’s extension storage.
 
 Validation: `qa/browser-input-popup.mjs` tests the full extension path with mocked generation, a real PDF download/file input and 14 browser-filled fields. Set `EINER_SWITCH_TAB=1` to switch tabs during first-name entry and verify background completion. `qa/drive-resume.mjs` tests failure protections; `qa/job-description.mjs` tests extraction boundaries. Google consent and a real template/OpenAI/Drive conversion require an interactive live check after setup.
+
+## AI fallback for application fields
+
+Choose a profile and click **Apply** on an HTTPS application page. On a custom site, open one identifiable application form in the top tab. Einer fills recognized saved values locally first. After the hosted form adapters or on a Workday questions step, the same assistant checks remaining visible controls.
+
+For unresolved professional fields, the extension sends Astra the label, type, choices, group, placeholder, help, required flag and limits, plus available job description and the selected profile ID. Astra uses professional history and education to propose and review answers. This can use OpenAI credits. Saved language and work arrangement references resolve locally. Each run allows up to four batches of eight questions and rescans for conditional controls.
+
+Review answers, attachments and validation messages on the page. Custom forms require manual file attachment and submission. Press Apply again on the next step. Unrecognized widgets, ambiguous choices, protected questions without saved mappings and unsupported embedded forms may require manual completion. Run the simulated browser check with `node qa/dynamic-forms.mjs` using the Playwright setup below.
