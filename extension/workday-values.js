@@ -1,6 +1,7 @@
 // Answers for Workday's standard fields, taken only from the saved profile.
 // Anything the profile does not state is left for the applicant.
 import {isPostalCode,screeningPreference,residencyStates,usLocation} from './questions.js';
+import {screeningKey,screeningValues,savedInstruction} from './workday-screening.js';
 import {phoneParts} from './phone.js';
 
 const regionNames=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
@@ -34,11 +35,16 @@ const company=text=>(text||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').tri
 // "Have you worked for us before?" is answered from the recorded history.
 export function formerEmployee(label,profile,names){
  if(!/\b(previously|formerly|ever|before)\b.*\b(work|worked|employ|employed|contractor)|\b(former|previous) (employee|worker)\b/i.test(label))return null;
- if(!profile.workHistory?.length)return null;
+ if(/\b(?:relatives?|family|spouse|references?)\b/i.test(label))return null;
+ if(!profile.workHistory?.length)return (profile.applicationAnswers?.employmentFallback??'No')||null;
  const own=names.map(company).filter(Boolean);
  if(!own.length)return null;
- const worked=profile.workHistory.some(role=>own.some(name=>company(role.company).split(' ').join('').includes(name.split(' ').join(''))));
- return worked?null:'No';
+ const worked=profile.workHistory.some(role=>{
+  const employer=company(role.company).replace(/ (inc|llc|corp|ltd)$/, '');
+  return employer&&(own.some(name=>employer.replaceAll(' ','').includes(name.replaceAll(' ','')))||
+   (' '+company(label)+' ').includes(' '+employer+' '));
+ });
+ return worked?null:(profile.applicationAnswers?.employmentFallback??'No')||null;
 }
 
 // Agreements an application cannot proceed without. Anything that signs away
@@ -170,6 +176,8 @@ export function standardAnswer(field,profile,context={}){
    return field.type==='date'?{month,day,year}:text([month,day,year].join('/'));
   }
  }
+ const savedKey=screeningKey(label);
+ if(savedKey)return savedInstruction(savedKey,screeningValues(profile)[savedKey],field);
  const screening=screeningAnswer(label,profile.applicationAnswers);
  if(screening)return screening;
  if(/how did you (first )?(hear|learn|find)|hear about (us|this)/.test(label))return {value:'LinkedIn',key:'source'};
