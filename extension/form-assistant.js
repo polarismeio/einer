@@ -94,7 +94,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  const stats={local:0,sent:0,checked:0,returned:0,applied:0};
  let measured=true;
  let filled=0, failed=false, settled=false, limited=false;
- const verified=new Set();
+ const verified=new Set(),missingProjects=new Set();
  const scan=async(final=false)=>{
   const inventory=await call('scan',custom,Boolean(onFields));
   onFields?.(inventory.map(({id,label,required,occupied,valid})=>({
@@ -153,7 +153,11 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   for(const field of batch){
    attempted.add(field.id);
    const answers=result.items.filter(item=>item.id===field.id);
-   if(answers.length!==1)continue;
+   if(answers.length!==1){
+    if(result.aiFields===batch.length&&['text','textarea'].includes(field.type)&&
+      /\b(projects?|accomplishments?|achievements?)\b/i.test(field.label))missingProjects.add(field.id);
+    continue;
+   }
    let values=answers[0].values;
    if(!Array.isArray(values)||!values.length||!values.every(v=>typeof v==='string'))continue;
    stats.returned++;
@@ -186,6 +190,8 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(measured&&stats.sent>stats.checked)notes.push('Astra filtered '+(stats.sent-stats.checked)+'.');
   }
  }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
+ if(remaining.some(field=>missingProjects.has(field.id)))
+  notes.push('No verified project answer returned. Check the project details in your work history.');
  if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');
