@@ -4,9 +4,9 @@ import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
-const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');
+const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://wexinc.wd5.myworkdayjobs.com/*','https://dentsuaegis.wd3.myworkdayjobs.com/*');
 // Legacy popup harness only. The shipped extension uses the side panel.
-if(!process.env.EINER_EDU_TEST&&!process.env.EINER_IMPORT_TEST&&!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
+if(!process.env.EINER_WEX_UPLOAD&&!process.env.EINER_EDU_TEST&&!process.env.EINER_IMPORT_TEST&&!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
@@ -28,7 +28,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    return {state:'ready',link:'https://dentsuaegis.wd3.myworkdayjobs.com/dan_global/activate/abc123/'};
   }
   if(path==='/applications/map-questions')return {keys:JSON.parse(file).labels.map(()=>'')};
-  if(path==='/resume/tailor'){if(globalThis.failGeneration)throw Error('Fixture generation failed');globalThis.resumeTasks=(globalThis.resumeTasks||0)+1;const job=JSON.parse(file);if(job.company!=='Dentsu'||job.description.length<100)throw Error('Bad job');return {id:'task1',state:'running'};}
+  if(path==='/resume/tailor'){if(globalThis.failGeneration)throw Error('Fixture generation failed');globalThis.resumeTasks=(globalThis.resumeTasks||0)+1;const job=JSON.parse(file);if(!['Dentsu','WEX'].includes(job.company)||job.description.length<100)throw Error('Bad job '+job.company+' '+job.description?.length);return {id:'task1',state:'running'};}
   if(path==='/resume/tailor/status')return {id:'task1',state:'complete'};
   if(path==='/resume/tailor/download')return {id:'file1',name:'Test Candidate.pdf',mimeType:'application/pdf',size:${Buffer.from(pdf,'base64').length},base64:'${pdf}'};
   throw Error('Unexpected fixture API '+path);
@@ -174,7 +174,7 @@ function fixture(){
  if(location.pathname.endsWith('/login'))document.body.innerHTML='<div data-automation-id="progressBar"></div><button>Sign in with Google</button><button id="email">Sign in with Email</button>';
 }
 
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:!process.env.EINER_HEADED,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
+const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:!process.env.EINER_HEADED,downloadsPath:temp+'/downloads',args:['--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
 async function run(){
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
@@ -247,6 +247,63 @@ async function run(){
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
+ if(process.env.EINER_WEX_UPLOAD){
+  const posting='https://wexinc.wd5.myworkdayjobs.com/en-US/WEXInc/job/US---Remote/AI-Principal-Engineer_R21940';
+  const upload=posting+'/apply/autofillWithResume';
+  const description=JSON.stringify({'@type':'JobPosting',title:'AI Principal Engineer',hiringOrganization:{name:'WEX'},description:'Design and deliver engineering solutions. '.repeat(5)});
+  const from=posting.replace('/en-US','').replace('/US---Remote','');
+  const detail=`<script type="application/ld+json">${description}</script><button data-automation-id="jobPostingApplyButton" onclick="document.querySelector('section').hidden=false">Apply</button>
+   <section hidden><a target="_blank" href="${upload}">Autofill with Resume</a><button>Apply Manually</button></section>`;
+  const form=`<main><h1>AI Principal Engineer</h1><div>Autofill with Resume</div>
+   <div>Make completing your job application easier by uploading your resume or CV.</div>
+   <div>Upload either DOC, DOCX, HTML, PDF, or TXT file types (5MB max)</div>
+   <div>Drop file here or Select file<input type="file" hidden></div><div id="result"></div></main>
+   <footer><button id="continue">Continue</button></footer>
+   <script>
+    document.querySelector('input').onchange=async e=>{
+     window.pdf=await e.target.files[0].text();
+     setTimeout(()=>document.querySelector('#result').innerHTML='<span>Test Candidate.pdf</span>',350);
+    };
+    document.querySelector('button').onclick=()=>{
+     if(!window.pdf||!document.querySelector('#result').innerText)window.premature=true;
+     document.body.innerHTML='<main><h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button></main>';
+    };
+   </script>`;
+  await c.route('https://wexinc.wd5.myworkdayjobs.com/**',r=>r.fulfill({contentType:'text/html',body:r.request().url()===upload?form:detail}));
+  const source=await c.newPage();
+  const direct=process.env.EINER_WEX_UPLOAD==='direct';
+  // Let Playwright install its offline route on the background tab before navigation.
+  if(direct)await worker.evaluate(()=>{
+   const create=chrome.tabs.create.bind(chrome.tabs);
+   chrome.tabs.create=async options=>{
+    const tab=await create({...options,url:'about:blank'});
+    await new Promise(resolve=>setTimeout(resolve,400));
+    return chrome.tabs.update(tab.id,{url:options.url});
+   };
+  });
+  await source.goto(direct?upload:from);
+  await source.bringToFront();
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
+  }),null,{polling:100,timeout:12000});
+  const destination=direct?source:c.waitForEvent('page',{timeout:25000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  const target=await destination;
+  try{
+   await target.waitForFunction(()=>document.querySelector('h2')?.textContent==='Review',null,{timeout:20000});
+  }catch(error){
+   console.log(await worker.evaluate(async()=>Object.entries(await chrome.storage.session.get(null)).filter(([k])=>k.startsWith('workday:')).map(([k,v])=>[k,v.status])));
+   throw error;
+  }
+  assert.equal(target.url(),upload);
+  assert.equal(await target.evaluate(()=>window.premature),undefined);
+  assert.equal(await target.evaluate(()=>window.pdf),'%PDF-1.4 fixture resume');
+  assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
+  console.log('PASS: WEX upload with hidden file input, delayed confirmation and separate footer',direct?'direct':'new tab');
+  return;
+ }
  if(process.env.EINER_IMPORT_TEST){
   const installImport=page=>page.evaluate(()=>{
    window.events=[];

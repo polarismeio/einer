@@ -16,6 +16,20 @@ export function workdayEntry(url){
  return workdayPosting(page.href);
 }
 
+// Workday sometimes inserts a locale and a location folder when opening Apply.
+// Require the identical career site and full posting slug, including requisition.
+export function sameWorkdayJob(posting,url){
+ const entry=workdayEntry(url);
+ if(!entry||!posting)return false;
+ if(entry===posting)return true;
+ const a=new URL(posting),b=new URL(entry);
+ const parts=page=>page.pathname.replace(/^\/[a-z]{2}-[A-Z]{2}\//,'/').split('/job/');
+ const [site,left]=parts(a),[other,right]=parts(b);
+ if(a.origin!==b.origin||site!==other||!left||!right)return false;
+ const slug=left.split('/').at(-1);
+ return left===right||(/_[a-z]*\d[\w-]*$/i.test(slug)&&slug===right.split('/').at(-1)&&(left===slug||right===slug));
+}
+
 // Only follow registration routes on the same posting or the same career site.
 export function workdayRegistrationRoute(posting,url){
  if(!posting||!url)return false;
@@ -23,7 +37,7 @@ export function workdayRegistrationRoute(posting,url){
  if(page.origin!==job.origin)return false;
  const path=page.pathname.replace(/\/+$/,'');
  const site=job.pathname.split('/job/')[0];
- return workdayEntry(url)===posting||
+ return sameWorkdayJob(posting,url)||
   [site+'/login',site+'/createAccount'].includes(path);
 }
 
