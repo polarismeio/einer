@@ -23,7 +23,7 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let workdayStatus='',workday=false,workdayBusy=false;
+  let workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
@@ -40,7 +40,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   function reset() {
     passwordButton.hidden=true;
     $('submit-application').disabled=true;$('submit-status').textContent='';
-    workday=false;workdayBusy=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
+    workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
     $('enable-form').hidden=true; $('form-status').textContent='';
   }
@@ -73,8 +73,17 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function updateButton(){
     $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
-    $('submit-application').hidden=workday||!!snapshots[0]?.result.ashby;
-    $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||snapshots.length!==1;
+    // Workday offers Submit only on its Review step.
+    $('submit-application').hidden=workday?!workdayReady:!!snapshots[0]?.result.ashby;
+    $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||(workday?workdayBusy:snapshots.length!==1);
+  }
+  async function onReview(tabId){
+    try{
+      const target={tabId,frameIds:[0]};
+      await chrome.scripting.executeScript({target,files:['workday-form.js']});
+      const [result]=await chrome.scripting.executeScript({target,func:()=>globalThis.einerWorkdayForm.ready()});
+      return result?.result===true;
+    }catch{return false;}
   }
   async function scan({reloadProfiles=false}={}) {
     if(!hasAccess()||!Number.isInteger(getTabId())||scanning||filling)return;
@@ -106,10 +115,13 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         $('enable-form').hidden=true;
         $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
         $('submit-status').textContent='';
+        const ready=!workdayBusy&&await onReview(tab.id);
+        if(version!==generation||!hasAccess())return;
+        workdayReady=ready;
         await showPassword(tab.url,version);
         onScan([]);render();return;
       }
-      passwordButton.hidden=true;
+      passwordButton.hidden=true;workdayReady=false;
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
@@ -145,8 +157,25 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     try {if(permissions.length&&await chrome.permissions.request({origins:permissions}))await scan();}
     catch{$('form-status').textContent='Could not access the embedded form. Open it directly on Greenhouse.';}
   };
+  async function submitWorkday(){
+    const version=generation;
+    onApply();submitting=true;updateButton();
+    $('form-status').textContent='Submitting your application…';
+    try{
+      const reply=await chrome.runtime.sendMessage({type:'einer-workday-submit',tabId:getTabId(),url:currentUrl});
+      if(version===generation)workdayStatus=reply?.status||reply?.error||'Check Workday for confirmation.';
+    }catch{
+      if(version===generation)workdayStatus='Check Workday for confirmation.';
+    }finally{
+      submitting=false;
+      if(version===generation&&hasAccess()){workdayReady=false;$('form-status').textContent=workdayStatus;}
+      updateButton();
+    }
+  }
   $('submit-application').onclick=async()=>{
-    if($('submit-application').disabled||snapshots.length!==1||!hasAccess())return;
+    if($('submit-application').disabled||!hasAccess())return;
+    if(workday)return submitWorkday();
+    if(snapshots.length!==1)return;
     const snapshot=snapshots[0],tabId=getTabId(),version=generation;
     const target={documentId:snapshot.documentId,url:snapshot.result.url,documentKey:snapshot.result.documentKey};
     submitting=true;updateButton();onApply();

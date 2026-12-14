@@ -106,7 +106,7 @@ function fixture(){
   const label=el.innerText?.trim();
   if(el.matches('[data-automation-id=pageFooterNextButton]')){
    log(label);
-   if(label==='Submit')return;
+   if(label==='Submit')return setTimeout(()=>{document.body.innerHTML='<main><h2>Thank you for applying</h2></main>';},600);
    const empty=[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('abbr')&&[...box.querySelectorAll('input[type=text]')].some(i=>!i.value));
    if(empty.length){document.body.insertAdjacentHTML('beforeend','<div data-automation-id="errorMessage">Required field</div>');return;}
    if(!state('step')){
@@ -223,11 +223,32 @@ try{
  assert.deepEqual(await value('Are you legally authorized to work in Spain?'),['Select One']);
  await job.evaluate(()=>{document.querySelectorAll('[aria-haspopup]')[1].textContent='Yes';});
  // Both required agreements are accepted, so this press runs through to Review.
- await apply(/Review your application/);
+ const submitHidden=()=>ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#submit-application')?.hidden);
+ if(!await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length)){await job.bringToFront();await openPopup();}
+ await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('fill in'));
+ assert.equal(await submitHidden(),true,'Submit is offered only at Review');
+ await apply(/Ready. Review your application/);
  // Every click in the run was real browser input, not a script call.
  assert.deepEqual((await log()).filter(x=>x.startsWith('untrusted')),[]);
  assert.equal((await log()).filter(x=>x==='Submit').length,0);
  assert.equal((await log()).filter(x=>x==='account created').length,1);
+ // Wait on the popup, reopening it if headless Chromium closed it.
+ const popupUntil=async(read)=>{
+  for(const end=Date.now()+60000;Date.now()<end;){
+   if(!await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length)){await job.bringToFront();await openPopup();}
+   else if(await ui.evaluate(read))return;
+   await job.waitForTimeout(500);
+  }
+  throw Error('Popup state: '+JSON.stringify(await ui.evaluate(()=>{const d=chrome.extension.getViews({type:'popup'})[0]?.document;return d&&{hidden:d.querySelector('#submit-application').hidden,disabled:d.querySelector('#submit-application').disabled,status:d.querySelector('#form-status').textContent};})));
+ };
+ // Einer now offers Submit, and only that press sends the application.
+ await popupUntil(()=>{const b=chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#submit-application');return !!b&&!b.hidden&&!b.disabled;});
+ assert.equal((await log()).filter(x=>x==='Submit').length,0);
+ await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#submit-application').click());
+ await popupUntil(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent==='Application submitted.');
+ assert.equal(await submitHidden(),true);
+ assert.equal((await log()).filter(x=>x==='Submit').length,1);
+ assert.deepEqual((await log()).filter(x=>x.startsWith('untrusted')),[]);
  if(!await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length)){await job.bringToFront();await openPopup();}
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#workday-password')?.hidden===false);
 
@@ -247,5 +268,5 @@ try{
  assert.deepEqual(experience['School or University'],['Example University']);
  assert.deepEqual(experience['LinkedIn'],['https://www.linkedin.com/in/test-candidate']);
  assert.deepEqual(experience['Resume/CV'],['Test Candidate.pdf']);
- console.log('PASS: Workday run creates the account, accepts only the privacy notice, fills each step, attaches the resume and stops before Submit.');
+ console.log('PASS: Workday run creates the account, accepts the required agreements, fills each step, attaches the resume and submits only when Submit is pressed in Einer.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
