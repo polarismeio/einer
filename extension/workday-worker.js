@@ -29,7 +29,7 @@ async function restorePopup(tab){
  }catch{/* Chrome may prevent reopening. The status is available on the next click. */}
 }
 
-const acting=new Set(['tap','press','signIn','register','fill','add','next']);
+const acting=new Set(['tap','press','signIn','register','fill','add','next','submit']);
 // Call one workday-form.js operation in the current top document.
 async function page(tabId,operation,...args){
  const target={tabId,frameIds:[0]};
@@ -173,7 +173,7 @@ async function fillApplication({tabId,posting,profile,job,record}){
   await requireAccess();
   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
   let scan=await page(tabId,'scan');
-  if(scan.review)return 'Review your application on Workday, then press Submit yourself.'+resumeNote;
+  if(scan.review)return 'Ready. Review your application, then press Submit.'+resumeNote;
   const step=scan.step||'This step';
   await record(`Filling ${step}…`,true);
   await fillStep(tabId,profile,job,context,()=>record(`Filling ${step}…`,true));
@@ -330,7 +330,40 @@ async function start({tabId,url,profileId}){
   throw error;
  }finally{await stopBrowserInput(tabId);pending.delete(tabId);}
 }
+// The Submit button in Einer. Nothing else sends an application.
+async function submit({tabId,url}){
+ if(!Number.isInteger(tabId))throw Error('Open the Workday application.');
+ if(pending.has(tabId))throw Error('Wait for Einer to finish filling.');
+ pending.add(tabId);
+ cancelledInputs.delete(tabId);
+ const key='workday:'+tabId;
+ let posting;
+ const record=async (status,busy=false)=>{
+  await chrome.storage.session.set({[key]:{posting,status,busy,expires:Date.now()+(busy?60000:1800000)}});
+  return status;
+ };
+ try{
+  await requireAccess();
+  const prior=(await chrome.storage.session.get(key))[key];
+  posting=workdayEntry(url)||prior?.posting;
+  const tab=await chrome.tabs.get(tabId);
+  if(!tab.active||tab.url!==url||!workdayRegistrationRoute(posting,url))throw Error('Return to the Workday application and try again.');
+  if(!await page(tabId,'ready'))throw Error('Open the Review step before submitting.');
+  await record('Submitting your application…',true);
+  const result=await page(tabId,'submit').catch(()=>undefined);
+  if(result===null)return await record('Open the Review step before submitting.');
+  if(result?.confirmed)return await record('Application submitted.');
+  return await record(result?.errors.length?`Workday did not accept it: ${list(result.errors)}`:'Pressed Submit. Check Workday for confirmation.');
+ }catch(error){
+  if(posting)await record(error.message||'Check the Workday page.');
+  throw error;
+ }finally{await stopBrowserInput(tabId);pending.delete(tabId);}
+}
+
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(sender.url===chrome.runtime.getURL('popup.html')&&message?.type==='einer-workday-submit'){
+  submit(message).then(status=>reply({status}),error=>reply({error:error.message}));return true;
+ }
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-workday-apply')return;
  start(message).then(status=>reply({status}),error=>reply({error:error.message}));return true;
 });
