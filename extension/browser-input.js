@@ -1,12 +1,18 @@
-// Narrow browser input transport. Only the authenticated popup starts a session;
-// only its exact top-level Greenhouse document can issue input operations.
+// Narrow browser input transport. A session starts from the authenticated popup
+// (Greenhouse) or from its Workday run; only that exact top-level document can
+// issue input operations.
 import {requireAccess} from './backend.js';
 import {InputRhythm,keyDescriptor} from './input-rhythm.js';
-const sessions=new Map();
+const sessions=new Map(),cancelled=new Set();
 let authEpoch=0,watchingDetach=false;
 function watchDetach(){
  if(watchingDetach||!chrome.debugger?.onDetach)return;
- chrome.debugger.onDetach.addListener(({tabId})=>{const session=sessions.get(tabId);if(session){clearTimeout(session.timer);sessions.delete(tabId);}});
+ chrome.debugger.onDetach.addListener(({tabId},reason)=>{
+  const session=sessions.get(tabId);if(!session)return;
+  clearTimeout(session.timer);sessions.delete(tabId);
+  // Cancel on Chrome's debugging bar stops the whole Workday run.
+  if(session.workday&&reason==='canceled_by_user')cancelled.add(tabId);
+ });
  watchingDetach=true;
 }
 const allowed=new Set(['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io']);
@@ -45,19 +51,39 @@ async function start(message,sender) {
  if(!tab.active||url.protocol!=='https:'||!allowed.has(url.hostname))throw Error('Open the application directly on Greenhouse for browser input.');
  const [document]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:()=>location.href});
  if(document.documentId!==message.documentId||document.result!==message.url)throw Error('The application changed. Scan again.');
+ return open(tab,document.documentId,epoch);
+}
+async function open(tab,documentId,epoch,workday=false) {
  if(sessions.has(tab.id))throw Error('Browser input is already running.');
  watchDetach();
  await chrome.debugger.attach({tabId:tab.id},'1.3');
  if(epoch!==authEpoch){await chrome.debugger.detach({tabId:tab.id}).catch(()=>{});throw Error('Your session changed.');}
- const session={windowId:tab.windowId,token:crypto.randomUUID(),url:tab.url,documentId:document.documentId,busy:false,x:0,y:0,rhythm:new InputRhythm(),mode:null,lastKeyAt:0,lastKeyUp:0};
+ const session={windowId:tab.windowId,token:crypto.randomUUID(),url:tab.url,documentId,workday,busy:false,x:0,y:0,rhythm:new InputRhythm(),mode:null,lastKeyAt:0,lastKeyUp:0};
  sessions.set(tab.id,session);session.timer=setTimeout(()=>void stop(tab.id),180000);
  return {token:session.token};
 }
+// Keep one session for the current Workday document; navigation ends the old one.
+async function startWorkday(tabId) {
+ const epoch=authEpoch;
+ const tab=await chrome.tabs.get(tabId),url=new URL(tab.url);
+ if(!tab.active||url.protocol!=='https:'||!url.hostname.endsWith('.myworkdayjobs.com'))throw Error('Keep the Workday tab open for browser input.');
+ const [document]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
+ if(document.result!==tab.url)throw Error('The application changed.');
+ const session=sessions.get(tabId);
+ if(session?.documentId===document.documentId&&session.url===tab.url)return {token:session.token};
+ await stop(tabId);
+ await requireAccess();
+ return open(tab,document.documentId,epoch,true);
+}
 async function input(message,sender) {
  const tabId=sender.tab?.id,session=sessions.get(tabId);
- if(!session||sender.frameId!==0||sender.documentId!==session.documentId||sender.url!==session.url||message.token!==session.token)throw Error('Browser input session ended.');
+ // After an in-page route change Chrome still reports the document's first URL,
+ // so Workday relies on the document ID and the tab URL checked before each command.
+ if(!session||sender.frameId!==0||sender.documentId!==session.documentId||!session.workday&&sender.url!==session.url||message.token!==session.token)throw Error('Browser input session ended.');
  if(session.busy)throw Error('An input operation is already running.');
  session.busy=true;
+ // A long Workday step stays attached while it is still typing.
+ if(session.workday){clearTimeout(session.timer);session.timer=setTimeout(()=>void stop(tabId),180000);}
  const check=async()=>{
   const tab=await chrome.tabs.get(tabId);
   if(sessions.get(tabId)!==session||!tab.active||tab.url!==session.url)throw Error('The active application changed.');
@@ -120,13 +146,13 @@ async function input(message,sender) {
    return session.rhythm.aim(message);
   } else if(action==='key') {
    const key=message.key;
-   const keys={Tab:9,Backspace:8,ArrowDown:40,ArrowUp:38,Home:36};
+   const keys={Tab:9,Backspace:8,ArrowDown:40,ArrowUp:38,Home:36,...(session.workday&&{Enter:13,Escape:27})};
    if(!(key in keys)&&key!=='SelectAll')throw Error('Unsupported input key.');
    const params=key==='SelectAll'?{key:'a',code:'KeyA',windowsVirtualKeyCode:65,modifiers:2}:{key,code:key,windowsVirtualKeyCode:keys[key]};
    if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
    session.mode='keyboard';
    if(key==='SelectAll')await controlChord(params);
-   else {session.key=params;await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
+   else {session.key=params;await send('Input.dispatchKeyEvent',key==='Enter'?{type:'keyDown',...params,text:'\r'}:{type:'rawKeyDown',...params});
     try{await delay(session.rhythm.lognormal(65,0.3,30,150));}finally{await send('Input.dispatchKeyEvent',{type:'keyUp',...params});session.key=null;}}
   } else if(action==='pasteLinkedIn') {
    if(typeof message.text!=='string')throw Error('Invalid LinkedIn URL.');
@@ -134,6 +160,12 @@ async function input(message,sender) {
    const params={key:'v',code:'KeyV',windowsVirtualKeyCode:86,modifiers:2};
    if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
    session.mode='keyboard';await controlChord(params);
+  } else if(action==='insert'&&session.workday) {
+   // Long saved text arrives in one step, as a paste does.
+   if(typeof message.text!=='string'||!message.text||message.text.length>20000)throw Error('Invalid text.');
+   if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
+   session.mode='keyboard';await send('Input.insertText',{text:message.text});
+   await delay(session.rhythm.delay(250));
   } else if(action==='character') {
    if(typeof message.text!=='string'||[...message.text].length!==1||/[\x00-\x1f\x7f]/.test(message.text))throw Error('Invalid character.');
    const key=message.text,timing=session.rhythm.keyTiming(),descriptor=keyDescriptor(key),capital=descriptor.shift;
@@ -196,3 +228,4 @@ chrome.windows?.onFocusChanged.addListener(windowId=>{
 
 // Internal orchestration retains the original authenticated popup sender checks.
 export {run as runBrowserInput};
+export {startWorkday as startWorkdayInput,stop as stopBrowserInput,cancelled as cancelledInputs};

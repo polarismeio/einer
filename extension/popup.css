@@ -128,7 +128,7 @@ input[type="text"]:disabled { background: #eef2e9; color: var(--muted); cursor: 
 .field-state.success { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; color: white; background: var(--green); font-size: 12px; font-weight: 700; }
 .form-field input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
 .form-field small { color: var(--muted); }
-#workday-notice, #enable-form { width: 100%; margin: 8px 0; padding: 9px; border: 0; border-radius: 6px; background: var(--green); color: white; font-weight: 600; }
+#workday-password, #enable-form { width: 100%; margin: 8px 0; padding: 9px; border: 0; border-radius: 6px; background: var(--green); color: white; font-weight: 600; }
 .form-note { display: block; margin-top: 6px; }
 
 .fill-controls { display: flex; align-items: stretch; gap: 8px; }

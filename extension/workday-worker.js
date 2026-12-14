@@ -1,6 +1,15 @@
+// Runs a Workday application from the posting to its Review page. It stops at
+// anything only the applicant can do, and never presses Submit.
+import './vendor/phone.js';
 import {cachedProfiles} from './store.js';
-import {requireAccess} from './backend.js';
-import {workdayEntry,workdayPosting,workdayRegistrationRoute,chooseWorkdayAction} from './workday.js';
+import {applicationRequest,requireAccess,tailoringRequest,workdayLink} from './backend.js';
+import {answersFor,category,mapQuestions} from './questions.js';
+import {localResume,waitForDownload} from './local-resume.js';
+import {safeName,checkTailoredFile} from './tailored-file.js';
+import {workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction,workdayNotice} from './workday.js';
+import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
+import {standardAnswer} from './workday-values.js';
+import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-input.js';
 
 const pending=new Set();
 const labels={
@@ -8,6 +17,8 @@ const labels={
  manual:'Waiting for the Workday sign-in options…',email:'Opening email sign-in…',
  creating:'Opening Create Account…'
 };
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const list=names=>names.slice(0,6).join(', ')+(names.length>6?` and ${names.length-6} more`:'');
 
 async function restorePopup(tab){
  // Navigation can dismiss the toolbar popup. Filling never depends on it.
@@ -18,6 +29,188 @@ async function restorePopup(tab){
  }catch{/* Chrome may prevent reopening. The status is available on the next click. */}
 }
 
+const acting=new Set(['tap','press','signIn','register','fill','add','next']);
+// Call one workday-form.js operation in the current top document.
+async function page(tabId,operation,...args){
+ const target={tabId,frameIds:[0]};
+ await chrome.scripting.executeScript({target,files:['workday-form.js']});
+ const run=async(name,values)=>(await chrome.scripting.executeScript({target,
+  func:(method,list)=>globalThis.einerWorkdayForm[method](...list),args:[name,values]}))[0]?.result;
+ if(acting.has(operation)){
+  if(cancelledInputs.has(tabId))throw Error('Stopped. Press Apply to continue from this page.');
+  // In a background tab, or while DevTools blocks it, controls are set directly.
+  const session=await startWorkdayInput(tabId).catch(()=>null);
+  await run('use',[session?.token||null]);
+ }
+ return run(operation,args);
+}
+
+// The description is only on the posting, so keep it for the resume step.
+async function jobFor(tabId,posting,url){
+ const name='workday-job:'+posting;
+ if(workdayPosting(url)===posting&&!/\/apply\/?$/i.test(new URL(url).pathname)){
+  const target={tabId,frameIds:[0]};
+  await chrome.scripting.executeScript({target,files:['job-description.js']});
+  const [response]=await chrome.scripting.executeScript({target,func:()=>{try{return globalThis.einerJobDescription.capture();}catch{return null;}}});
+  if(response?.result){
+   const job={...response.result,url:posting};
+   await chrome.storage.local.set({[name]:job});
+   return job;
+  }
+ }
+ return (await chrome.storage.local.get(name))[name]||null;
+}
+
+function startResume(job,profile){
+ if(!job)return Promise.resolve({error:Error('Start from the job posting so Einer can read its description.')});
+ return tailoringRequest('',{...job,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
+  .then(task=>({task}),error=>({error}));
+}
+
+async function tailoredFile(generation,profile,job,progress){
+ const {task,error}=await generation;
+ if(error)throw error;
+ let state=task;
+ for(let attempt=0;attempt<130&&state.state!=='complete';attempt++){
+  if(!task.id||state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
+  if(state.state==='failed')throw Error(state.message||'Resume generation failed.');
+  await progress(state.message||'Tailoring resume…');
+  await sleep(2000);
+  state=await tailoringRequest('/status',{id:task.id});
+ }
+ if(state.state!=='complete'||state.id!==task.id)throw Error('The resume is still processing. Press Apply again shortly.');
+ const identity=await requireAccess();
+ const file=checkTailoredFile(await tailoringRequest('/download',{id:task.id}),profile);
+ // A local copy is a convenience; attaching does not depend on it.
+ try{
+  if(await chrome.permissions.contains({permissions:['downloads']})){
+   const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+task.id.slice(0,12);
+   const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+file.name,saveAs:false,conflictAction:'uniquify'});
+   const downloaded=await waitForDownload(downloadId);
+   await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:job.url});
+  }
+ }catch{/* Keep going with the upload. */}
+ return file;
+}
+
+async function loaded(tabId){
+ for(let attempt=0;attempt<80;attempt++){
+  await sleep(250);
+  if((await chrome.tabs.get(tabId)).status==='complete')return;
+ }
+}
+
+// Open the link from the connected Gmail, then go back to the posting.
+async function verifyByEmail({tabId,posting,email,since,record}){
+ await record('Waiting for the Workday verification email…',true);
+ let result;
+ for(let attempt=0;attempt<12;attempt++){
+  await requireAccess();
+  result=await workdayLink({url:posting,email,since});
+  if(result.state!=='not_found')break;
+  if(attempt<11){await sleep(5000);await record('Waiting for the Workday verification email…',true);}
+ }
+ if(result.state!=='ready')throw Error(result.message||'No verification email found.');
+ const link=workdayActivationLink(posting,result.link);
+ if(!link)throw Error('The email link does not belong to this Workday site.');
+ if(!(await chrome.tabs.get(tabId)).active)throw Error('Return to the Workday tab first.');
+ await record('Opening the verification link…',true);
+ await chrome.tabs.update(tabId,{url:link});
+ await loaded(tabId);
+ // The page confirms the account with a request after it loads.
+ await sleep(3000);
+ await chrome.tabs.update(tabId,{url:posting});
+ await loaded(tabId);
+}
+
+// Choice questions and written answers use the same saved answers as other sites.
+async function questionAnswers(fields,profile,job){
+ const open=fields.filter(f=>!f.section&&!f.value&&!['file','date','checkbox'].includes(f.type)).map(f=>({
+  id:f.id,label:f.label,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
+  freeText:f.type==='text',choiceControl:f.type!=='text'
+ }));
+ if(!open.length)return [];
+ const mapping=await mapQuestions(open,applicationRequest);
+ const {answers}=await answersFor(open,profile,job,applicationRequest,mapping);
+ return answers.map(answer=>({id:answer.id,instruction:{value:answer.value,key:mapping.get(answer.label)||category(answer.label)}}));
+}
+
+async function fillStep(tabId,profile,job,context,progress){
+ let scan=await page(tabId,'scan');
+ for(const [section,entries] of [['work',profile.workHistory?.slice(0,10)],['education',profile.education?.slice(0,5)]]){
+  while(entries&&scan.sections[section]&&scan.sections[section].count<entries.length){
+   if(!await page(tabId,'add',section))break;
+   scan=await page(tabId,'scan');
+  }
+ }
+ const done=new Set();
+ const apply=async fields=>{
+  for(const field of fields){
+   const instruction=!done.has(field.id)&&standardAnswer(field,profile,context);
+   if(!instruction)continue;
+   done.add(field.id);
+   await progress();
+   await page(tabId,'fill',field.id,instruction);
+  }
+ };
+ // Country decides which address fields exist, so set it first.
+ await apply(scan.fields.filter(f=>!f.section&&/^country( ?\/ ?territory)?$/i.test(f.label)));
+ await sleep(300);
+ // "I currently work here" comes before the dates: ticking it removes the To date.
+ scan=await page(tabId,'scan');
+ await apply(scan.fields);
+ scan=await page(tabId,'scan');
+ for(const answer of await questionAnswers(scan.fields.filter(f=>!done.has(f.id)),profile,job)){
+  await progress();
+  await page(tabId,'fill',answer.id,answer.instruction);
+ }
+}
+
+async function fillApplication({tabId,posting,profile,job,record}){
+ const context={employer:[job?.company,new URL(posting).hostname.split('.')[0]].filter(Boolean)};
+ let generation,resumeNote='';
+ for(let count=0;count<9;count++){
+  await requireAccess();
+  if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
+  let scan=await page(tabId,'scan');
+  if(scan.review)return 'Review your application on Workday, then press Submit yourself.'+resumeNote;
+  const step=scan.step||'This step';
+  await record(`Filling ${step}…`,true);
+  await fillStep(tabId,profile,job,context,()=>record(`Filling ${step}…`,true));
+  scan=await page(tabId,'scan');
+  const upload=scan.fields.find(f=>f.type==='file'&&!f.value);
+  if(upload){
+   try{
+    await record('Preparing your tailored resume…',true);
+    generation||=startResume(job,profile);
+    const file=await tailoredFile(generation,profile,job,message=>record(message,true));
+    await record('Attaching your resume…',true);
+    if(!await page(tabId,'attach',upload.id,{name:file.name,mimeType:file.mimeType,base64:file.base64}))throw Error('Workday did not confirm the upload.');
+   }catch(error){
+    if(cancelledInputs.has(tabId))throw error;
+    resumeNote=' Resume not attached: '+error.message;
+   }
+   scan=await page(tabId,'scan');
+  }
+  const missing=scan.fields.filter(f=>f.required&&!f.value).map(f=>f.label);
+  if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;
+  const signature=scan.signature;
+  if(!await page(tabId,'next'))return `${step}: check the page and press Save and Continue.`+resumeNote;
+  let moved=false;
+  for(let attempt=0;attempt<60&&!moved;attempt++){
+   await sleep(500);
+   if((await chrome.tabs.get(tabId)).status==='loading')continue;
+   const now=await page(tabId,'scan');
+   if(now.errors.length&&now.signature===signature&&attempt>3)return `${step}: ${list(now.errors)}. Correct it, then press Apply again.`+resumeNote;
+   moved=now.signature!==signature&&now.fields.length+(now.review?1:0)>0;
+  }
+  if(!moved)return `${step} did not advance. Check the page, then press Apply again.`+resumeNote;
+  // Give the next step a moment to render all of its fields.
+  await sleep(1000);
+ }
+ return 'Continue on Workday.'+resumeNote;
+}
+
 async function start({tabId,url,profileId}){
  if(!Number.isInteger(tabId))throw Error('Open a Workday job posting.');
  const key='workday:'+tabId;
@@ -26,16 +219,26 @@ async function start({tabId,url,profileId}){
  if(!posting)throw Error('Open a Workday job posting.');
  if(pending.has(tabId))throw Error('Workday is already opening.');
  pending.add(tabId);
+ cancelledInputs.delete(tabId);
  const record=async (status,busy=false)=>{
-  await chrome.storage.session.set({[key]:{posting,status,busy,expires:Date.now()+(busy?30000:300000)}});
+  await chrome.storage.session.set({[key]:{posting,status,busy,expires:Date.now()+(busy?240000:1800000)}});
+  return status;
+ };
+ const finish=async status=>{
+  await record(status);
+  await restorePopup(await chrome.tabs.get(tabId));
   return status;
  };
  try{
   await requireAccess();
   const profile=profileId&&(await cachedProfiles()).find(item=>item.id===profileId);
-  const email=profile?.email?.trim()||'';
+  if(!profile)throw Error('Choose a saved profile first.');
+  const email=profile.email?.trim()||'';
+  let account=await workdayAccount(posting,email);
+  const password=account?.password||newPassword();
+  const job=await jobFor(tabId,posting,url);
   let phase=workdayPosting(url)?'initial':'manual',deadline=Date.now()+20000;
-  let lastPage=url;
+  let lastPage=url,signedIn=false,signedAt=0,verified=false,submitted=false,screen='';
   await record(labels[phase],true);
   while(Date.now()<deadline){
    const tab=await chrome.tabs.get(tabId);
@@ -47,22 +250,60 @@ async function start({tabId,url,profileId}){
      if(!workdayPosting(tab.url)&&['initial','opened'].includes(phase))phase='manual';
      void restorePopup(tab);
     }
-    let response;
+    let action;
     try{
-     [response]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:chooseWorkdayAction,args:[tab.url,phase,email]});
+     screen=await page(tabId,'gate');
+     if(screen==='application')return await finish(await fillApplication({tabId,posting,profile,job,record}));
+     // Workday asks for verification in words, or only by refusing the sign-in.
+     if(screen==='verify'||screen==='signin'&&signedIn&&!verified&&Date.now()-signedAt>8000){
+      const manual='Open the verification link Workday emailed you, then return to the job posting and press Apply again.';
+      if(verified||!account?.submitted)return await finish(manual);
+      try{await verifyByEmail({tabId,posting,email,since:(account.created||Date.now()-3600000)/1000,record});}
+      catch(error){return await finish(`${error.message} ${manual}`);}
+      verified=true;signedIn=false;submitted=false;phase='initial';lastPage=posting;deadline=Date.now()+20000;
+      continue;
+     }
+     if(screen==='exists')return await finish('This email already has an account here. Sign in on Workday, then press Apply again.');
+     if(screen==='signin'&&account?.submitted){
+      if(!signedIn){
+       await record('Signing in to Workday…',true);
+       signedIn=await page(tabId,'signIn',email,account.password);
+       if(!signedIn)return await finish('Sign in on Workday, then press Apply again.');
+       signedAt=Date.now();phase='initial';submitted=false;deadline=Date.now()+20000;
+      }
+     }else if(!submitted){
+      const [response]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:chooseWorkdayAction,args:[tab.url,phase]});
+      action=response?.result;
+     }
     }catch(error){
      const current=await chrome.tabs.get(tabId);
      if(current.status!=='loading'&&current.url===tab.url)throw error;
     }
-    const action=response?.result;
-    if(action==='register'||action==='review'){
-     const result=await record(action==='register'?
-      'Email and password filled. Review the terms and finish registration on Workday.':
-      'Check your email and password fields on Workday.');
-     await restorePopup(tab);
-     return result;
+    // A click may navigate before it reports back; the next screen tells.
+    if(['opened','manual','email','creating'].includes(action))await page(tabId,'tap').catch(error=>{if(cancelledInputs.has(tabId))throw error;});
+    if(action==='register'){
+     if(!email)return await finish('Add an email address to this profile, then press Apply again.');
+     account={password,submitted:false};
+     await saveWorkdayAccount(posting,email,account);
+     if(!await page(tabId,'register',email,password))return await finish('Check your email and password fields on Workday.');
+     const notice=async()=>(await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:workdayNotice,args:[tab.url,email]}))[0]?.result;
+     let accepted=await notice();
+     if(accepted==='available'){await page(tabId,'tap');await sleep(200);accepted=await notice();}
+     // Only the privacy notice is accepted for you. Any other agreement waits.
+     if(await page(tabId,'uncheckedBoxes',accepted==='checked'))
+      return await finish('Email and password filled. Review the boxes on Workday, press Create Account, then press Apply again.');
+     await record('Creating your Workday account…',true);
+     // Recorded before the click: the page may navigate as soon as it lands.
+     account={password,submitted:true,created:Date.now()};
+     await saveWorkdayAccount(posting,email,account);
+     if(!await page(tabId,'press','create account')){
+      await saveWorkdayAccount(posting,email,{password,submitted:false});
+      return await finish('Press Create Account on Workday, then press Apply again.');
+     }
+     submitted=true;deadline=Date.now()+30000;
     }
-    if(action==='continue')return await record('Continue on Workday.');
+    if(action==='review')return await finish('Check your email and password fields on Workday.');
+    if(action==='continue')return await finish('Continue on Workday.');
     if(action==='changed'&&(await chrome.tabs.get(tabId)).url===tab.url)
      throw Error('Return to the Workday job and try again.');
     if(['opened','manual','email','creating'].includes(action)){
@@ -72,14 +313,20 @@ async function start({tabId,url,profileId}){
      if(action==='email')void restorePopup(tab);
     }
    }
-   await new Promise(resolve=>setTimeout(resolve,250));
+   await sleep(250);
   }
-  if(['manual','email','creating'].includes(phase))return await record('Continue registration on Workday.');
+  if(submitted){
+   // Still on the registration form: Workday did not accept it.
+   if(screen==='register')await saveWorkdayAccount(posting,email,{password,submitted:false});
+   return await finish('Check Workday for a message about your new account, then press Apply again.');
+  }
+  if(signedIn)return await finish('Sign-in did not go through. Verify your email if Workday asked, then press Apply again.');
+  if(['manual','email','creating'].includes(phase))return await finish('Continue registration on Workday.');
   throw Error(phase==='opened'?'Apply Manually was unavailable. Continue on Workday.':'Could not find Apply. Check the Workday page.');
  }catch(error){
   await record(error.message||'Check the Workday page.');
   throw error;
- }finally{pending.delete(tabId);}
+ }finally{await stopBrowserInput(tabId);pending.delete(tabId);}
 }
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-workday-apply')return;

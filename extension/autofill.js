@@ -1,4 +1,5 @@
-import {workdayEntry,workdayRegistrationRoute,workdayNotice} from './workday.js';
+import {workdayEntry,workdayRegistrationRoute} from './workday.js';
+import {workdayAccount} from './workday-account.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
@@ -26,34 +27,18 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
-  const notice=$('workday-notice');
-  function hideNotice(){notice.hidden=true;notice.onclick=null;}
-  async function showNotice(tab,version){
-    const profile=selected();
-    if(!profile?.email||workdayBusy||!tab.active)return hideNotice();
-    const args=[tab.url,profile.email];
-    const [probe]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:workdayNotice,args});
-    if(version!==generation||!hasAccess()||selected()!==profile)return;
-    if(probe?.result==='checked')$('form-status').textContent='Privacy Notice checked. Finish registration on Workday.';
-    if(probe?.result!=='available'||!probe.documentId)return hideNotice();
-    notice.hidden=false;
-    notice.onclick=async()=>{
-      if(filling||!hasAccess())return;
-      hideNotice();filling=true;updateButton();
-      try{
-        await requireAccess();
-        const current=await chrome.tabs.get(tab.id);
-        if(!current.active||current.url!==tab.url||version!==generation||selected()!==profile||!hasAccess())return;
-        const target={tabId:tab.id,documentIds:[probe.documentId]};
-        const [result]=await chrome.scripting.executeScript({target,func:workdayNotice,args:[...args,true]});
-        if(result?.result!=='checked')throw Error();
-        $('form-status').textContent='Privacy Notice checked. Finish registration on Workday.';
-      }catch{$('form-status').textContent='Review the Privacy Notice checkbox on Workday.';}
-      finally{filling=false;updateButton();}
-    };
+  const passwordButton=$('workday-password');
+  async function showPassword(url,version){
+    const account=await workdayAccount(url,selected()?.email||'');
+    if(version!==generation||!hasAccess())return;
+    passwordButton.hidden=!account;
+    passwordButton.onclick=account?async()=>{
+      try{await navigator.clipboard.writeText(account.password);$('form-status').textContent='Workday password copied.';}
+      catch{$('form-status').textContent='Could not copy the password.';}
+    }:null;
   }
   function reset() {
-    hideNotice();
+    passwordButton.hidden=true;
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -119,12 +104,12 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       workdayBusy=!!state?.busy;
       if(workday){
         $('enable-form').hidden=true;
-        $('form-status').textContent=state?.status||workdayStatus||'Apply selects Apply Manually, then Sign in with Email and Create Account.';
+        $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
         $('submit-status').textContent='';
-        await showNotice(tab,version);
+        await showPassword(tab.url,version);
         onScan([]);render();return;
       }
-      hideNotice();
+      passwordButton.hidden=true;
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
@@ -155,7 +140,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
   }
-  $('fill-profile').onchange=()=>{hideNotice();generation++;signature='';render(true);chrome.storage.session.set({['fill-profile:'+getTabId()]:$('fill-profile').value}).catch(()=>{});};
+  $('fill-profile').onchange=()=>{passwordButton.hidden=true;generation++;signature='';render(true);chrome.storage.session.set({['fill-profile:'+getTabId()]:$('fill-profile').value}).catch(()=>{});};
   $('enable-form').onclick=async()=>{
     try {if(permissions.length&&await chrome.permissions.request({origins:permissions}))await scan();}
     catch{$('form-status').textContent='Could not access the embedded form. Open it directly on Greenhouse.';}
@@ -176,6 +161,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if(filling||scanning||!hasAccess())return;
     if(workday){
       const version=generation;
+      // Ask while the click is fresh, so the tailored resume can also be saved.
+      await chrome.permissions.request({permissions:['downloads']}).catch(()=>false);
       onApply();filling=true;updateButton();
       $('form-status').textContent='Opening Workday…';
       try{

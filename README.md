@@ -77,13 +77,24 @@ Company identification uses the saved job URL, supported recruiting-platform ten
 
 Run `node qa/application-history.mjs` with the Playwright setup above to verify the Application tab, profile attribution, refresh/errors, company navigation, stale responses, floating expansion, and sign-out. The test uses fixture records and does not write to Notion.
 
-## Workday navigation
+## Workday applications
 
-On a hosted `*.myworkdayjobs.com` job posting, click **Apply** in Einer. It opens Workday’s **Apply** menu and selects **Apply Manually**. If the menu is open, Einer goes straight to the manual option. If Workday offers multiple sign-in methods, Einer chooses **Sign in with Email** first. When Workday offers **Create Account**, Einer opens registration and fills a blank email field from the selected profile. With a matching profile email and two empty registration password fields, Einer generates a fresh password locally and fills both fields. It leaves existing passwords alone. Einer does not save the generated password. Use your browser’s password manager if you may need to sign in again. After reading the employer’s notice, use **I’ve read the Privacy Notice · Check on Workday** to tick that single matching checkbox for this registration. Other choices remain unchanged. Review the details and terms, then complete registration and email verification on Workday.
+On a hosted `*.myworkdayjobs.com` job posting, choose a profile and click **Apply** in Einer. It then:
 
-The background worker continues during page transitions even if the toolbar popup closes. It tries to reopen the popup on the active Workday tab. If Chrome keeps the popup closed, reopen Einer to see the latest status. If already signed in, continue on the application form.
+1. Selects **Apply Manually**, **Sign in with Email** and **Create Account**.
+2. Fills your profile email and a generated password, ticks the privacy notice and presses **Create Account**.
+3. If Workday asks you to verify the email, reads the link from the Gmail account connected in **Settings** and opens it. The link must be on the same Workday site.
+4. Signs in with the saved password.
+5. Fills each application step from your profile and saved answers, generates a tailored resume, attaches it and presses **Save and Continue**.
+6. Stops at **Review**. Einer never presses **Submit**.
 
-Run `node qa/workday.mjs` after building to test the popup and a delayed menu in an offline Chromium fixture.
+While the Workday tab is in front, Einer works it with the same pointer, scroll and typing model as Greenhouse (see [docs/input-rhythm.md](docs/input-rhythm.md)); text over 120 characters is inserted in one step, like a paste. A full application takes a few minutes. If you switch tabs, it carries on by setting fields directly. **Cancel** on Chrome’s debugging bar stops it. Einer does not attempt CAPTCHAs or other verification challenges.
+
+It also stops, and names what it needs, when it cannot find the verification email (the profile email must be the connected Gmail), when a required field has no answer in your profile (for example a street address, postal code or how you heard about the job), and at any agreement other than the privacy notice. Do that on Workday, then press **Apply** again; values already on the page are kept.
+
+The password is stored unencrypted in this Chrome profile, one per employer site and email. **Copy Workday password** copies it. Removing the extension deletes it.
+
+Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture.
 
 ## Ashby autofill
 

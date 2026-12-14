@@ -27,13 +27,23 @@ export function workdayRegistrationRoute(posting,url){
   [site+'/login',site+'/createAccount'].includes(path);
 }
 
+// The server picks the link from Gmail; open it only on this employer's Workday.
+export function workdayActivationLink(posting,link){
+ try{
+  const page=new URL(link),job=new URL(posting);
+  return page.origin===job.origin&&!page.username&&!page.password&&/\/(activat|verif)/i.test(page.pathname)?page.href:'';
+ }catch{return '';}
+}
+
 // Injected into the top document. A separate invocation is used after Apply
 // because some tenants replace the document before showing the menu.
-export async function chooseWorkdayAction(expected,phase,email){
+export function chooseWorkdayAction(expected,phase){
  if(location.href!==expected||document.visibilityState!=='visible')return 'changed';
  const visible=el=>!!el.getClientRects().length&&getComputedStyle(el).visibility==='visible'&&
   !el.closest('[hidden],[aria-hidden="true"],[inert],[aria-disabled="true"],:disabled');
  const clean=text=>(text||'').trim().replace(/\s+/g,' ').toLowerCase();
+ // The caller clicks the marked control.
+ const mark=(el,result)=>{el.setAttribute('data-einer-tap','');return result;};
  const controls=[...document.querySelectorAll('button,a,[role="button"],[role="menuitem"],[role="link"],[data-automation-id="createAccountLink"],[data-automation-id="applyManually"],[data-automation-id="jobPostingApplyButton"]')]
   .filter(el=>visible(el)&&!el.matches('button[type="submit"],form button:not([type])')&&
    (!el.href||new URL(el.href,location.href).origin===location.origin));
@@ -48,42 +58,7 @@ export async function chooseWorkdayAction(expected,phase,email){
      passwords.some(el=>el.autocomplete==='current-password'||el.readOnly))return 'review';
   const creating=registration||phase==='creating'||passwords.every(el=>el.autocomplete==='new-password');
   if(!creating)return 'review';
-  const inputs=[...area.querySelectorAll('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"]')]
-   .filter(el=>visible(el)&&!el.readOnly&&['email','text'].includes(el.type));
-  if(inputs.length!==1||!email)return 'review';
-  const input=inputs[0];
-  if(input.value&&input.value.trim().toLowerCase()!==email.toLowerCase())return 'review';
-  const set=(el,value)=>{
-   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);
-   el.dispatchEvent(new Event('input',{bubbles:true}));
-   el.dispatchEvent(new Event('change',{bubbles:true}));
-  };
-  if(!input.value)set(input,email);
-  if(passwords.some(el=>el.value||!el.isConnected)||!input.checkValidity())return 'review';
-  // Generate inside the isolated page context. Only a status crosses the extension boundary.
-  const groups=['ABCDEFGHJKLMNPQRSTUVWXYZ','abcdefghijkmnopqrstuvwxyz','23456789','!@#$%'];
-  const limit=Math.min(...passwords.map(el=>el.maxLength<0?128:el.maxLength));
-  const size=Math.max(20,...passwords.map(el=>el.minLength));
-  if(limit<16||size>128||passwords.some(el=>el.minLength>limit))return 'review';
-  const index=n=>{
-   const byte=new Uint8Array(1);
-   do{crypto.getRandomValues(byte);}while(byte[0]>=256-256%n);
-   return byte[0]%n;
-  };
-  const alphabet=groups.join('');
-  const chars=groups.map(group=>group[index(group.length)]);
-  while(chars.length<Math.min(limit,size))chars.push(alphabet[index(alphabet.length)]);
-  for(let i=chars.length-1;i>0;i--){
-   const j=index(i+1);
-   [chars[i],chars[j]]=[chars[j],chars[i]];
-  }
-  const generated=chars.join('');
-  for(const field of passwords){
-   if(!field.isConnected||field.value||location.href!==expected)return 'review';
-   set(field,generated);
-  }
-  await new Promise(resolve=>setTimeout(resolve,250));
-  return passwords.every(el=>el.isConnected&&el.value===generated&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true')?'register':'review';
+  return 'register';
  }
  if(phase==='creating')return 'waiting';
  if(!passwords.length){
@@ -91,8 +66,7 @@ export async function chooseWorkdayAction(expected,phase,email){
   if(emailOptions.length){
    // The chooser can stay visible while the email sign-in panel mounts.
    if(phase==='email'||emailOptions.length!==1)return 'waiting';
-   emailOptions[0].click();
-   return 'email';
+   return mark(emailOptions[0],'email');
   }
  }
  if(passwords.length||phase==='manual'||phase==='email'){
@@ -101,22 +75,22 @@ export async function chooseWorkdayAction(expected,phase,email){
    (el.matches('a,[role="link"],[data-automation-id="createAccountLink"]')||
     (passwords.length===1&&el.matches('button[type="button"]')&&!el.closest('form')))&&
    !/submit/i.test(el.dataset.automationId||''));
-  if(links.length===1){links[0].click();return 'creating';}
+  if(links.length===1)return mark(links[0],'creating');
   return document.querySelector('[data-automation-id="applicationForm"]')?'continue':'waiting';
  }
  const manual=controls.find(el=>matches(el,'apply manually')||el.dataset.automationId==='applyManually');
- if(manual){manual.click();return 'manual';}
+ if(manual)return mark(manual,'manual');
  if(document.querySelector('input[type="password"]')||document.querySelector('[data-automation-id="applicationForm"]'))return 'continue';
  if(phase==='initial'){
   const apply=controls.find(el=>el.dataset.automationId==='jobPostingApplyButton'&&matches(el,'apply'))||
    controls.find(el=>matches(el,'apply'));
-  if(apply){apply.click();return 'opened';}
+  if(apply)return mark(apply,'opened');
  }
  return 'waiting';
 }
 
 // Runs in the current registration document. Scans are read-only.
-export async function workdayNotice(url,email,confirm=false){
+export function workdayNotice(url,email){
  if(window!==top||location.href!==url||location.protocol!=='https:'||
     !location.hostname.endsWith('.myworkdayjobs.com')||!email||document.hidden)return;
  const visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible';
@@ -131,7 +105,7 @@ export async function workdayNotice(url,email,confirm=false){
   if(!visible(box)&&!labels.some(visible))return false;
   const names=[box.getAttribute('aria-label'),...labels.map(el=>el.textContent)].filter(Boolean);
   if(!names.length)names.push(box.textContent);
-  return names.every(name=>/^i have read the privacy notice\s*[.*]?$/i.test(name.trim().replace(/\s+/g,' ')));
+  return names.every(name=>/^(?:yes, )?i (?:have read|acknowledge|accept|agree to)(?: and (?:accept|agree to|acknowledge|understood))? (?:the )?(?:[\w'’]+ )?privacy (?:notice|policy|statement)\s*[.*]?$/i.test(name.trim().replace(/\s+/g,' ')));
  });
  if(boxes.length!==1)return;
  const [box]=boxes;
@@ -139,8 +113,6 @@ export async function workdayNotice(url,email,confirm=false){
  if(checked())return 'checked';
  if(box.matches(':disabled,[aria-disabled=true]')||box.indeterminate||
     (!box.matches('input')&&box.getAttribute('aria-checked')!=='false'))return;
- if(!confirm)return 'available';
- box.click();
- await new Promise(resolve=>setTimeout(resolve,150));
- return box.isConnected&&checked()?'checked':'review';
+ box.setAttribute('data-einer-tap','');
+ return 'available';
 }

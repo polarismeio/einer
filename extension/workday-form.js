@@ -1,0 +1,392 @@
+// Page operations for Workday's account screen and application steps.
+// Injected into the top document of *.myworkdayjobs.com only.
+(() => {
+ if(globalThis.einerWorkdayForm)return;
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const clean=text=>(text||'').replace(/\s+/g,' ').trim();
+ const plain=text=>clean(text).toLowerCase().replace(/[’]/g,"'").replace(/\s*\*+$/,'');
+ const visible=el=>!!el&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden'&&!el.closest('[hidden],[inert]');
+ const all=(selector,root=document)=>[...root.querySelectorAll(selector)];
+ const shown=(selector,root)=>all(selector,root).filter(visible);
+ const nextSelector='[data-automation-id="pageFooterNextButton"],[data-automation-id="bottom-navigation-next-button"]';
+
+ // With a browser-input token, the pointer and keyboard act as they would for a
+ // person. Without one (the tab is in the background) controls are set directly.
+ let token=null;
+ const use=value=>{token=value;return true;};
+ async function input(action,details={}){
+  const response=await chrome.runtime.sendMessage({type:'einer-input',token,action,...details});
+  if(!response?.ok)throw Error(response?.error||'Browser input stopped.');
+  return response;
+ }
+ function targetPoint(el){
+  const r=el.getBoundingClientRect();
+  let left=Math.max(0,r.left),top=Math.max(0,r.top),right=Math.min(innerWidth,r.right),bottom=Math.min(innerHeight,r.bottom);
+  for(let parent=el.parentElement;parent;parent=parent.parentElement){
+   const css=getComputedStyle(parent),box=parent.getBoundingClientRect();
+   if(/auto|scroll|hidden|clip/.test(css.overflowY)){top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom);}
+  }
+  if(right-left<2||bottom-top<2)return null;
+  const x=(left+right)/2,y=(top+bottom)/2,hit=document.elementFromPoint(x,y);
+  return hit&&(el===hit||el.contains(hit))?{x,y,width:right-left,height:bottom-top}:null;
+ }
+ // Wheel steps, so the browser chooses which container scrolls.
+ async function reveal(el){
+  let previous='',stalled=0;
+  for(let i=0;i<60&&el.isConnected;i++){
+   const point=targetPoint(el);if(point)return point;
+   const r=el.getBoundingClientRect();
+   let area={left:0,top:0,right:innerWidth,bottom:innerHeight};
+   for(let parent=el.parentElement;parent;parent=parent.parentElement){
+    if(/auto|scroll/.test(getComputedStyle(parent).overflowY)&&parent.scrollHeight>parent.clientHeight+2){
+     const box=parent.getBoundingClientRect();
+     area={left:Math.max(0,box.left),top:Math.max(0,box.top),right:Math.min(innerWidth,box.right),bottom:Math.min(innerHeight,box.bottom)};break;
+    }
+   }
+   const position=r.top+':'+r.bottom;stalled=position===previous?stalled+1:0;previous=position;
+   const delta=r.top<area.top+20?Math.max(-360,r.top-area.top-80):Math.min(360,r.bottom-area.bottom+80);
+   if(stalled>3||Math.abs(delta)<1)return null;
+   await input('wheel',{x:(area.left+area.right)/2,y:(area.top+area.bottom)/2,deltaY:delta,viewport:{width:innerWidth,height:innerHeight}});
+   await wait(80);
+  }
+  return null;
+ }
+ async function click(el){
+  if(token){
+   let pressed=false;
+   try{
+    for(let attempt=0;attempt<3;attempt++){
+     const point=await reveal(el);if(!point)break;
+     const aim=await input('aim',point);
+     const hit=document.elementFromPoint(aim.x,aim.y);
+     if(!hit||!(hit===el||el.contains(hit)))continue;
+     const obstacles=shown('button,a[href],[role="button"]').filter(node=>!node.contains(el)&&!el.contains(node)).slice(0,40)
+      .map(node=>{const box=node.getBoundingClientRect();return {left:box.left,top:box.top,right:box.right,bottom:box.bottom};});
+     const target={x:aim.x,y:aim.y,width:Math.min(point.width,point.height),viewport:{width:innerWidth,height:innerHeight},obstacles};
+     await input('move',target);
+     const landed=document.elementFromPoint(aim.x,aim.y);
+     if(!landed||!(landed===el||el.contains(landed)))continue;
+     pressed=true;
+     await input('click',target);return;
+    }
+   }catch{
+    // Never repeat a click that may already have landed.
+    token=null;if(pressed)return;
+   }
+  }
+  el.click();
+ }
+ // Click a control that workday.js marked, or one found by selector.
+ async function tap(selector='[data-einer-tap]'){
+  const found=document.querySelector(selector);
+  if(!found)return false;
+  found.removeAttribute('data-einer-tap');
+  await click(visible(found)?found:[...found.labels||[]].find(visible)||found);
+  return true;
+ }
+ async function key(el,name,code){
+  if(token){try{await input('key',{key:name});return;}catch{token=null;}}
+  for(const type of ['keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{key:name,code:name,keyCode:code,which:code,bubbles:true}));
+ }
+ async function write(el,value){
+  if(token){
+   try{
+    await click(el);
+    if(token&&document.activeElement===el){
+     if(el.value){await input('key',{key:'SelectAll'});await input('key',{key:'Backspace'});}
+     if(value.length>120||/[\r\n]/.test(value))await input('insert',{text:value});
+     else for(const text of value){
+      if(document.activeElement!==el)throw Error('Focus moved.');
+      await input('character',{text});
+     }
+     if(el.value===value)return;
+    }
+   }catch{token=null;}
+  }
+  setValue(el,value);
+ }
+
+ async function press(label){
+  const want=plain(label);
+  // Workday lays a click filter over its submit buttons; the filter is the real target.
+  const target=shown('[data-automation-id="click_filter"]').find(el=>plain(el.getAttribute('aria-label'))===want)||
+   shown('button,[role="button"],a').find(el=>plain(el.innerText)===want&&!el.disabled);
+  if(!target)return false;
+  await click(target);return true;
+ }
+
+ // Which screen is this? Read-only.
+ function gate(){
+  const passwords=shown('input[type="password"]');
+  if(passwords.length>=2)return shown('[data-automation-id="errorMessage"],[role="alert"]').some(el=>/already (exists|in use|registered)/i.test(el.innerText))?'exists':'register';
+  const text=clean(document.body?.innerText);
+  if(/verify your (account|email)|verification (email|link) (has been )?sent|sent (you )?(an? )?(account )?verification|check your email to (verify|activate)/i.test(text))return 'verify';
+  if(passwords.length===1)return 'signin';
+  // The account screens have a progress bar too, so only the step footer counts.
+  if(shown(nextSelector).length)return 'application';
+  return 'other';
+ }
+
+ function setValue(el,value){
+  el.focus();
+  const prototype=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype,'value').set.call(el,value);
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new Event('change',{bubbles:true}));
+  el.blur();
+ }
+
+ async function signIn(email,password){
+  const passwords=shown('input[type="password"]');
+  if(passwords.length!==1)return false;
+  const area=passwords[0].closest('form,[role="dialog"]')||document;
+  const emails=shown('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"]',area);
+  if(emails.length!==1)return false;
+  if(emails[0].value&&plain(emails[0].value)!==plain(email))return false;
+  if(emails[0].value!==email)await write(emails[0],email);
+  if(passwords[0].value!==password)await write(passwords[0],password);
+  await wait(200);
+  return press('sign in');
+ }
+
+ // workday.js has already confirmed this is a new-account form.
+ async function register(email,password){
+  const passwords=shown('input[type="password"]');
+  if(passwords.length!==2||!password)return false;
+  const area=passwords[0].closest('form,[role="dialog"]')||document;
+  const emails=shown('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"]',area);
+  if(emails.length!==1||passwords.some(el=>el.maxLength>=0&&el.maxLength<password.length))return false;
+  if(!emails[0].value)await write(emails[0],email);
+  for(const field of passwords)if(!field.value)await write(field,password);
+  await wait(250);
+  return emails[0].value.trim().toLowerCase()===email.toLowerCase()&&
+   passwords.every(el=>el.value===password&&el.getAttribute('aria-invalid')!=='true');
+ }
+
+ // Boxes on the registration form that are still unticked.
+ function uncheckedBoxes(requiredOnly=false){
+  return all('input[type="checkbox"],[role="checkbox"]').filter(box=>
+   (visible(box)||[...box.labels||[]].some(visible))&&
+   !(box.matches('input')?box.checked:box.getAttribute('aria-checked')==='true')&&
+   (!requiredOnly||box.required||box.getAttribute('aria-required')==='true')).length;
+ }
+
+ // ---- application steps ----
+ const sectionKind=text=>{
+  const match=plain(text).match(/^(work experience|education|websites?)(?: (\d+))?$/);
+  return match&&{section:match[1]==='work experience'?'work':match[1]==='education'?'education':'website',number:Number(match[2]||0)};
+ };
+ function headingOf(node){
+  const ids=(node.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean);
+  const labelled=ids.map(id=>document.getElementById(id)?.textContent).join(' ');
+  if(clean(labelled))return labelled;
+  return node.querySelector(':scope > h2,:scope > h3,:scope > h4,:scope > h5,:scope > div > h2,:scope > div > h3,:scope > div > h4,:scope > div > h5')?.textContent||'';
+ }
+ function sectionOf(el){
+  for(let node=el.parentElement;node&&node!==document.body;node=node.parentElement){
+   const found=sectionKind(headingOf(node));
+   if(found)return {section:found.section,index:Math.max(0,found.number-1)};
+  }
+  return {section:'',index:0};
+ }
+
+ function containers(){
+  const fields=shown('[data-automation-id^="formField-"]');
+  return fields.filter(el=>!fields.some(other=>other!==el&&el.contains(other)));
+ }
+ function describe(box){
+  const file=box.querySelector('input[type="file"]');
+  if(file)return {type:'file',control:file};
+  const dates=all('input[data-automation-id^="dateSection"]',box);
+  if(dates.length)return {type:'date',control:dates[0],dates};
+  const multi=box.querySelector('[data-automation-id="multiSelectContainer"]');
+  if(multi||box.querySelector('input[data-automation-id="searchBox"]'))
+   return {type:'search',control:box.querySelector('input'),multi:multi||box};
+  const list=box.querySelector('button[aria-haspopup="listbox"]');
+  if(list)return {type:'dropdown',control:list};
+  const radios=all('input[type="radio"]',box);
+  if(radios.length)return {type:'radio',control:radios[0],radios};
+  const check=box.querySelector('input[type="checkbox"]');
+  if(check)return {type:'checkbox',control:check};
+  const text=shown('textarea,input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="number"],input[type="url"]',box)[0];
+  return text?{type:'text',control:text}:null;
+ }
+ function labelOf(box,info){
+  const node=box.querySelector('legend')||box.querySelector('label');
+  let label=clean(node?.textContent)||clean(info.control.getAttribute('aria-label'));
+  // A lone checkbox is often labelled by the statement beside it.
+  if(!label&&info.type==='checkbox')label=clean([...info.control.labels||[]].map(el=>el.textContent).join(' '));
+  return label;
+ }
+ function valueOf(info){
+  const {type,control}=info;
+  if(type==='text')return clean(control.value);
+  if(type==='date')return info.dates.every(el=>el.value)?info.dates.map(el=>el.value).join('/'):'';
+  if(type==='checkbox')return control.checked?'Yes':'';
+  if(type==='radio'){const on=info.radios.find(el=>el.checked);return on?clean(on.labels?.[0]?.textContent)||on.value:'';}
+  if(type==='dropdown'){const text=clean(control.innerText);return /^(select one|select|choose one)?$/i.test(text)?'':text;}
+  if(type==='search')return shown('[data-automation-id="selectedItem"]',info.multi).map(el=>clean(el.innerText)).join(', ');
+  const box=control.closest('[data-automation-id^="formField-"]');
+  return control.files?.length||shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length?'attached':'';
+ }
+
+ let sequence=0;
+ function fields(){
+  return containers().flatMap(box=>{
+   const info=describe(box);
+   if(!info)return [];
+   box.dataset.einerField||=String(++sequence);
+   const label=labelOf(box,info);
+   const required=/\*\s*$/.test(label)||!!box.querySelector('[aria-required="true"],[required],abbr[title="required" i]');
+   return [{id:box.dataset.einerField,label:label.replace(/\s*\*+\s*$/,''),type:info.type,required,value:valueOf(info),
+    maxLength:info.control.maxLength>0?info.control.maxLength:0,multiline:info.control.tagName==='TEXTAREA',...sectionOf(box)}];
+  });
+ }
+ function sections(){
+  const result={};
+  for(const button of shown('button')){
+   if(!/^add( another)?$/i.test(clean(button.innerText))&&button.dataset.automationId!=='add-button')continue;
+   for(let node=button.parentElement;node&&node!==document.body;node=node.parentElement){
+    const found=sectionKind(headingOf(node));
+    if(!found)continue;
+    if(!found.number&&!result[found.section]){
+     const numbers=all('h3,h4,h5',node).map(el=>sectionKind(el.textContent)).filter(k=>k&&k.section===found.section&&k.number);
+     result[found.section]={count:numbers.length,button};
+    }
+    if(!found.number)break;
+   }
+  }
+  return result;
+ }
+
+ function scan(){
+  const step=clean(shown('[data-automation-id="progressBarActiveStep"]')[0]?.innerText.replace(/(current )?step \d+ of \d+/i,''))||
+   clean(shown('main h2,h2')[0]?.innerText);
+  const next=shown(nextSelector)[0];
+  const items=fields();
+  return {step,review:/^review\b/i.test(step)||plain(next?.innerText)==='submit',
+   signature:step+'|'+items.map(f=>f.label).join('|'),fields:items,
+   errors:shown('[data-automation-id="errorMessage"],[data-automation-id="inputAlert"]').map(el=>clean(el.innerText)).filter(Boolean).slice(0,6),
+   sections:Object.fromEntries(Object.entries(sections()).map(([key,value])=>[key,{count:value.count}]))};
+ }
+
+ // Choose the option that states the same answer. Ambiguity means no choice.
+ function pick(options,value,key){
+  const want=plain(value);
+  const texts=options.map(el=>plain(el.innerText||el.textContent));
+  const only=test=>{const found=texts.map((text,i)=>test(text)?i:-1).filter(i=>i>=0);return found.length===1?options[found[0]]:null;};
+  const exact=only(text=>text===want);
+  if(exact)return exact;
+  if(want==='decline')return only(text=>/(do not|don't|choose not to|prefer not|decline|not wish)/.test(text));
+  if(key==='gender')return only(text=>text===(want==='man'?'male':want==='woman'?'female':want));
+  if(key==='veteran'&&want==='no')return only(text=>/\bnot a (protected )?veteran\b/.test(text))||only(text=>text.startsWith('no'));
+  if(key==='degree'){
+   const level=[/bachelor|\bb\.?sc?\b|\bbeng\b|\bba\b/,/master|\bm\.?sc?\b|\bmba\b|\bmeng\b/,/doctor|ph\.?d/,/associate/,/high school|secondary/].find(re=>re.test(want));
+   return level?only(text=>level.test(text)):null;
+  }
+  if(want==='yes'||want==='no')return only(text=>new RegExp('^'+want+'\\b').test(text));
+  if(key==='phoneCode'){const code=want.match(/\(\+\d+\)/)?.[0];return code?only(text=>text.includes(code)&&text.includes(want.split(' (')[0])):null;}
+  return only(text=>text.startsWith(want+' ')||text.startsWith(want+','))||only(text=>text.startsWith(want));
+ }
+
+ const options=()=>shown('[data-automation-id="promptOption"],[role="listbox"] [role="option"]').filter((el,_,list)=>!list.some(other=>other!==el&&el.contains(other)));
+ async function waitFor(read,time=3000){
+  for(const end=Date.now()+time;Date.now()<end;await wait(100)){const found=read();if(found)return found;}
+  return null;
+ }
+
+ async function choose(info,value,kind){
+  if(info.type==='radio'){
+   const labels=info.radios.map(el=>el.labels?.[0]).filter(Boolean);
+   const label=pick(labels,value,kind);
+   if(!label)return 'unmatched';
+   await click(label);await wait(100);
+   return info.radios.some(el=>el.checked)?'filled':'failed';
+  }
+  if(info.type==='dropdown'){
+   const before=clean(info.control.innerText);
+   await click(info.control);
+   if(!await waitFor(()=>options().length))return 'failed';
+   const option=pick(options(),value,kind);
+   if(!option){await key(info.control,'Escape',27);return 'unmatched';}
+   const chosen=clean(option.innerText);
+   await click(option);
+   return await waitFor(()=>{const now=clean(info.control.innerText);return now!==before||now===chosen;})?'filled':'failed';
+  }
+  const query=kind==='phoneCode'?value.split(' (')[0]:value;
+  await write(info.control,query);
+  info.control.focus();await key(info.control,'Enter',13);
+  const option=await waitFor(()=>pick(options(),value,kind),4000);
+  if(!option){setValue(info.control,'');await key(info.control,'Escape',27);return 'unmatched';}
+  await click(option);
+  return await waitFor(()=>valueOf(info))?'filled':'failed';
+ }
+
+ // Existing answers stay, unless the instruction explicitly replaces a default.
+ async function fill(id,instruction){
+  const box=document.querySelector('[data-einer-field="'+CSS.escape(id)+'"]');
+  const info=box&&describe(box);
+  if(!info)return 'failed';
+  const current=valueOf(info);
+  if(current&&!instruction.replace)return 'kept';
+  if(info.type==='text'){
+   let value=String(instruction.value??'');
+   if(info.control.maxLength>0)value=value.slice(0,info.control.maxLength);
+   if(!value)return 'unmatched';
+   await write(info.control,value);await wait(50);
+   return info.control.value===value?'filled':'failed';
+  }
+  if(info.type==='checkbox'){
+   if(!instruction.check)return 'kept';
+   await click(visible(info.control)?info.control:info.control.labels?.[0]||info.control);await wait(100);
+   return info.control.checked?'filled':'failed';
+  }
+  if(info.type==='date'){
+   for(const part of info.dates){
+    const name=part.dataset.automationId.match(/dateSection(Month|Day|Year)/)?.[1];
+    const value=name==='Month'?instruction.month:name==='Year'?instruction.year:instruction.day;
+    if(!value)return 'unmatched';
+   }
+   for(const part of info.dates){
+    const name=part.dataset.automationId.match(/dateSection(Month|Day|Year)/)[1];
+    await write(part,String(name==='Month'?instruction.month:name==='Year'?instruction.year:instruction.day));
+   }
+   await wait(100);
+   return valueOf(info)?'filled':'failed';
+  }
+  if(info.type==='file')return 'kept';
+  if(instruction.value===undefined)return 'unmatched';
+  if(instruction.replace&&plain(current)===plain(instruction.value))return 'kept';
+  return choose(info,instruction.value,instruction.key);
+ }
+
+ async function add(section){
+  const entry=sections()[section];
+  if(!entry)return false;
+  await click(entry.button);
+  return !!await waitFor(()=>(sections()[section]?.count||0)>entry.count);
+ }
+
+ async function attach(id,file){
+  const box=document.querySelector('[data-einer-field="'+CSS.escape(id)+'"]');
+  const info=box&&describe(box);
+  if(info?.type!=='file'||valueOf(info))return false;
+  const bytes=Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0));
+  const transfer=new DataTransfer();
+  transfer.items.add(new File([bytes],file.name,{type:file.mimeType}));
+  info.control.files=transfer.files;
+  info.control.dispatchEvent(new Event('input',{bubbles:true}));
+  info.control.dispatchEvent(new Event('change',{bubbles:true}));
+  return !!await waitFor(()=>shown('[data-automation-id="file-upload-successful"],[data-automation-id="file-upload-item-name"]',box).length,30000);
+ }
+
+ // Only ever moves to the next step. Submit is left to the applicant.
+ async function next(){
+  const button=shown(nextSelector)[0]||shown('button').find(el=>/^save and continue$/i.test(clean(el.innerText)));
+  if(!button||button.disabled||!/^(save and continue|next|continue)$/i.test(clean(button.innerText)))return false;
+  const filter=button.parentElement?.querySelector(':scope > [data-automation-id="click_filter"]');
+  await click(filter||button);return true;
+ }
+
+ globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,uncheckedBoxes,scan,fill,add,attach,next};
+})();
