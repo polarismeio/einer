@@ -49,6 +49,31 @@ export function requiredAgreement(label){
   !/market|newsletter|job alerts?|talent (?:pool|community|network)|(?:future|other) (?:role|job|position|opportunit)|third[- ]part|contact me|promotion|sms|text message|whatsapp|background (?:check|screening|investigation)|drug|arbitrat|waiv|non[- ]?compet/i.test(text);
 }
 
+// Keep the applicant's job-country answer separate from U.S. eligibility,
+// citizenship, and questions combining authorization with sponsorship.
+function screeningAnswer(label,answers={}){
+ const question=label.replace(/\s+/g,' ').replace(/[?*:.\s]+$/,'');
+ const authorization=question.match(/^(?:are you (?:currently )?(?:legally |lawfully )?(?:authori[sz]ed|eligible|permitted) to work in|do you (?:currently )?have (?:the )?(?:legal )?right to work in) (.+)$/);
+ if(authorization){
+  const place=authorization[1].replace(/^the /,'');
+  if(place==='spain'||/^(?:this )?country (?:where |that |in which )?you(?: are|'re) applying(?: (?:for|in|to))?$/.test(place)||
+     /^country (?:of application|of employment|where (?:the|this) (?:role|position|job) is located)$/.test(place))
+   return {value:'Yes',key:'jobAuthorization'};
+ }
+ const topic=question.replace(/^(?:what is your |what's your |your |please (?:provide|enter) your )/,'');
+ if(/^(?:availability to start(?: work| employment| (?:the|this) (?:role|position))?|(?:earliest )?start availability|(?:current )?notice period)$/.test(topic)||
+    /^(?:when (?:can|could|would) you (?:be available to )?start|when are you available to start|how soon (?:can|could) you start)(?: work| employment| (?:the|this) (?:role|position))?$/.test(question))
+  return {value:'2 weeks',key:'availability'};
+
+ const salary=topic.match(/^(?:desired|expected|target) (?:annual )?(?:base )?(?:salary|compensation|pay)\s*(.*)$/);
+ if(!salary)return null;
+ const units=salary[1].replace(/^\((.*)\)$/,'$1').replace(/^in (?:the )?/,'');
+ const local=/^(?:local currency|currency of the country (?:you are|you're) applying (?:for|in|to))$/.test(units);
+ if(units&&!local&&!/^(?:usd|us dollars)$/.test(units))return null;
+ const amount=String(answers?.compensation||'').trim().replace(/^\$/,'').replace(/,/g,'');
+ return /^[1-9]\d{0,8}$/.test(amount)?{value:amount,key:'annualSalary',local}:null;
+}
+
 export function standardAnswer(field,profile,context={}){
  const label=field.label.toLowerCase().replace(/[’]/g,"'").replace(/\s*\((?:optional|required)\)/g,'').trim();
  const text=value=>value?{value}:null;
@@ -78,6 +103,8 @@ export function standardAnswer(field,profile,context={}){
   return null;
  }
  if(field.section)return null;
+ const screening=screeningAnswer(label,profile.applicationAnswers);
+ if(screening)return screening;
  if(/how did you (first )?(hear|learn|find)|hear about (us|this)/.test(label))return {value:'LinkedIn',key:'source'};
  const parts=(profile.name||'').trim().split(/\s+/);
  const phone=phoneParts(profile);
