@@ -1,3 +1,4 @@
+import {workdayPosting} from './workday.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
@@ -21,12 +22,13 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
+  let workdayStatus='';
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   function reset() {
     $('submit-application').disabled=true;$('submit-status').textContent='';
-    generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
+    workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
     $('enable-form').hidden=true; $('form-status').textContent='';
   }
@@ -59,7 +61,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function updateButton(){
     $('apply').disabled=filling||scanning||submitting||!hasAccess();
-    $('submit-application').hidden=!!snapshots[0]?.result.ashby;
+    $('submit-application').hidden=!!workdayPosting(currentUrl)||!!snapshots[0]?.result.ashby;
     $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||snapshots.length!==1;
   }
   async function scan({reloadProfiles=false}={}) {
@@ -81,7 +83,13 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(choice!==prior||previous!==JSON.stringify(selected())){signature='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];}
+      if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(workdayPosting(currentUrl)){
+        $('enable-form').hidden=true;
+        $('form-status').textContent=workdayStatus||'Apply opens Workday and selects Apply Manually.';
+        $('submit-status').textContent='';
+        onScan([]);render();return;
+      }
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
@@ -131,6 +139,22 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   };
   $('apply').onclick=async()=>{
     if(filling||scanning||!hasAccess())return;
+    if(workdayPosting(currentUrl)){
+      const version=generation;
+      onApply();filling=true;updateButton();
+      $('form-status').textContent='Opening Workday…';
+      try{
+        const reply=await chrome.runtime.sendMessage({type:'einer-workday-apply',tabId:getTabId(),url:currentUrl});
+        if(version===generation)workdayStatus=reply?.status||reply?.error||'Continue on Workday.';
+      }catch{
+        if(version===generation)workdayStatus='Check the Workday page and try again.';
+      }finally{
+        filling=false;
+        if(version===generation&&hasAccess())$('form-status').textContent=workdayStatus;
+        updateButton();
+      }
+      return;
+    }
     const permission=chrome.permissions.request({permissions:['downloads']});
     onApply();
     const downloadAllowed=await permission.catch(()=>false)||await chrome.permissions.contains({permissions:['downloads']});
