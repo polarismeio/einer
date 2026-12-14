@@ -101,6 +101,7 @@ export async function saveRemoteProfile(profile) {
   if (!config) throw new Error("Sign in to Astra to save your profile.");
   return request(config, "/profiles/save", JSON.stringify({
     city:profile.city, applicationAnswers:profile.applicationAnswers,
+    addressLine:profile.addressLine || "", postalCode:profile.postalCode || "",
     id: profile.id, sourceDigest: profile.sourceDigest || null,
     ...(!profile.serverSaved && {legacyIdentity: profile.legacyIdentity || {fullName: profile.name || profile.linkedin?.fullName || "", title: profile.title, location: profile.location}}),
     fullName: profile.name, title: profile.title, location: profile.location,
