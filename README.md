@@ -109,7 +109,7 @@ While simple fields fill, Astra sends batches of unfilled custom question labels
 
 Set **State of permanent residence** yourself. It starts blank and stays independent of your city. Greenhouse can show the state name, abbreviation or both.
 
-**Use N/A for current contract roles at** defaults to **All companies**, including profiles with the former Maven Clinic default. Enter a semicolon-separated employer list to restrict it or clear the field for manual answers. Explicit contractor questions can be answered locally before the job description or AI results arrive. A conflicting employer name blocks this answer. A matching current or undated role in your profile also leaves the question for review. For unfamiliar wording, Astra sends only the company name and question text to OpenAI for classification.
+**Current contract role questions** defaults to **N/A for all companies**, including profiles with the former Maven Clinic default or a saved N/A. Select specific employers using a semicolon-separated list or choose **Answer manually**. Explicit contractor questions can be answered locally before the job description or AI results arrive. A conflicting employer name blocks this answer. A matching current or undated role in your profile also leaves the question for review. For unfamiliar wording, Astra sends only the company name and question text to OpenAI for classification.
 
 ![Application answers in the profile editor](docs/screenshots/profile-answers.png)
 

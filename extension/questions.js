@@ -18,7 +18,7 @@ const allEmployers='All companies';
 export function contractScope(profile){
  const saved=profile.applicationAnswers?.contractNA;
  // Older clients saved their prefilled example even when left untouched.
- if(saved==null||saved==='Maven Clinic')return allEmployers;
+ if(saved==null||saved==='Maven Clinic'||/^n\s*\/\s*a$/i.test(saved.trim()))return allEmployers;
  return saved==='Maven Clinic;'?'Maven Clinic':saved.trim();
 }
 export function serializeContractScope(value){

@@ -36,6 +36,9 @@ export function setupAnswers(container){
  const referral=document.getElementById('answer-referral');
  const compensation=document.getElementById('answer-compensation');
  const contracts=document.getElementById('contract-na');
+ const mode=document.getElementById('contract-mode');
+ const showList=()=>{document.getElementById('contract-list').hidden=mode.value!=='custom';};
+ mode.onchange=showList;
  let revision=0,pending;
  const unresolved=()=>[...selects.values()].filter(select=>select.value==='Default');
  async function resolveDefaults(version){
@@ -59,7 +62,10 @@ export function setupAnswers(container){
    const version=++revision;
    referral.value=profile.applicationAnswers?.referral??'N/A';
    compensation.value=profile.applicationAnswers?.compensation??'';
-   contracts.value=contractScope(profile);
+   const scope=contractScope(profile);
+   mode.value=!scope?'':scope.toLowerCase()==='all companies'?'All companies':'custom';
+   contracts.value=mode.value==='custom'?scope:'';
+   showList();
    for(const [key,select] of selects){
     const first=select.options[0];
     if(first.value==='Default'){
@@ -80,10 +86,13 @@ export function setupAnswers(container){
     pending=null;
     if(unresolved().length)throw Error('Could not load default answers. Save again to retry or choose the missing answers.');
    }
+   const contractNA=mode.value==='custom'?serializeContractScope(contracts.value):mode.value;
+   if(mode.value==='custom'&&(!contractNA.replace(/[;\s]/g,'')||/^(?:all companies|n\s*\/\s*a)$/i.test(contractNA)))
+    throw Error('Enter company names or select N/A for all companies.');
    const raw=compensation.value.trim();
    if(raw&&!/^\$?(?:[1-9]\d{0,8}|[1-9]\d{0,2}(?:,\d{3}){1,2})$/.test(raw))
     throw Error('Enter annual base pay in whole US dollars, such as 150000.');
-   return {referral:referral.value.trim(),compensation:raw.replace(/[$,]/g,''),...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA:serializeContractScope(contracts.value)};
+   return {referral:referral.value.trim(),compensation:raw.replace(/[$,]/g,''),...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA};
   }
  };
 }

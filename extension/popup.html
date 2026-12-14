@@ -94,9 +94,16 @@
             <input type="text" id="answer-compensation" inputmode="numeric" maxlength="14" placeholder="e.g. 150000" aria-describedby="compensation-hint">
             <p class="privacy" id="compensation-hint">Uses the midpoint of the posted salary range when available. Otherwise uses this amount.</p>
             <div id="answer-fields"></div>
-            <label class="field" for="contract-na">Use N/A for current contract roles at</label>
-            <input type="text" id="contract-na" maxlength="500" placeholder="Company names" aria-describedby="contract-hint">
-            <p class="privacy" id="contract-hint">Use “All companies” or list employers separated by semicolons. Clear for manual answers.</p>
+            <label class="field" for="contract-mode">Current contract role questions</label>
+            <select id="contract-mode">
+              <option value="All companies">N/A for all companies</option>
+              <option value="custom">N/A for selected companies</option>
+              <option value="">Answer manually</option>
+            </select>
+            <div id="contract-list" hidden>
+              <label class="field" for="contract-na">Company names</label>
+              <input type="text" id="contract-na" maxlength="500" placeholder="Example Inc; Other Co">
+            </div>
           </details>
           <button type="submit" id="save">Save profile</button>
           <button type="button" id="cancel-profile">Cancel</button>
