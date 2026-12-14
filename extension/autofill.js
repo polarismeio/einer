@@ -1,4 +1,4 @@
-import {workdayEntry} from './workday.js';
+import {workdayEntry,workdayRegistrationRoute} from './workday.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
@@ -22,13 +22,13 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let workdayStatus='';
+  let workdayStatus='',workday=false,workdayBusy=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   function reset() {
     $('submit-application').disabled=true;$('submit-status').textContent='';
-    workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
+    workday=false;workdayBusy=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
     $('enable-form').hidden=true; $('form-status').textContent='';
   }
@@ -60,8 +60,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     updateButton();onRender(currentUrl);
   }
   function updateButton(){
-    $('apply').disabled=filling||scanning||submitting||!hasAccess();
-    $('submit-application').hidden=!!workdayEntry(currentUrl)||!!snapshots[0]?.result.ashby;
+    $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
+    $('submit-application').hidden=workday||!!snapshots[0]?.result.ashby;
     $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||snapshots.length!==1;
   }
   async function scan({reloadProfiles=false}={}) {
@@ -84,9 +84,15 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       if(version!==generation||!hasAccess())return;
       if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
-      if(workdayEntry(currentUrl)){
+      const keyName='workday:'+tab.id;
+      const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
+      if(version!==generation||!hasAccess())return;
+      const state=savedState?.expires>Date.now()&&workdayRegistrationRoute(savedState.posting,tab.url)?savedState:null;
+      workday=!!(workdayEntry(currentUrl)||state);
+      workdayBusy=!!state?.busy;
+      if(workday){
         $('enable-form').hidden=true;
-        $('form-status').textContent=workdayStatus||'Apply selects Apply Manually, then Sign in with Email and Create Account.';
+        $('form-status').textContent=state?.status||workdayStatus||'Apply selects Apply Manually, then Sign in with Email and Create Account.';
         $('submit-status').textContent='';
         onScan([]);render();return;
       }
@@ -139,7 +145,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   };
   $('apply').onclick=async()=>{
     if(filling||scanning||!hasAccess())return;
-    if(workdayEntry(currentUrl)){
+    if(workday){
       const version=generation;
       onApply();filling=true;updateButton();
       $('form-status').textContent='Opening Workday…';
@@ -191,6 +197,6 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   setInterval(()=>{if(hasAccess()&&!$('application').hidden){if(submitting){
     const key='submit-result:'+getTabId();
     chrome.storage.session.get(key).then(data=>{if(submitting&&hasAccess()&&data[key]&&!data[key].done)$('submit-status').textContent=data[key].message;});
-   }else if(!filling)void scan();else chrome.storage.session.get('tailor-result:'+getTabId()).then(data=>{const state=data['tailor-result:'+getTabId()];if(state&&filling&&hasAccess())$('form-status').textContent=state.message;}).catch(()=>{});}},2000);
+   }else if(!filling)void scan();else if(!workday)chrome.storage.session.get('tailor-result:'+getTabId()).then(data=>{const state=data['tailor-result:'+getTabId()];if(state&&filling&&hasAccess())$('form-status').textContent=state.message;}).catch(()=>{});}},2000);
   return {reset,refresh:()=>scan({reloadProfiles:true})};
 }

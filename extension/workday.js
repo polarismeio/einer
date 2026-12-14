@@ -29,7 +29,7 @@ export function workdayRegistrationRoute(posting,url){
 
 // Injected into the top document. A separate invocation is used after Apply
 // because some tenants replace the document before showing the menu.
-export function chooseWorkdayAction(expected,phase,email){
+export async function chooseWorkdayAction(expected,phase,email){
  if(location.href!==expected||document.visibilityState!=='visible')return 'changed';
  const visible=el=>!!el.getClientRects().length&&getComputedStyle(el).visibility==='visible'&&
   !el.closest('[hidden],[aria-hidden="true"],[inert],[aria-disabled="true"],:disabled');
@@ -40,21 +40,54 @@ export function chooseWorkdayAction(expected,phase,email){
  const matches=(el,label)=>[el.innerText,el.getAttribute('aria-label'),el.querySelector('h2,h3,h4,strong')?.innerText]
   .some(text=>clean(text)===label);
  const passwords=[...document.querySelectorAll('input[type="password"]')].filter(visible);
- const registration=passwords.length>=2||[...document.querySelectorAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]')].some(visible);
- if(registration){
-  const area=passwords[0]?.closest('form,[role="dialog"]')||document;
+ const registration=[...document.querySelectorAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]')].some(visible);
+ if(registration||passwords.length>=2){
+  if(passwords.length<2)return 'waiting';
+  const area=passwords[0].closest('form,[role="dialog"]')||document;
+  if(passwords.length!==2||!area.contains(passwords[1])||
+     passwords.some(el=>el.autocomplete==='current-password'||el.readOnly))return 'review';
+  const creating=registration||phase==='creating'||passwords.every(el=>el.autocomplete==='new-password');
+  if(!creating)return 'review';
   const inputs=[...area.querySelectorAll('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"]')]
    .filter(el=>visible(el)&&!el.readOnly&&['email','text'].includes(el.type));
-  if(!email||inputs.length!==1||inputs[0].value)return 'register';
+  if(inputs.length!==1||!email)return 'review';
   const input=inputs[0];
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,email);
-  input.dispatchEvent(new Event('input',{bubbles:true}));
-  input.dispatchEvent(new Event('change',{bubbles:true}));
-  return 'register';
+  if(input.value&&input.value.trim().toLowerCase()!==email.toLowerCase())return 'review';
+  const set=(el,value)=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);
+   el.dispatchEvent(new Event('input',{bubbles:true}));
+   el.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  if(!input.value)set(input,email);
+  if(passwords.some(el=>el.value||!el.isConnected)||!input.checkValidity())return 'review';
+  // Generate inside the isolated page context. Only a status crosses the extension boundary.
+  const groups=['ABCDEFGHJKLMNPQRSTUVWXYZ','abcdefghijkmnopqrstuvwxyz','23456789','!@#$%'];
+  const limit=Math.min(...passwords.map(el=>el.maxLength<0?128:el.maxLength));
+  const size=Math.max(20,...passwords.map(el=>el.minLength));
+  if(limit<16||size>128||passwords.some(el=>el.minLength>limit))return 'review';
+  const index=n=>{
+   const byte=new Uint8Array(1);
+   do{crypto.getRandomValues(byte);}while(byte[0]>=256-256%n);
+   return byte[0]%n;
+  };
+  const alphabet=groups.join('');
+  const chars=groups.map(group=>group[index(group.length)]);
+  while(chars.length<Math.min(limit,size))chars.push(alphabet[index(alphabet.length)]);
+  for(let i=chars.length-1;i>0;i--){
+   const j=index(i+1);
+   [chars[i],chars[j]]=[chars[j],chars[i]];
+  }
+  const generated=chars.join('');
+  for(const field of passwords){
+   if(!field.isConnected||field.value||location.href!==expected)return 'review';
+   set(field,generated);
+  }
+  await new Promise(resolve=>setTimeout(resolve,250));
+  return passwords.every(el=>el.isConnected&&el.value===generated&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true')?'register':'review';
  }
  if(phase==='creating')return 'waiting';
  if(!passwords.length){
-  const emailOptions=controls.filter(el=>matches(el,'sign in with email')||matches(el,'sign in with e-mail'));
+  const emailOptions=controls.filter(el=>matches(el,'sign in with email')||matches(el,'sign in with e-mail')||matches(el,'sign in with email address'));
   if(emailOptions.length){
    // The chooser can stay visible while the email sign-in panel mounts.
    if(phase==='email'||emailOptions.length!==1)return 'waiting';
