@@ -90,6 +90,8 @@ export function standardAnswer(field,profile,context={}){
   return phone.phoneCountry?{value:`${regionNames.of(phone.phoneCountry)} (${phone.phoneCountryCode})`,key:'phoneCode',replace:true}:null;
  if(/^phone( number)?$/.test(label))return text(phone.phone.startsWith('+')?'':phone.phone);
  if(/^city( or town)?$/.test(label))return text(profile.city);
+ if(/^(address line 1|street address|address)$/.test(label))return text(profile.addressLine);
+ if(/^(postal|post|zip) ?code$/.test(label))return text(profile.postalCode);
  if(/^country( ?\/ ?territory)?$/.test(label)){
   const country=locationCountry(profile.location);
   return country?{value:country,replace:true}:null;

@@ -31,3 +31,11 @@ test('missing profile facts are left for the applicant',()=>{
  assert.equal(locationCountry('Remote'),'');
  assert.equal(locationCountry('Austin, TX, United States'),'United States');
 });
+
+test('street address and postal code come only from the profile',()=>{
+ const field=label=>({label,type:'text',section:'',index:0});
+ const profile={name:'A B',addressLine:'1 Example Street',postalCode:'10115'};
+ assert.deepEqual(standardAnswer(field('Address Line 1'),profile),{value:'1 Example Street'});
+ assert.deepEqual(standardAnswer(field('Postal Code'),profile),{value:'10115'});
+ assert.equal(standardAnswer(field('Address Line 2'),profile),null);
+});

@@ -429,6 +429,8 @@ async function refreshProfiles(cached = false) {
       $("title").value = profile.title || "";
       $("location").value = profile.location || "";
       $("city").value = profile.city || "";
+      $("address-line").value = profile.addressLine || "";
+      $("postal-code").value = profile.postalCode || "";
       profileAnswers.load(profile);
       showPhone(profile);
       $("email").value = profile.email || "";
@@ -487,6 +489,8 @@ async function refreshProfiles(cached = false) {
       details.append(term, description);
     };
     detail("City",profile.city);
+    detail("Street address",profile.addressLine);
+    detail("Postal code",profile.postalCode);
     detail("Phone", displayPhone(profile));
     detail("Email", profile.email);
     detail("LinkedIn", profile.linkedinUrl);
@@ -627,7 +631,7 @@ async function importProfile(file) {
   const version = ++importVersion;
   importedDetails = {};
   $("save").disabled = true;
-  for (const field of ["name", "title", "location", "city", "phone", "email", "linkedin-url"]) $(field).value = "";
+  for (const field of ["name", "title", "location", "city", "address-line", "postal-code", "phone", "email", "linkedin-url"]) $(field).value = "";
   $("education-fields").replaceChildren();
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
@@ -656,7 +660,7 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, city:$("city").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
+  const details = {...importedDetails, city:$("city").value.trim(), addressLine:$("address-line").value.trim(), postalCode:$("postal-code").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;

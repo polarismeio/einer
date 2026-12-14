@@ -91,7 +91,7 @@ On a hosted `*.myworkdayjobs.com` job posting, choose a profile and click **Appl
 
 While the Workday tab is in front, Einer works it with the same pointer, scroll and typing model as Greenhouse (see [docs/input-rhythm.md](docs/input-rhythm.md)); text over 120 characters is inserted in one step, like a paste. A full application takes a few minutes. If you switch tabs, it carries on by setting fields directly. **Cancel** on Chrome’s debugging bar stops it. Einer does not attempt CAPTCHAs or other verification challenges.
 
-It also stops, and names what it needs, when it cannot find the verification email (the profile email must be the connected Gmail), when a required field has no answer in your profile (for example a street address or postal code), and at agreements about marketing, background checks, arbitration or waivers, which it never accepts. Do that on Workday, then press **Apply** again; values already on the page are kept.
+It also stops, and names what it needs, when it cannot find the verification email (the profile email must be the connected Gmail), when a required field has no answer in your profile (add your street address and postal code to the profile so those are filled), and at agreements about marketing, background checks, arbitration or waivers, which it never accepts. Do that on Workday, then press **Apply** again; values already on the page are kept.
 
 The password is stored unencrypted in this Chrome profile, one per employer site and email. **Copy Workday password** copies it. Removing the extension deletes it.
 

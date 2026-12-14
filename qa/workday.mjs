@@ -55,7 +55,7 @@ function fixture(){
  const section=kind=>`<div role="group" data-section="${kind}"><h3>${kind}</h3><div class="blocks"></div><button type="button" data-automation-id="add-button">Add</button></div>`;
  const steps=[
   ['My Information',()=>search('How Did You Hear About Us?',['LinkedIn','Job Board','Website'],true)+radios('Have you previously worked for Dentsu?',true)+
-   dropdown('Country',['Germany','Spain'],true,'Spain')+text('Given Name(s)',true)+text('Family Name',true)+text('Address Line 1')+text('City',true)+
+   dropdown('Country',['Germany','Spain'],true,'Spain')+text('Given Name(s)',true)+text('Family Name',true)+text('Address Line 1',true)+text('Postal Code',true)+text('City',true)+
    dropdown('Phone Device Type',['Landline','Mobile'],true)+search('Country Phone Code',['Germany (+49)','Spain (+34)'],true)+text('Phone Number',true)],
   ['My Experience',()=>section('Work Experience')+section('Education')+field('Resume/CV',()=>'<input type="file" data-automation-id="file-upload-input-ref"><div class="uploaded"></div>',true)+text('LinkedIn')],
   ['Application Questions',()=>dropdown('Will you now or in the future require sponsorship for employment visa status?',['Yes','No'],true)+dropdown('Are you legally authorized to work in Spain?',['Yes','No'],true)],
@@ -167,7 +167,7 @@ try{
   const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result);});
   await new Promise(resolve=>{
    const tx=db.transaction('profiles','readwrite');
-   tx.objectStore('profiles').put({id:'qa',name:'Test Candidate',email:'candidate@example.test',city:'Berlin',location:'Berlin, Germany',
+   tx.objectStore('profiles').put({id:'qa',name:'Test Candidate',email:'candidate@example.test',city:'Berlin',addressLine:'1 Example Street',postalCode:'10115',location:'Berlin, Germany',
     phone:'+49 1512 3456789',phoneCountry:'DE',linkedinUrl:'https://www.linkedin.com/in/test-candidate',browserScoped:true,
     applicationAnswers:{sponsorship:'No',gender:'Man'},
     workHistory:[{company:'Example GmbH',title:'Engineer',location:'Berlin',startDate:'March 2022',endDate:'Present',description:'Builds and runs APIs for payments and reporting. '.repeat(4).trim()},
@@ -217,7 +217,7 @@ try{
  const info=JSON.parse(await job.evaluate(()=>sessionStorage.getItem('information')));
  assert.deepEqual(info['How Did You Hear About Us?'],'Company Website');
  assert.deepEqual([info['Given Name(s)'],info['Family Name'],info['Country'],info['City']],['Test','Candidate','Germany','Berlin']);
- assert.deepEqual([info['Address Line 1'],info['Phone Device Type'],info['Country Phone Code'],info['Phone Number']],['','Mobile','Germany (+49)','15123456789']);
+ assert.deepEqual([info['Address Line 1'],info['Postal Code'],info['Phone Device Type'],info['Country Phone Code'],info['Phone Number']],['1 Example Street','10115','Mobile','Germany (+49)','15123456789']);
  assert.equal(info.former,'n');
  assert.deepEqual(await value('Will you now or in the future require sponsorship for employment visa status?'),['No']);
  assert.deepEqual(await value('Are you legally authorized to work in Spain?'),['Select One']);
