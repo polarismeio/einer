@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {category,usLocation,prompt,answersFor,mapQuestions} from '../extension/questions.js';
+import {category,usLocation,prompt,answersFor,mapQuestions,serializeContractScope} from '../extension/questions.js';
 
 test('only direct questions use personal preferences',()=>{
  for(const [label,key] of [
@@ -192,4 +192,21 @@ test('U.S. person uses a separate local choice even after a long export definiti
  for(const q of ['Are you a U.S. person for tax purposes?', 'Are you a non-U.S. person?',
   'Do you certify that you are a U.S. person?', 'Are you a U.S. person or eligible for a license?',
   'Will you need an export license if you are not a U.S. person?'])assert.equal(category(q),'',q);
+});
+
+test('contract defaults follow the employer on this application',async()=>{
+ const field={id:'role',freeText:true,status:'manual',label:'Are you currently a contractor with Example Robotics? If yes, provide your current job title.'};
+ const answer=async (profile={},company='Example Robotics, Inc.',f=field)=>
+  (await answersFor([f],profile,{company},()=>assert.fail('expected local answer'))).answers.map(a=>a.value);
+ assert.deepEqual(await answer(),['N/A']);
+ assert.deepEqual(await answer({applicationAnswers:{contractNA:'Maven Clinic'}}),['N/A']);
+ assert.deepEqual(await answer({applicationAnswers:{contractNA:serializeContractScope('Maven Clinic')}}),[]);
+ assert.deepEqual(await answer({applicationAnswers:{contractNA:'Other; Test'}}),[]);
+ assert.deepEqual(await answer({applicationAnswers:{contractNA:'Other; Example Robotics'}}),['N/A']);
+ assert.deepEqual(await answer({applicationAnswers:{contractNA:''}}),[]);
+ assert.deepEqual(await answer({workHistory:[{company:'Example Robotics LLC'}]}),[]);
+ assert.deepEqual(await answer({},'Another Company'),[]);
+ assert.deepEqual(await answer({},undefined,{...field,occupied:true}),[]);
+ assert.deepEqual(await answer({},'Bright Health',{...field,label:'Are you currently working for Bright Health as a contractor? If so, specify your position.'}),['N/A']);
+ assert.deepEqual(await answer({},'Bright Health',{...field,label:'Are you currently contracted by Bright Health? If so, please list your role.'}),['N/A']);
 });

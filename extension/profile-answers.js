@@ -1,4 +1,4 @@
-import {residencyStates,defaultContractNA} from './questions.js';
+import {residencyStates,contractScope,serializeContractScope} from './questions.js';
 import {applicationRequest} from './backend.js';
 
 const binary=['Yes','No'];
@@ -59,7 +59,7 @@ export function setupAnswers(container){
    const version=++revision;
    referral.value=profile.applicationAnswers?.referral??'N/A';
    compensation.value=profile.applicationAnswers?.compensation??'';
-   contracts.value=profile.applicationAnswers?.contractNA??defaultContractNA;
+   contracts.value=contractScope(profile);
    for(const [key,select] of selects){
     const first=select.options[0];
     if(first.value==='Default'){
@@ -83,7 +83,7 @@ export function setupAnswers(container){
    const raw=compensation.value.trim();
    if(raw&&!/^\$?(?:[1-9]\d{0,8}|[1-9]\d{0,2}(?:,\d{3}){1,2})$/.test(raw))
     throw Error('Enter annual base pay in whole US dollars, such as 150000.');
-   return {referral:referral.value.trim(),compensation:raw.replace(/[$,]/g,''),...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA:contracts.value.trim()};
+   return {referral:referral.value.trim(),compensation:raw.replace(/[$,]/g,''),...Object.fromEntries([...selects].map(([key,select])=>[key,select.value])),contractNA:serializeContractScope(contracts.value)};
   }
  };
 }

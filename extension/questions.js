@@ -14,7 +14,17 @@ const byCode=new Map(Object.entries({
 }));
 export const residencyStates=new Map([...byCode].map(([code,name])=>[code,
  name.replace(/\b\w/g,c=>c.toUpperCase()).replace(' Of ',' of ')]));
-export const defaultContractNA='Maven Clinic';
+const allEmployers='All companies';
+export function contractScope(profile){
+ const saved=profile.applicationAnswers?.contractNA;
+ // Older clients saved their prefilled example even when left untouched.
+ if(saved==null||saved==='Maven Clinic')return allEmployers;
+ return saved==='Maven Clinic;'?'Maven Clinic':saved.trim();
+}
+export function serializeContractScope(value){
+ // Keep an explicit single-employer selection distinct from the legacy default.
+ return value.trim()==='Maven Clinic'?'Maven Clinic;':value.trim();
+}
 
 const states=new Set(byCode.keys());
 const stateNames=new Set(byCode.values());
@@ -107,17 +117,21 @@ export function prompt(field){
  if(minimum>Math.min(200,words))return null;
  return {label,...(minimum&&{minimum}),limit:Math.min(200,words),characters:Math.min(4000,chars,field.maxLength>0?field.maxLength:4000)};
 }
-const companyKey=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const companyKey=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/ (?:inc|incorporated|llc|ltd|limited|corp|corporation)$/,'');
 export function directContractCompany(label){
- const match=label.trim().replace(/\s+/g,' ').match(/^are you currently employed by (.+?) in a contracted capacity\s*\?\s*if (?:so|yes),? please list (?:your )?current role[.?! *]*$/i);
- return match?companyKey(match[1]):'';
+ const parts=label.trim().replace(/\s+/g,' ').split(/\s*\?\s*/);
+ if(parts.length!==2||!/^if (?:so|yes),? (?:please )?(?:list|provide|specify|state) (?:your )?(?:current )?(?:role|title|position|job title)[.! *]*$/i.test(parts[1]))return '';
+ const match=parts[0].match(/^are you currently (?:employed by (.+?) in a contract(?:ed|ual) capacity|a contractor (?:at|for|with) (.+)|contracted (?:by|with) (.+)|working (?:at|for|with) (.+?) as a contractor)$/i);
+ if(!match)return '';
+ const name=companyKey(match.slice(1).find(Boolean));
+ return /^(us|our company|this company|the company)$/.test(name)?'':name;
 }
 async function contractAnswer(field,profile,job,request){
  if(!field.freeText||privatePrompt.test(field.label))return '';
  const named=directContractCompany(field.label);
  const company=companyKey(job?.company||'')||named;
- const approved=profile.applicationAnswers?.contractNA??defaultContractNA;
- if(!company||!approved.split(';').some(name=>companyKey(name)===company))return '';
+ const approved=contractScope(profile);
+ if(!company||!(approved.toLowerCase()===allEmployers.toLowerCase()||approved.split(';').some(name=>companyKey(name)===company)))return '';
  // An ongoing or undated role at the named company needs review.
  if(profile.workHistory?.some(role=>companyKey(role.company||'')===company&&
    (!role.endDate?.trim()||/present|current|ongoing|now/i.test(role.endDate))))return '';
