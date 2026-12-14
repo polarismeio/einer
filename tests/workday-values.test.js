@@ -27,7 +27,7 @@ test('missing profile facts are left for the applicant',()=>{
  assert.equal(standardAnswer(field('Address Line 1'),{name:'A B'}),null);
  assert.equal(standardAnswer(field('Postal Code'),{name:'A B'}),null);
  assert.equal(standardAnswer(field('Family Name'),{name:'Prince'}),null);
- assert.deepEqual(standardAnswer(field('How Did You Hear About Us?'),{name:'A B'}),{source:true});
+ assert.deepEqual(standardAnswer(field('How Did You Hear About Us?'),{name:'A B'}),{value:'LinkedIn',key:'source'});
  assert.equal(locationCountry('Remote'),'');
  assert.equal(locationCountry('Austin, TX, United States'),'United States');
 });
