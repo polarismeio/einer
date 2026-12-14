@@ -19,7 +19,8 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/resume/tailor'){globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/form-answers'){
-   if(JSON.parse(file).fields.some(f=>f.type==='textarea'))return {aiFields:1,items:[]};
+   const project=JSON.parse(file).fields.find(f=>f.label==="Tell us about a project you're proud of");
+   if(project)return {aiFields:1,items:[{id:project.id,values:['I built translation checks.']}]};
    const {fields}=JSON.parse(file);
    if(fields.length!==1||fields[0].label!=='Primary tool')throw Error('Unexpected question');
    return {aiFields:1,items:[{id:fields[0].id,values:['Python']}]};
@@ -74,6 +75,7 @@ try{
   <form><label>Email<input type=email></label><label for=cv>Resume</label>
    <div role=button><input id=cv type=file accept=".pdf,.doc,.docx" class=hidden name=cv>
     <p>Drop file or click to upload</p><p>PDF, DOCX — max 5MB</p></div>
+   <label>Tell us about a project you're proud of<textarea name=message placeholder="What excites you about this role? Share links to projects, GitHub, portfolio..."></textarea></label>
    <label>Cover Letter<input type=file name=cover></label></form>`;
  await job.unrouteAll();
  await job.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',
@@ -92,6 +94,7 @@ try{
  await until('On a company application form');
  await apply();
  await until('PDF selected');
+ assert.equal(await job.inputValue('textarea[name=message]'),'I built translation checks.');
  assert.equal(await job.evaluate(()=>document.querySelector('[name=cv]').files[0]?.name),'Jane Test.pdf');
  assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),1);
  const captured=await worker.evaluate(()=>globalThis.jobCapture);

@@ -120,9 +120,10 @@ try{
  const outcomes=await page.evaluate(async()=>{
   const {fillRemaining}=await import('/form-assistant.js');
   const reports=[];
-  for(const mode of ['filtered','empty','failed','retry']){
+  for(const mode of ['filtered','empty','failed','retry','project']){
    document.body.innerHTML=mode==='retry'?'<form id="apply"><label>Email Id<input type="email"></label></form>':
     '<form id="apply"><label>Tools used<input type="text"></label></form>';
+   if(mode==='project')document.body.innerHTML='<form id="apply"><label>Describe a project<textarea></textarea></label></form>';
    const control=document.querySelector('input');
    if(mode==='retry')control.addEventListener('input',()=>{control.value='';},{once:true});
    const result=await fillRemaining({tabId:1,documentId:'mock',url:location.href,custom:true,profile:{id:'demo',email:'jane@example.test'},
@@ -138,6 +139,7 @@ try{
  assert.match(outcomes[0],/before AI review/);
  assert.match(outcomes[1],/AI checked 1 · 0 answered · 0 applied/);
  assert.match(outcomes[2],/request failed/);
+ assert.match(outcomes[4],/No verified project answer/);
  assert.match(outcomes[3],/AI checked 1 · 1 answered · 1 applied/);
  await page.evaluate(()=>{document.body.innerHTML='<form><input type=password><input type=email><button>Continue</button></form>';});
  await assert.rejects(runContact(),/Open one application form/);
