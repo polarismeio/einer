@@ -67,6 +67,7 @@ function personLabel(label){
 const personTerm=/\b(?:us|united states) person\b/;
 export function category(label){
  const q=normalized(label);
+ if(/^(?:in office hybrid remote preference|(?:preferred )?(?:work arrangement|work mode|workplace type)(?: preference)?|work location preference|what is your preferred (?:work arrangement|work mode|workplace type))[? :]*$/.test(q))return 'workArrangement';
  const person=personLabel(label);
  if(personTerm.test(person)){
   if(/\b(tax|irs|fatca|attest|certify|consent|agree|penalty|signature|non us)\b/.test(person))return '';
@@ -198,7 +199,7 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
    }catch{/* Use the profile fallback when extraction is unavailable. */}
   }
-  const needsDefault=key=>!['usPerson','citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>!['workArrangement','usPerson','citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
@@ -208,6 +209,10 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
    if(key==='referral'||key==='hasReferral'){
     const referral=(saved.referral??'N/A').trim();
     value=key==='referral'||!referral?referral:/^(n\/?a|none|no|not applicable)$/i.test(referral)?'No':'Yes';
+   }
+   if(key==='workArrangement'){
+    if(value==null||value==='Default')value='Remote';
+    if(!['Remote','Hybrid','On-site'].includes(value))continue;
    }
    if(key==='compensation')value=pay||saved.compensation;
    if(key==='contractRole'){

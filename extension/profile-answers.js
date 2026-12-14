@@ -8,6 +8,7 @@ const fields=[
  ['workAuthorization','Authorized to work in the United States',binary],
  ['sponsorship','Require employment sponsorship',binary],
  ['location','Currently in the United States',['Auto',...binary]],
+ ['workArrangement','Work arrangement',['Remote','Hybrid','On-site']],
  ['residencyState','State of permanent residence',[...residencyStates.keys()]],
  ['gender','Gender identity',['Man','Woman','Non-binary','Decline']],
  ['hispanic','Are you Hispanic/Latino?',[...binary,'Decline']],
@@ -24,7 +25,7 @@ export function setupAnswers(container){
   const label=document.createElement('label'),select=document.createElement('select');
   select.id='answer-'+key;
   label.htmlFor=select.id;label.className='field';label.textContent=title;
-  const initial=['usPerson','citizenship','workAuthorization'].includes(key)?'Yes':['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
+  const initial=key==='workArrangement'?'Remote':['usPerson','citizenship','workAuthorization'].includes(key)?'Yes':['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
   const values=new Set([initial,'',...choices]);
   for(const value of values){
    const caption=key==='residencyState'&&value?residencyStates.get(value):display(value);

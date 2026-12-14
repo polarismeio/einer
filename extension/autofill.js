@@ -7,7 +7,7 @@ import {phoneParts, displayPhone} from './phone.js';
 function profileKind(field){
   if(field.kind)return field.kind;
   const key=field.label&&category(field.label);
-  return ['city','residencyState','usPerson','citizenship','workAuthorization','compensation'].includes(key)?key:'';
+  return ['workArrangement','city','residencyState','usPerson','citizenship','workAuthorization','compensation'].includes(key)?key:'';
 }
 
 export function fieldValue(profile = {}, field) {
@@ -15,7 +15,7 @@ export function fieldValue(profile = {}, field) {
   const entry = (profile.education || [])[field.educationIndex || 0] || {};
   const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
   const answers=profile.applicationAnswers||{};
-  const values = {usPerson:answers.usPerson??'Yes',citizenship:answers.citizenship??'Yes',workAuthorization:answers.workAuthorization??'Yes',
+  const values = {workArrangement:answers.workArrangement??'Remote',usPerson:answers.usPerson??'Yes',citizenship:answers.citizenship??'Yes',workAuthorization:answers.workAuthorization??'Yes',
     compensation:answers.compensation||'',residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
     phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
     phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,

@@ -464,6 +464,11 @@
 
   function questionMatch(key,value,options,regions=[]){
     const norm=text=>clean(text).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+    if(key==='workArrangement'){
+      const labels={Remote:['remote','fully remote','100 remote','remote only'],Hybrid:['hybrid'], 'On-site':['on site','onsite','in office']};
+      const matches=options.filter(o=>labels[value]?.includes(norm(o.text)));
+      return matches.length===1?matches[0]:null;
+    }
     if(key==='residencyState'){
       const name=norm(value),code=norm(regions[0]);
       const names=code?[name,code,name+' '+code,code+' '+name]:[name];

@@ -212,3 +212,13 @@ test('contract defaults follow the employer on this application',async()=>{
  assert.deepEqual(await answer({},'Bright Health',{...field,label:'Are you currently working for Bright Health as a contractor? If so, specify your position.'}),['N/A']);
  assert.deepEqual(await answer({},'Bright Health',{...field,label:'Are you currently contracted by Bright Health? If so, please list your role.'}),['N/A']);
 });
+
+test('work arrangement defaults to Remote, respects overrides and avoids relocation questions',async()=>{
+ const field={id:'office',label:'In office/hybrid/remote preference',status:'manual',choiceControl:true};
+ const get=async applicationAnswers=>(await answersFor([field],{applicationAnswers},null,()=>assert.fail('local only'))).answers.map(a=>a.value);
+ assert.deepEqual(await get({}),['Remote']);
+ assert.deepEqual(await get({workArrangement:'Hybrid'}),['Hybrid']);
+ assert.deepEqual(await get({workArrangement:''}),[]);
+ assert.equal(category('Are you willing to relocate to an office location?'),'');
+ assert.equal(category('Can you work hybrid three days per week?'),'');
+});
