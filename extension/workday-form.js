@@ -377,6 +377,31 @@
   return true;
  }
 
+ // Remove just the last numbered education row from this draft. Re-read
+ // the snapshot immediately before clicking because Workday can rebuild it.
+ async function trimEducation(keep,snapshot){
+  if(!Number.isInteger(keep)||keep<1||gate()!=='application')return false;
+  const rows=()=>fields().filter(f=>f.section==='education');
+  const current=rows();
+  if(JSON.stringify(current.map(f=>[f.id,f.index,f.label,f.value]))!==JSON.stringify(snapshot))return false;
+  const indices=[...new Set(current.map(f=>f.index))];
+  if(indices.length<=keep||indices.some((n,i)=>n!==i))return false;
+  const last=indices.at(-1);
+  const boxes=current.map(f=>document.querySelector('[data-einer-field="'+CSS.escape(f.id)+'"]'));
+  for(let node=boxes.at(-1)?.parentElement;node&&node!==document.body;node=node.parentElement){
+   const heading=sectionKind(headingOf(node));
+   if(heading?.section!=='education'||heading.number!==last+1)continue;
+   if(!boxes.every((box,i)=>node.contains(box)===(current[i].index===last)))return false;
+   const buttons=shown('button,[role="button"],a',node).filter(el=>
+    !el.matches(':disabled,[aria-disabled="true"]')&&[el.innerText,el.getAttribute('aria-label'),el.title]
+     .some(text=>['delete','remove','delete education','remove education','delete education '+(last+1),'remove education '+(last+1)].includes(plain(text))));
+   if(buttons.length!==1)return false;
+   buttons[0].click();
+   return !!await waitFor(()=>new Set(rows().map(f=>f.index)).size===last);
+  }
+  return false;
+ }
+
  // CC-305 presents one choice, sometimes rendered as three separate checkboxes.
  function disabilityGroup(){
   const inputs=all('input[type="checkbox"],input[type="radio"]').filter(el=>visible(el)||visible(el.labels?.[0]));
@@ -447,6 +472,10 @@
    !el.closest('[aria-disabled="true"],:disabled,[aria-hidden="true"]')&&!el.querySelector('input:disabled'))||null;
   const exact=only(text=>text===want);
   if(exact)return exact;
+  if(key==='contactMethod'){
+   const labels={email:/^e-?mail(?: address)?$/,phone:/^(?:mobile )?(?:phone|telephone)(?: call)?$/,sms:/^(?:sms|text(?: message)?)(?: \(sms\))?$/};
+   return only(text=>labels[want]?.test(text));
+  }
   if(key==='language')return null;
   if(key==='languageLevel')return only(text=>text.replace(/^(?:level )?\d+\s*[-:.–]\s*/,'').replace(/ proficiency$/,'')===want);
   if(want==='decline')return only(text=>/(do not|don't|choose not to|prefer not|decline|not wish)/.test(text));
@@ -701,5 +730,5 @@
   await click(filter||button);return true;
  }
 
- globalThis.einerWorkdayForm={use,accountArea,removeDuplicate,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,importStatus,importResume,continueImport,next,ready,submit};
+ globalThis.einerWorkdayForm={use,accountArea,trimEducation,removeDuplicate,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,importStatus,importResume,continueImport,next,ready,submit};
 })();

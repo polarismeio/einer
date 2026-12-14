@@ -20,7 +20,9 @@ test('former-employee answer follows the recorded work history',()=>{
  const profile={workHistory:[{company:'Dentsu Aegis Network'}]};
  assert.equal(formerEmployee('Have you previously worked for Dentsu?',profile,['Dentsu']),null);
  assert.equal(formerEmployee('Have you previously worked for Dentsu?',{workHistory:[{company:'Example'}]},['Dentsu']),'No');
- assert.equal(formerEmployee('Have you previously worked for Dentsu?',{},['Dentsu']),null);
+ assert.equal(formerEmployee('Have you previously worked for Dentsu?',{},['Dentsu']),'No');
+ assert.equal(formerEmployee('Have you previously worked for Dentsu?',{applicationAnswers:{employmentFallback:''}},['Dentsu']),null);
+ assert.equal(formerEmployee('Have you previously worked for The Home Depot?',{workHistory:[{company:'Home Depot Inc.'}]},['hd']),null);
 });
 test('missing profile facts are left for the applicant',()=>{
  const field=label=>({label,type:'text',section:'',index:0});

@@ -20,6 +20,11 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/drive/resume')return {connected:true,file:{id:'fixture-template'}};
   if(path==='/applications/preferences')return {};
+  if(path==='/applications/workday-screening'){
+   const data=JSON.parse(file);
+   if(!data.description||data.answers.relocation!=='No'||data.answers.compensation!=='145000'||'disability' in data.answers)throw Error('Incorrect screening context');
+   return {keys:data.labels.map(q=>q.includes('relevant work experience')?'experienceRequirement':q.includes('educational requirement')?'educationRequirement':'manual')};
+  }
   if(path==='/applications/disability-options'){
    const data=JSON.parse(file);
    if(Object.keys(data).sort().join(',')!=='options,question'||!data.question.includes('check one')||data.options[0]!=='Withhold my response')throw Error('Unexpected classification');
@@ -480,9 +485,25 @@ async function run(){
     if(e.target.textContent==='Save and Continue')window.saved=true;
    });
   });
+  if(!process.env.EINER_DUPLICATE)await ui.evaluate(async()=>{
+   const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});
+   const tx=db.transaction('profiles','readwrite'),store=tx.objectStore('profiles'),read=store.get('qa');
+   read.onsuccess=()=>store.put({...read.result,education:[{institution:'Example University',degree:'Bachelor'},...read.result.education]});
+   await new Promise(resolve=>tx.oncomplete=resolve);db.close();
+  });
   if(process.env.EINER_DUPLICATE)await job.evaluate(()=>{
    document.querySelector('input').value='University of California, Berkeley';
-   document.querySelector('#delete').onclick=()=>document.querySelectorAll('section')[1].remove();
+   const second=document.querySelectorAll('section')[1];
+   const third=second.cloneNode(true);
+   third.querySelector('h3').textContent='Education 3';
+   third.querySelector('input').value='Incorrect parsed university';
+   third.querySelector('#delete').id='thirdDelete';
+   second.after(third);
+   window.removed=[];
+   for(const row of [second,third])row.querySelector('button').onclick=()=>{
+    window.removed.push(row.querySelector('h3').textContent);
+    row.remove();
+   };
   });
   await job.bringToFront();
   await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
@@ -492,23 +513,11 @@ async function run(){
   }),null,{polling:100,timeout:12000});
   await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
   if(process.env.EINER_DUPLICATE){
-   const waitButton=()=>ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
-    const d=v.document;
-    return d.body?.classList.contains('einer-panel')&&d.querySelector('.remove-duplicate:enabled')&&d.querySelector('#form-status').textContent.includes('Education 2');
-   }),null,{polling:100,timeout:15000});
-   const remove=()=>ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('.remove-duplicate')?.click());
-   await waitButton();
-   assert.deepEqual(await value('Degree'),["Bachelor's Degree",'Select One']);
-   await job.locator('section:last-of-type button[aria-haspopup]').evaluate(el=>el.textContent="Master's Degree");
-   await remove();
-   await job.waitForTimeout(500);
-   assert.equal(await job.locator('section').count(),2);
-   await job.locator('section:last-of-type button[aria-haspopup]').evaluate(el=>el.textContent='Select One');
-   await waitButton();await remove();
-   await job.waitForFunction(()=>document.querySelectorAll('section').length===1,null,{timeout:5000});
+   await job.waitForFunction(()=>window.saved,null,{timeout:25000});
+   assert.deepEqual(await job.evaluate(()=>window.removed),['Education 3','Education 2']);
    assert.deepEqual(await value('Degree'),["Bachelor's Degree"]);
    assert.deepEqual(await value('School or University'),['University of California, Berkeley']);
-   console.log('PASS: duplicate row required a click, was rechecked and removed without affecting Education 1.');
+   console.log('PASS: kept Education 1 and removed excess rows last-first.');
    return;
   }
   await job.waitForFunction(()=>window.saved,null,{timeout:25000});
@@ -762,6 +771,50 @@ async function run(){
   const steps=await worker.evaluate(async()=>Object.entries(await chrome.storage.session.get(null)).find(([key])=>key.startsWith('workday:'))[1].steps);
   assert.equal(steps[0].questions.filter(q=>q.label==='Disability status'&&q.complete).length,1);
   console.log('PASS: Self Identify uses full name and local date, leaves employee ID empty and stops at Review.');
+  return;
+ }
+ if(process.env.EINER_EMPLOYER_TEST){
+  await job.evaluate(()=>{
+   window.screening=true;
+   document.body.innerHTML='<main><h2>Application Questions</h2><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
+   const form=document.querySelector('main');
+   const questions=[
+    'Are you currently, or have you previously been employed by The Home Depot, or any of our subsidiaries? For a complete listing of subsidiaries, please click here. This does not apply if you are an active contractor, former contractor, or Military Fellow.',
+    'Do you have any relatives currently working for The Home Depot, or any of our subsidiaries?',
+    'Preferred Contact Method',
+    'Desired Total Annual Compensation',
+    'Are you currently eligible to work in the United States and authorized to work for The Home Depot?',
+    'Will you now or in the future require sponsorship by the Home Depot to attain or maintain your employment eligibility?',
+    'Are you willing to relocate?',
+    'Are you currently 18 years of age or older?',
+    'Are you willing to take a drug test if the position requires?',
+    'Based on the job description, do you have the required amount of directly relevant work experience?',
+    'Do you meet the educational requirement as specified in the job description?',
+    'Never miss a new career opportunity! Sign up to receive SMS text notifications of next steps and appointments delivered straight to your device. Frequency Varies. Message and data rates may apply. For more information text HELP. To opt-out text STOP.'
+   ];
+   questions.forEach((label,i)=>{
+    const box=document.createElement('div');
+    box.dataset.automationId='formField-'+i;
+    box.innerHTML='<label>'+label+'*</label>'+(i===3?'<input type="text">':'<button aria-haspopup="listbox">Select One</button>');
+    if(i!==3)box.querySelector('button').dataset.choices=i===2?'Phone|E-mail':'No|Yes';
+    form.insertBefore(box,form.lastChild);
+   });
+   window.addEventListener('click',event=>{
+    if(event.target.textContent!=='Save and Continue')return;
+    event.stopImmediatePropagation();
+    window.saved=[...form.querySelectorAll('input,button[aria-haspopup]')].map(el=>el.innerText||el.value);
+    form.innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
+   },true);
+  });
+  const result=await apply(/Ready. Review your application|Application Questions: fill in/);
+  assert.match(result,/relatives/);
+  assert.equal(await job.evaluate(()=>window.saved),undefined);
+  const values=await job.evaluate(()=>[...document.querySelectorAll('main input,main button[aria-haspopup]')].map(el=>el.innerText||el.value));
+  assert.deepEqual(values,['No','Select One','E-mail','145000','Yes','No','No','Yes','Yes','Yes','Yes','Yes']);
+  await job.evaluate(()=>document.querySelectorAll('main button[aria-haspopup]')[1].textContent='No');
+  assert.match(await apply(/Ready. Review your application/),/Ready/);
+  assert.deepEqual(await job.evaluate(()=>window.saved),values.map((value,i)=>i===1?'No':value));
+  console.log('PASS: employer screening pauses only for relatives and resumes to Review with mocked requirement decisions.');
   return;
  }
  if(process.env.EINER_SCREENING_TEST){

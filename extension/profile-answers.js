@@ -3,6 +3,7 @@ import {applicationRequest} from './backend.js';
 
 const binary=['Yes','No'];
 const levels=['Fluent','Advanced','Intermediate','Basic','Native'];
+const screeningDefaults={relocation:'No',smsNotifications:'Yes',employmentFallback:'No',contactMethod:'Email',drugTest:'Yes',relatives:''};
 const fields=[
  ['languageRead','Reading proficiency',levels],
  ['languageSpeak','Speaking proficiency',levels],
@@ -16,6 +17,12 @@ const fields=[
  ['location','Currently in the United States',['Auto',...binary]],
  ['workArrangement','Work arrangement',['Remote','Hybrid','On-site']],
  ['residencyState','State of permanent residence',[...residencyStates.keys()]],
+ ['contactMethod','Preferred contact method',['Email','Phone','SMS']],
+ ['relocation','Willing to relocate',binary],
+ ['smsNotifications','Receive recruiting SMS notifications',binary],
+ ['drugTest','Willing to take a required drug test',binary],
+ ['relatives','Relatives at the employer',binary],
+ ['employmentFallback','Prior employment if absent from work history',['No']],
  ['gender','Gender identity',['Man','Woman','Non-binary','Decline']],
  ['hispanic','Are you Hispanic/Latino?',[...binary,'Decline']],
  ['race','Race or ethnicity',['East Asian','South Asian','Southeast Asian','Asian','Black or African American','Hispanic or Latino','White','Middle Eastern or North African','American Indian or Alaska Native','Native Hawaiian or Other Pacific Islander','Two or more races','Decline']],
@@ -31,7 +38,7 @@ export function setupAnswers(container){
   const label=document.createElement('label'),select=document.createElement('select');
   select.id='answer-'+key;
   label.htmlFor=select.id;label.className='field';label.textContent=title;
-  const initial=choices===levels?'Fluent':key==='workArrangement'?'Remote':['usPerson','citizenship','age18','highSchoolDiploma','workAuthorization'].includes(key)?'Yes':['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default';
+  const initial=screeningDefaults[key]??(choices===levels?'Fluent':key==='workArrangement'?'Remote':['usPerson','citizenship','age18','highSchoolDiploma','workAuthorization'].includes(key)?'Yes':['hispanic','veteran'].includes(key)?'No':key==='location'?'Auto':['transgender','residencyState'].includes(key)?'':'Default');
   const values=new Set([initial,'',...choices]);
   for(const value of values){
    const caption=key==='residencyState'&&value?residencyStates.get(value):display(value);

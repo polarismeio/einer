@@ -7,7 +7,7 @@ const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromiu
 try {
  const w=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const p=await c.newPage();
  let fail=false,hold=false,release;const saves=[];
- const defaults={language:'English',languageFluent:true,languageRead:'Fluent',languageSpeak:'Fluent',languageWrite:'Fluent',age18:'Yes',highSchoolDiploma:'Yes',usPerson:'Yes',citizenship:'Yes',workAuthorization:'Yes',compensation:'',referral:'N/A',hispanic:'No',sponsorship:'Yes',gender:'Man',race:'East Asian',orientation:'Decline',disability:'No',veteran:'No'};
+ const defaults={relocation:'No',smsNotifications:'Yes',employmentFallback:'No',contactMethod:'Email',drugTest:'Yes',relatives:'',language:'English',languageFluent:true,languageRead:'Fluent',languageSpeak:'Fluent',languageWrite:'Fluent',age18:'Yes',highSchoolDiploma:'Yes',usPerson:'Yes',citizenship:'Yes',workAuthorization:'Yes',compensation:'',referral:'N/A',hispanic:'No',sponsorship:'Yes',gender:'Man',race:'East Asian',orientation:'Decline',disability:'No',veteran:'No'};
  const education={institution:'Example University',degree:'BSc',fieldOfStudy:'Computing',gpa:'3.8',startDate:'2018',endDate:'2022',description:'Honors'};
  const workHistory=[{company:'Example',title:'Engineer',location:'Berlin',startDate:'2022',endDate:'Present',description:'Robotics'}];
  await p.route('https://e-astra.duckdns.org/**',async route=>{

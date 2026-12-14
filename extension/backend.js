@@ -197,7 +197,7 @@ export async function tailoringRequest(action,payload) {
 }
 
 export async function applicationRequest(path,payload){
-  if(!['/applications/disability-options','/applications/map-questions','/applications/compensation','/applications/contract-question','/openai/usage','/applications/preferences','/applications/questions'].includes(path))throw Error('Invalid application operation.');
+  if(!['/applications/workday-screening','/applications/disability-options','/applications/map-questions','/applications/compensation','/applications/contract-question','/openai/usage','/applications/preferences','/applications/questions'].includes(path))throw Error('Invalid application operation.');
   const config=await backendConnection();
   if(!config?.token)throw Error('Sign in to Astra.');
   const response=await request(config,path,payload&&JSON.stringify(payload),'application/json');

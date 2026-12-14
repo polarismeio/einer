@@ -4,6 +4,7 @@ import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
 import {cachedProfiles} from './store.js';
 import {applicationRequest,requireAccess,resumeRequest,tailoringRequest,workdayLink} from './backend.js';
+import {screeningFallback,screeningKey} from './workday-screening.js';
 import {answersFor,category,mapQuestions} from './questions.js';
 import {localResume,waitForDownload,workdayResumeKey} from './local-resume.js';
 import {safeName,checkTailoredFile} from './tailored-file.js';
@@ -145,14 +146,16 @@ async function verifyByEmail({tabId,posting,email,since,record}){
 
 // Choice questions and written answers use the same saved answers as other sites.
 async function questionAnswers(fields,profile,job){
- const open=fields.filter(f=>!(f.selfIdentify&&/^(?:employee id\b|(?:full )?name$|date$)/i.test(f.label))&&!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox','disabilityChoice'].includes(f.type)).map(f=>({
-  id:f.id,label:f.label,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
+ const open=fields.filter(f=>!screeningKey(f.label)&&!(f.selfIdentify&&/^(?:employee id\b|(?:full )?name$|date$)/i.test(f.label))&&!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox','disabilityChoice'].includes(f.type)).map(f=>({
+  id:f.id,label:f.label,type:f.type,multiline:f.multiline,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
   freeText:f.type==='text',choiceControl:f.type!=='text'
  }));
  if(!open.length)return [];
- const mapping=await mapQuestions(open,applicationRequest);
- const {answers}=await answersFor(open,profile,job,applicationRequest,mapping);
- return answers.map(answer=>({id:answer.id,instruction:{value:answer.value,key:mapping.get(answer.label)||category(answer.label)}}));
+ const fallback=await screeningFallback(open.filter(f=>!category(f.label)),profile,job,applicationRequest);
+ const remaining=open.filter(f=>!fallback.some(a=>a.id===f.id));
+ const mapping=await mapQuestions(remaining.filter(f=>!category(f.label)),applicationRequest);
+ const {answers}=await answersFor(remaining,profile,job,applicationRequest,mapping);
+ return answers.map(answer=>({id:answer.id,instruction:{value:answer.value,key:mapping.get(answer.label)||category(answer.label)}})).concat(fallback);
 }
 
 async function fillLanguage(tabId,profile,scan,progress){
@@ -195,7 +198,19 @@ async function fillLanguage(tabId,profile,scan,progress){
 }
 
 async function fillStep(tabId,profile,job,context,scan,progress){
- const schools=Math.min(profile.education?.length||0,5);
+ const savedCount=profile.education?.length||0;
+ const educationRows=()=>scan.fields.filter(f=>f.section==='education');
+ const rowCount=()=>new Set(educationRows().map(f=>f.index)).size;
+ while(savedCount>0&&rowCount()>savedCount){
+  const count=rowCount(),step=scan.step;
+  const snapshot=educationRows().map(f=>[f.id,f.index,f.label,f.value]);
+  await progress();
+  if(!await page(tabId,'trimEducation',savedCount,snapshot))
+   throw Error('Check the extra Education '+count+' row and confirm removal on Workday if prompted. Then press Apply again.');
+  scan=await settledForm(()=>page(tabId,'scan'));
+  if(scan.step!==step||rowCount()!==count-1)throw Error('Workday changed the education list. Check the rows and press Apply again.');
+ }
+ const schools=Math.min(savedCount,5);
  const educationCount=()=>Math.max(scan.sections.education.count,new Set(scan.fields.filter(f=>f.section==='education').map(f=>f.index)).size);
  while(scan.sections.education&&educationCount()<schools){
   if(!await page(tabId,'add','education'))break;
@@ -276,6 +291,12 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
    await sleep(1000);
    scan=await readStep();
    if(scan.review||scan.step!==step&&scan.step)continue;
+  }
+  if(!job?.description&&scan.fields.some(f=>!f.section&&!f.value&&/\b(experience|education|educational|qualifications?)\b.*\b(require|job description)|required amount of/i.test(f.label))){
+   await record('Reading the job requirements…',true);
+   job=await recoverPosting(posting,(await chrome.tabs.get(tabId)).windowId).catch(()=>null);
+   scan=await readStep();
+   if(scan.step!==step)continue;
   }
   await record(`Filling ${step}…`,true);
   await fillStep(tabId,profile,job,context,scan,()=>record(`Filling ${step}…`,true));
