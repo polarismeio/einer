@@ -163,4 +163,45 @@ try{
  assert.deepEqual(values.slice(5,8),['Jane','Test','jane@example.test']);
  assert.equal(await job.locator('form input[type=checkbox]:checked').count(),0);
  console.log('Plan before fill, saved fields, written answers and delayed upload preview passed');
+ // Separate job page, anonymous picker and a standalone label with a sibling button.
+ const replay=process.env.EINER_LINKED_HTML;
+ const path=replay?'/job/9031845c-9a27-4d5c-b050-287bc462b60c':'/jobs/123';
+ const application=replay?await readFile(replay,'utf8'):`
+  <a href="${path}">Back</a><h1>Apply: Developer</h1>
+  <form id="application"><label>Name<input></label>
+   <div><label>Resume / CV <span>*</span></label>
+   <div><input type=file class=hidden accept=".pdf"><button type=button>Upload PDF (max 10MB)</button></div></div>
+   <div><label>Cover letter</label><div><input type=file class=hidden><button type=button>Upload PDF</button></div></div>
+  </form>`;
+ const details=replay?await readFile(process.env.EINER_DETAILS_HTML,'utf8'):`
+  <script type="application/ld+json">{"@type":"JobPosting","title":"Developer","hiringOrganization":{"name":"Example"}}</script>
+  <article><div class="prose">${'Develop software. '.repeat(20)}</div></article>`;
+ await job.unrouteAll();
+ const reads=[];
+ await job.route('**/*',r=>{
+  if(r.request().isNavigationRequest())return r.fulfill({contentType:'text/html',
+   headers:{'content-security-policy':"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'"},
+   body:'<style>.hidden{display:none}</style>'+application});
+  if(r.request().url()==='https://careers.example.test'+path){
+   reads.push(r.request().headers());
+   return r.fulfill({contentType:'text/html',body:details.replaceAll('https://jobs.techtree.dev','https://careers.example.test')});
+  }
+  return r.abort();
+ });
+ await job.goto('https://careers.example.test'+path+'/apply?ref=example');
+ await until('On a company application form');
+ await apply();
+ await until('PDF selected');
+ assert.equal(reads.length,1);
+ assert(!reads[0].referer&&!reads[0].cookie);
+ assert.deepEqual(await job.locator('input[type=file]').evaluateAll(nodes=>nodes.flatMap(el=>[...el.files].map(f=>f.name))),['Jane Test.pdf']);
+ const linked=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
+ assert.equal(linked.source,'page:article .prose');
+ assert(!linked.url.includes('?'));
+ assert(linked.description.length>100);
+ await job.evaluate(()=>document.querySelector('h1').textContent='Apply: Another job');
+ assert.equal(await worker.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>{
+  try{globalThis.einerJobDescription.capture();return true;}catch{return false;}
+ }}))[0].result,tabId),false);
+ console.log('Anonymous CV picker, linked description and changed job rejection passed.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

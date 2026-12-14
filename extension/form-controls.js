@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===5)return;
+ if(globalThis.einerControls?.version===6)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -174,16 +174,24 @@
   const root=region(true);
   if(!root||window!==window.top||location.protocol!=='https:')return [];
   return [...root.querySelectorAll('input[type=file]')].flatMap(el=>{
-   const title=label(el)||el.name.replace(/[_-]/g,' ');
+   // A separate upload button can trigger an anonymous picker. Only associate
+   // an unlinked label when it shares a single-control field with the picker.
+   const button=[...el.parentElement.querySelectorAll('button[type=button],[role=button]')]
+    .find(node=>visible(node)&&/\b(upload|attach|choose|select|browse|replace|remove)\b/i.test(text(node)||label(node)));
+   const group=el.closest('[data-slot=field],[role=group],fieldset,.form-group')||el.parentElement.parentElement;
+   const detached=group&&group!==root&&group.querySelectorAll('input:not([type=hidden]),textarea,select').length===1&&
+    group.querySelectorAll('label').length===1?group.querySelector('label'):null;
+   const nearby=detached&&visible(detached)&&(!detached.htmlFor||detached.control===el)?text(detached):'';
+   const title=label(el)||nearby||el.name.replace(/[_-]/g,' ');
    if(!/\b(?:resume|cv|curriculum vitae)\b/i.test(title.normalize('NFD').replace(/\p{M}/gu,''))||
       /cover|portfolio|photo|supporting|additional|other document/i.test([title,el.name,el.id].join(' ')))return [];
    const zone=el.closest('[role=button],label,.dropzone,[data-dropzone]');
-   if(!visible(el)&&!visible(zone||el)&&![...el.labels].some(visible))return [];
+   if(!visible(el)&&!visible(zone||el)&&![...el.labels].some(visible)&&!(button&&nearby))return [];
    if(!ids.has(el))ids.set(el,'cv'+ ++serial);
    const accepts=!el.accept||el.accept.split(',').some(t=>/^(?:\.pdf|application\/(?:pdf|\*)|\*\/\*)$/i.test(t.trim()));
    // File pickers are frequently replaced after selection. Find the containing
    // field so a sibling preview can confirm the original upload.
-   let box=zone||el.parentElement;
+   let box=button&&nearby?group:zone||el.parentElement;
    for(let parent=box;parent&&parent!==root;parent=parent.parentElement){
     if(parent.querySelectorAll('input[type=file]').length!==1)break;
     if(parent.querySelector('.dz-message,[data-dropzone],[data-dz-name],[data-upload-preview]')&&
@@ -191,7 +199,7 @@
      box=parent;break;
     }
    }
-   const busy=!!box.closest('[aria-busy=true]')||!!box.querySelector('.dz-processing:not(.dz-complete)')||
+   const busy=button?.matches(':disabled,[aria-disabled=true]')||!!box.closest('[aria-busy=true]')||!!box.querySelector('.dz-processing:not(.dz-complete)')||
     [...box.querySelectorAll('[role=progressbar]')].some(visible);
    const existing=el.files.length>0||!!box.querySelector('.dz-success,[data-upload-complete=true]')||/\S+\.(pdf|docx?|rtf)\b/i.test(box.innerText);
    const limit=box.innerText.match(/(\d+(?:\.\d+)?)\s*(MB|KB)\b/i);
@@ -221,7 +229,7 @@
    if(row.el.getAttribute('aria-invalid')==='true'||row.box.querySelector('.dz-error,[data-upload-error=true]'))break;
    const progress=row.box.querySelector('.dz-processing:not(.dz-complete),[aria-busy=true],[role=progressbar]');
    if(progress&&visible(progress))continue;
-   const preview=[...row.box.querySelectorAll('[data-dz-name],[data-upload-preview],.file-name,[data-filename]')]
+   const preview=[...row.box.querySelectorAll('[data-dz-name],[data-upload-preview],.file-name,[data-filename],span,p,a')]
     .some(node=>visible(node)&&clean(node.innerText)===file.name);
    const completed=row.box.querySelector('.dz-success,[data-upload-complete=true]')||
     [...row.box.querySelectorAll('input[name*=url]:enabled')].some(input=>input.value);
@@ -230,5 +238,5 @@
   }
   throw Error('Check the résumé on the page. Could not verify selection.');
  }
- globalThis.einerControls={version:5,resumeScan,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:6,resumeScan,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

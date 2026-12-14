@@ -163,7 +163,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','zoho-form.js','workable-form.js','application-options.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>({...globalThis.einerGreenhouse?.scan(),
         hasPicker:window===window.top&&[...document.querySelectorAll('input[type=file]')].some(el=>
-          /resume|résumé|\bcv\b|curriculum vitae/i.test(el.name+' '+el.labels?.[0]?.textContent+' '+el.getAttribute('aria-label')+' '+el.getAttribute('aria-labelledby')))})});
+          /resume|résumé|\bcv\b|curriculum vitae/i.test(el.name+' '+el.labels?.[0]?.textContent+' '+el.getAttribute('aria-label')+' '+el.getAttribute('aria-labelledby')+' '+el.parentElement.parentElement?.querySelector('label')?.textContent))})});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
       const key=url=>{const parsed=new URL(url);parsed.hash='';return parsed.href;};
