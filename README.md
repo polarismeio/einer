@@ -107,6 +107,8 @@ On **My Experience**, check the imported history for omissions. Einer tidies rol
 
 Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.
 
+On Workday’s **Self Identify** step, Einer fills an empty Name with the selected profile’s full name and Date with today’s date in the browser’s local time zone. Employee ID stays untouched.
+
 Under **Profile → Application answers**, each profile defaults to Yes for age 18 or older, a high school diploma or GED, and U.S. work authorization. Choose No or Leave blank separately for each question. Einer matches these questions locally.
 
 For Workday screening, Einer answers **Yes** to the generic job-country and Spain work authorization questions and **2 weeks** for start availability. Sponsorship and U.S. work authorization follow the selected profile separately. Desired annual salary uses the profile compensation amount. Check the currency before submitting a local-currency form. Einer does not convert the USD amount.

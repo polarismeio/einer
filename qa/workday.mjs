@@ -663,6 +663,32 @@ async function run(){
   console.log('PASS: refreshed Workday preserves saved files and uploads once to the empty CV field only.');
   return;
  }
+ if(process.env.EINER_SELF_IDENTIFY_TEST){
+  await job.evaluate(()=>{
+   window.screening=true;
+   document.body.innerHTML=`<main><h2>Self Identify</h2>
+    <h3>Voluntary Self-Identification of Disability</h3><p>Expires 07/31/2029</p>
+    <div data-automation-id="formField-name"><label>Name*</label><input required></div>
+    <div data-automation-id="formField-employee"><label>Employee ID (if applicable)</label><input></div>
+    <div data-automation-id="formField-date"><label>Date*</label>
+     <input data-automation-id="dateSectionMonth-input" placeholder="MM" required>
+     <input data-automation-id="dateSectionDay-input" placeholder="DD" required>
+     <input data-automation-id="dateSectionYear-input" placeholder="YYYY" required>
+    </div><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>`;
+   window.addEventListener('click',event=>{
+    if(event.target.textContent!=='Save and Continue')return;
+    event.stopImmediatePropagation();
+    window.saved=[...document.querySelectorAll('main input')].map(el=>el.value);
+    document.querySelector('main').innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
+   },true);
+  });
+  const result=await apply(/Ready. Review your application|Self Identify: fill in/);
+  assert.match(result,/Ready/);
+  const today=await job.evaluate(()=>new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}));
+  assert.deepEqual(await job.evaluate(()=>window.saved),['Test Candidate','',...today.split('/')]);
+  console.log('PASS: Self Identify uses full name and local date, leaves employee ID empty and stops at Review.');
+  return;
+ }
  if(process.env.EINER_SCREENING_TEST){
   await job.evaluate(()=>{
    window.screening=true;
