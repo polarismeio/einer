@@ -36,7 +36,14 @@ try{
  document.addEventListener('click',event=>{
   window.clicks.push(event.target.innerText);
   if(event.target.innerText==='Apply')setTimeout(()=>document.body.insertAdjacentHTML('beforeend',${JSON.stringify(menu)}),450);
-  if(event.target.id==='manual')document.body.innerHTML='<input type="password"><button>Sign In</button>';
+  if(event.target.id==='manual'){
+   history.pushState({},'',location.pathname+'/apply/applyManually');
+   document.body.innerHTML='<input type="email"><input type="password"><button>Sign In</button><a id="register" data-automation-id="createAccountLink" href="#">Create Account</a>';
+  }
+  if(event.target.id==='register'){
+   event.preventDefault();
+   setTimeout(()=>document.body.innerHTML='<form><input type="email"><input type="password"><input type="password"><input type="checkbox"><button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button></form>',350);
+  }
  });
  </script>`;
  await job.route('**/*',r=>r.fulfill({contentType:'text/html',body}));
@@ -44,6 +51,15 @@ try{
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
+ await ui.evaluate(async()=>{
+  const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result);});
+  await new Promise(resolve=>{
+   const tx=db.transaction('profiles','readwrite');
+   tx.objectStore('profiles').put({id:'qa',name:'Test Candidate',email:'candidate@example.test'});
+   tx.oncomplete=resolve;
+  });
+  db.close();
+ });
  await job.bringToFront();await worker.evaluate(()=>chrome.action.openPopup());
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('Apply Manually'));
  assert.deepEqual(await job.evaluate(()=>window.clicks),[]);
@@ -52,9 +68,10 @@ try{
   if(!popup.document.querySelector('#submit-application').hidden)throw Error('Unexpected submit button');
   popup.document.querySelector('#apply').click();
  });
- await job.locator('input[type=password]').waitFor();
+ await job.waitForFunction(()=>document.querySelector('form input[type=email]')?.value==='candidate@example.test');
  await job.waitForTimeout(400);
- assert.deepEqual(await job.evaluate(()=>window.clicks),['Apply','Apply Manually']);
- assert.equal(await job.locator('input[type=password]').inputValue(),'');
- console.log('PASS: Workday popup opens the delayed manual application option and stops at sign-in.');
+ assert.deepEqual(await job.evaluate(()=>window.clicks),['Apply','Apply Manually','Create Account']);
+ assert.deepEqual(await job.locator('input[type=password]').evaluateAll(nodes=>nodes.map(el=>el.value)),['','']);
+ assert.equal(await job.locator('input[type=checkbox]').isChecked(),false);
+ console.log('PASS: Workday popup opens registration after Apply Manually, fills the profile email and leaves password, consent and submission untouched.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

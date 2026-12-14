@@ -86,7 +86,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       if(workdayPosting(currentUrl)){
         $('enable-form').hidden=true;
-        $('form-status').textContent=workdayStatus||'Apply opens Workday and selects Apply Manually.';
+        $('form-status').textContent=workdayStatus||'Apply selects Apply Manually and opens Workday registration.';
         $('submit-status').textContent='';
         onScan([]);render();return;
       }
@@ -144,7 +144,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       onApply();filling=true;updateButton();
       $('form-status').textContent='Opening Workday…';
       try{
-        const reply=await chrome.runtime.sendMessage({type:'einer-workday-apply',tabId:getTabId(),url:currentUrl});
+        const reply=await chrome.runtime.sendMessage({type:'einer-workday-apply',tabId:getTabId(),url:currentUrl,profileId:selected()?.id});
         if(version===generation)workdayStatus=reply?.status||reply?.error||'Continue on Workday.';
       }catch{
         if(version===generation)workdayStatus='Check the Workday page and try again.';

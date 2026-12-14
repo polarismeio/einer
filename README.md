@@ -79,7 +79,7 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 ## Workday navigation
 
-On a hosted `*.myworkdayjobs.com` job posting, click **Apply** in Einer. It opens Workday’s **Apply** menu and selects **Apply Manually**. If the menu is open, Einer goes straight to the manual option. Continue sign-in, registration and the rest of the application on Workday. This action does not require a saved profile or download permission.
+On a hosted `*.myworkdayjobs.com` job posting, click **Apply** in Einer. It opens Workday’s **Apply** menu and selects **Apply Manually**. If the menu is open, Einer goes straight to the manual option. When Workday offers **Create Account**, Einer opens registration and fills a blank email field from the selected profile. Without a selected profile, enter the address on Workday. Review the email, choose a password, review any terms and complete registration and email verification yourself. If already signed in, continue on the application form.
 
 Run `node qa/workday.mjs` after building to test the popup and a delayed menu in an offline Chromium fixture.
 

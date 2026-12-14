@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workdayPosting} from '../extension/workday.js';
+import {workdayPosting,workdayRegistrationRoute} from '../extension/workday.js';
 
 const job='https://dentsuaegis.wd3.myworkdayjobs.com/en-US/dan_global/job/Barcelona/Software-Developer_R1138518-1';
 test('Workday navigation keeps the same posting through the menu',()=>{
@@ -13,4 +13,14 @@ test('does not activate on external sites, sign-in pages or job listings',()=>{
  for(const url of ['https://example.com/job/role','https://tenant.myworkdayjobs.com.example.com/job/role',
    'https://tenant.myworkdayjobs.com/en-US/site/login','https://tenant.myworkdayjobs.com/en-US/site?q=software',job.replace('https:','http:')])
    assert.equal(workdayPosting(url),'');
+});
+
+test('registration is restricted to the same tenant and job or career site',()=>{
+ const site=job.split('/job/')[0];
+ assert(workdayRegistrationRoute(job,job+'/apply/applyManually'));
+ assert(workdayRegistrationRoute(job,site+'/login?redirect=apply'));
+ assert(workdayRegistrationRoute(job,site+'/createAccount'));
+ assert(!workdayRegistrationRoute(job,site+'/other/login'));
+ assert(!workdayRegistrationRoute(job,job+'-other/apply/applyManually'));
+ assert(!workdayRegistrationRoute(job,site.replace('dentsuaegis','other')+'/login'));
 });
