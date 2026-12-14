@@ -74,13 +74,59 @@ function screeningAnswer(label,answers={}){
  return /^[1-9]\d{0,8}$/.test(amount)?{value:amount,key:'annualSalary',local}:null;
 }
 
+// Imported schools may appear in a different order or with a shortened campus name.
+function schoolName(name){
+ return company(name).replace(/^uc (berkeley|davis|san diego|los angeles|irvine|riverside|santa barbara|santa cruz|merced|san francisco)$/,'university of california $1')
+  .replace(/^university of california at /,'university of california ');
+}
+export function educationMatches(fields,schools=[]){
+ const rows=new Map(),result=new Map(),blank=[],candidates=new Map();
+ for(const field of fields.filter(f=>f.section==='education')){
+  if(!rows.has(field.index))rows.set(field.index,[]);
+  rows.get(field.index).push(field);
+ }
+ for(const [index,row] of rows){
+  if(row.some(f=>f.duplicate))continue;
+  const names=row.filter(f=>/^(school|university|institution)/i.test(f.label));
+  if(names.length>1)continue;
+  if(!row.some(f=>f.value)){blank.push(index);continue;}
+  const school=schoolName(names[0]?.value);
+  const value=re=>row.find(f=>re.test(f.label))?.value;
+  const dates=[[value(/^from|first year/i),'startDate'],[value(/^to\b|last year|graduation/i),'endDate']];
+  const major=value(/^field of study/i);
+  if(!school&&!major&&!dates.some(([v])=>v))continue;
+  candidates.set(index,schools.filter(entry=>{
+   const name=schoolName(entry.institution);
+   if(school&&school!==name&&!(school==='university of california'&&name.startsWith(school+' ')))return false;
+   if(major&&entry.fieldOfStudy&&company(major)!==company(entry.fieldOfStudy))return false;
+   return dates.every(([v,key])=>!v||!entry[key]||parseDate(v)?.year===parseDate(entry[key])?.year);
+  }));
+ }
+ // Resolve unique rows first. Never use the same degree for two imported rows.
+ const used=new Set();
+ while(candidates.size){
+  const singles=[...candidates].filter(([,list])=>list.length===1);
+  const unique=singles.filter(([,list])=>singles.filter(([,other])=>other[0]===list[0]).length===1);
+  if(!unique.length)break;
+  for(const [index,[entry]] of unique){
+   result.set(index,entry);
+   used.add(entry);
+   candidates.delete(index);
+  }
+  for(const [index,list] of candidates)candidates.set(index,list.filter(entry=>!used.has(entry)));
+ }
+ const remaining=schools.filter(entry=>!used.has(entry)&&![...candidates.values()].some(list=>list.includes(entry)));
+ if(blank.length===remaining.length)blank.forEach((index,i)=>result.set(index,remaining[i]));
+ return result;
+}
+
 export function standardAnswer(field,profile,context={}){
  const label=field.label.toLowerCase().replace(/[’]/g,"'").replace(/\s*\((?:optional|required)\)/g,'').trim();
  const text=value=>value?{value}:null;
  if(field.type==='checkbox'&&requiredAgreement(field.label))return {check:true};
  if(field.section==='work')return null;
  if(field.section==='education'){
-  const school=profile.education?.[field.index];
+  const school=context.education?.get(field.index);
   if(!school)return null;
   if(/^(school|university|institution)/.test(label))return text(school.institution);
   if(label==='degree')return school.degree?{value:school.degree,key:'degree'}:null;

@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');
 // Legacy popup harness only. The shipped extension uses the side panel.
-if(!process.env.EINER_IMPORT_TEST&&!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
+if(!process.env.EINER_EDU_TEST&&!process.env.EINER_IMPORT_TEST&&!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
@@ -340,6 +340,70 @@ async function run(){
   assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,1);
   console.log('PASS: reused identical PDF bytes in a new tab without session state, generation or another download.');
   console.log('PASS: generated PDF before Apply, used Autofill with Resume, and reached Review without another upload.');
+  return;
+ }
+ if(process.env.EINER_EDU_TEST){
+  await ui.evaluate(async()=>{
+   const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});
+   const tx=db.transaction('profiles','readwrite'),store=tx.objectStore('profiles');
+   const read=store.get('qa');
+   read.onsuccess=()=>store.put({...read.result,education:[{institution:'UC Berkeley',degree:'M.S. Computer Science'}]});
+   await new Promise(resolve=>tx.oncomplete=resolve);db.close();
+  });
+  await job.evaluate(()=>{
+   window.screening=true;
+   document.body.innerHTML=`<main><h2>My Experience</h2>
+    <section><h3>Education 1</h3>
+    <div data-automation-id="formField-school"><label>School or University*</label><input value="Example University"></div>
+    <div data-automation-id="formField-degree"><label>Degree*</label><button aria-haspopup="listbox">Bachelor's Degree</button></div></section>
+    <section><h3>Education 2</h3><button id="delete">Delete</button>
+    <div data-automation-id="formField-school"><label>School or University*</label><input value="University of California"></div>
+    <div data-automation-id="formField-degree"><label>Degree*</label><button aria-invalid="true" aria-haspopup="listbox" data-choices="Bachelor's Degree|Master's Degree|Doctorate">Select One</button>
+     <span data-automation-id="errorMessage">Error: The field Degree is required and must have a value.</span></div></section>
+    <button data-automation-id="pageFooterNextButton">Save and Continue</button></main>`;
+   document.addEventListener('click',e=>{
+    if(e.target.getAttribute('role')==='option'){
+     document.querySelector('[aria-invalid]').removeAttribute('aria-invalid');
+     document.querySelector('[data-automation-id=errorMessage]').remove();
+    }
+    if(e.target.textContent==='Save and Continue')window.saved=true;
+   });
+  });
+  if(process.env.EINER_DUPLICATE)await job.evaluate(()=>{
+   document.querySelector('input').value='University of California, Berkeley';
+   document.querySelector('#delete').onclick=()=>document.querySelectorAll('section')[1].remove();
+  });
+  await job.bringToFront();
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
+  }),null,{polling:100,timeout:12000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  if(process.env.EINER_DUPLICATE){
+   const waitButton=()=>ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+    const d=v.document;
+    return d.body?.classList.contains('einer-panel')&&d.querySelector('.remove-duplicate:enabled')&&d.querySelector('#form-status').textContent.includes('Education 2');
+   }),null,{polling:100,timeout:15000});
+   const remove=()=>ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('.remove-duplicate')?.click());
+   await waitButton();
+   assert.deepEqual(await value('Degree'),["Bachelor's Degree",'Select One']);
+   await job.locator('section:last-of-type button[aria-haspopup]').evaluate(el=>el.textContent="Master's Degree");
+   await remove();
+   await job.waitForTimeout(500);
+   assert.equal(await job.locator('section').count(),2);
+   await job.locator('section:last-of-type button[aria-haspopup]').evaluate(el=>el.textContent='Select One');
+   await waitButton();await remove();
+   await job.waitForFunction(()=>document.querySelectorAll('section').length===1,null,{timeout:5000});
+   assert.deepEqual(await value('Degree'),["Bachelor's Degree"]);
+   assert.deepEqual(await value('School or University'),['University of California, Berkeley']);
+   console.log('PASS: duplicate row required a click, was rechecked and removed without affecting Education 1.');
+   return;
+  }
+  await job.waitForFunction(()=>window.saved,null,{timeout:25000});
+  assert.deepEqual(await value('Degree'),["Bachelor's Degree","Master's Degree"]);
+  assert.deepEqual(await value('School or University'),['Example University','University of California']);
+  console.log('PASS: Education 2 matched the saved UC Berkeley degree without changing Education 1.');
   return;
  }
  if(process.env.EINER_INFO_TEST){

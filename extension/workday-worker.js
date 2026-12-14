@@ -9,7 +9,7 @@ import {localResume,waitForDownload,workdayResumeKey} from './local-resume.js';
 import {safeName,checkTailoredFile} from './tailored-file.js';
 import {workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
-import {standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
+import {educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
 import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-input.js';
 
 const pending=new Set();
@@ -134,7 +134,8 @@ async function questionAnswers(fields,profile,job){
 
 async function fillStep(tabId,profile,job,context,scan,progress){
  const schools=Math.min(profile.education?.length||0,5);
- while(scan.sections.education&&scan.sections.education.count<schools){
+ const educationCount=()=>Math.max(scan.sections.education.count,new Set(scan.fields.filter(f=>f.section==='education').map(f=>f.index)).size);
+ while(scan.sections.education&&educationCount()<schools){
   if(!await page(tabId,'add','education'))break;
   scan=await page(tabId,'scan');
  }
@@ -143,6 +144,7 @@ async function fillStep(tabId,profile,job,context,scan,progress){
  const information=/^my information$/i.test(scan.step);
  const done=new Set();
  const apply=async fields=>{
+  context.education=educationMatches(scan.fields,profile.education);
   for(const field of fields){
    if(done.has(field.id)||field.unavailable||field.type==='file'||(field.value&&!useDefaults))continue;
    const instruction=standardAnswer(field,profile,context);
@@ -161,13 +163,13 @@ async function fillStep(tabId,profile,job,context,scan,progress){
  if(information)context.country=scan.fields.find(f=>/^country$/i.test(f.label))?.value;
  await apply(scan.fields);
  scan=await page(tabId,'scan');
- if(information&&scan.fields.some(f=>f.required&&!f.value)){
+ if(scan.fields.some(f=>(information||f.section==='education')&&f.required&&!f.value)){
   // Workday can mount a new set of controls after a selection or account creation.
   const step=scan.step;
   scan=await settledForm(()=>page(tabId,'scan'));
   if(scan.step!==step)throw Error('Workday changed steps. Check the current page and press Apply again.');
   done.clear();
-  await apply(scan.fields.filter(f=>!f.value&&f.required));
+  await apply(scan.fields.filter(f=>(information||f.section==='education')&&!f.value&&f.required));
   scan=await page(tabId,'scan');
  }
  for(const answer of await questionAnswers(scan.fields.filter(f=>!done.has(f.id)),profile,job)){
@@ -231,7 +233,7 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
    if(!scan.fields.some(f=>f.section==='work'&&f.value))
     resumeNote+=' Work history is empty. Check My Experience before submitting.';
   }
-  const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.section==='work'?`Work Experience ${f.index+1} · ${f.label}`:f.label);
+  const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.section==='work'?`Work Experience ${f.index+1} · ${f.label}`:f.section==='education'?`Education ${f.index+1} · ${f.label}`:f.label);
   if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;
   const signature=scan.signature;
   await record('Saving '+step+'…',true);

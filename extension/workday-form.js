@@ -331,15 +331,57 @@
   return result;
  }
 
+ // A school-only row after a completed qualification may be an import artifact.
+ // Offer the site's own Delete button only for that specific numbered group.
+ function duplicateSchool(field,items){
+  if(field.section!=='education'||!field.index||plain(field.label)!=='degree'||field.value||!field.required)return null;
+  const rows=items.filter(f=>f.section==='education');
+  const row=rows.filter(f=>f.index===field.index);
+  const school=f=>/^(school|university|institution)/i.test(f.label);
+  const name=row.find(school)?.value;
+  if(!name||row.filter(f=>f.value).length!==1)return null;
+  const normalized=value=>plain(value).replace(/^uc (berkeley|davis|san diego|irvine|los angeles)$/,'university of california $1').replace(/[, -]+/g,' ');
+  const first=rows.find(f=>f.index<field.index&&school(f)&&
+   (normalized(f.value)===normalized(name)||normalized(name)==='university of california'&&normalized(f.value).startsWith('university of california '))&&
+   rows.some(d=>d.index===f.index&&plain(d.label)==='degree'&&d.value&&!d.invalid));
+  if(!first)return null;
+  const box=document.querySelector('[data-einer-field="'+CSS.escape(field.id)+'"]');
+  for(let node=box?.parentElement;node&&node!==document.body;node=node.parentElement){
+   const heading=sectionKind(headingOf(node));
+   if(heading?.section!=='education'||heading.number!==field.index+1)continue;
+   if(rows.some(f=>f.index!==field.index&&node.querySelector('[data-einer-field="'+CSS.escape(f.id)+'"]')))return null;
+   const buttons=shown('button,[role="button"],a',node).filter(el=>
+    !el.matches(':disabled,[aria-disabled="true"]')&&/^(delete|remove)( education( \d+)?)?$/.test(plain(el.innerText||el.getAttribute('aria-label'))));
+   const button=buttons.length===1?buttons[0]:null;
+   const partial=shown('textarea,input:not([type="hidden"])',node).some(el=>
+    !el.matches('[type="radio"],[type="checkbox"]')&&clean(el.value)&&!el.closest('[data-einer-field="'+row.find(school).id+'"]'));
+   if(partial)return null;
+   return {button,info:{id:field.id,index:field.index,name,first:first.index,removable:!!button}};
+  }
+  return null;
+ }
+
+ function removeDuplicate(expected){
+  const items=fields(),field=items.find(f=>f.id===expected.id);
+  const current=field&&duplicateSchool(field,items);
+  if(!current?.button||Object.keys(current.info).some(key=>current.info[key]!==expected[key]))return false;
+  current.button.click();
+  return true;
+ }
+
  function scan(){
   const step=clean(shown('[data-automation-id="progressBarActiveStep"]')[0]?.innerText.replace(/(current )?step \d+ of \d+/i,''))||
    clean(shown('main h2,h2')[0]?.innerText);
   const next=shown(nextSelector)[0];
   const items=fields();
+  for(const item of items){
+   const duplicate=duplicateSchool(item,items);
+   if(duplicate)item.duplicate=duplicate.info;
+  }
   const checklist=items.filter(f=>f.required&&f.label).map(f=>{
    const section={work:'Work experience',education:'Education',website:'Website'}[f.section];
    const label=section?section+' '+(f.index+1)+' · '+f.label:f.label;
-   return {label,complete:!!f.value&&!f.invalid};
+   return {label,complete:!!f.value&&!f.invalid,...(f.duplicate&&{duplicate:f.duplicate})};
   });
   const resumeId=items.some(f=>f.type==='file')?resumeTarget()?.key:null;
   const loading=(!items.length&&!/^review/i.test(step)&&!ready()&&!Object.keys(sections()).length)||!!shown('main [aria-busy="true"],[data-automation-id="loadingIndicator"],[data-automation-id="file-upload-progress"]').length;
@@ -569,5 +611,5 @@
   await click(filter||button);return true;
  }
 
- globalThis.einerWorkdayForm={use,accountArea,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,importStatus,importResume,continueImport,next,ready,submit};
+ globalThis.einerWorkdayForm={use,accountArea,removeDuplicate,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,importStatus,importResume,continueImport,next,ready,submit};
 })();
