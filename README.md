@@ -77,6 +77,12 @@ Company identification uses the saved job URL, supported recruiting-platform ten
 
 Run `node qa/application-history.mjs` with the Playwright setup above to verify the Application tab, profile attribution, refresh/errors, company navigation, stale responses, floating expansion, and sign-out. The test uses fixture records and does not write to Notion.
 
+## Workday navigation
+
+On a hosted `*.myworkdayjobs.com` job posting, click **Apply** in Einer. It opens Workday’s **Apply** menu and selects **Apply Manually**. If the menu is open, Einer goes straight to the manual option. Continue sign-in, registration and the rest of the application on Workday. This action does not require a saved profile or download permission.
+
+Run `node qa/workday.mjs` after building to test the popup and a delayed menu in an offline Chromium fixture.
+
 ## Ashby autofill
 
 From **Overview** or **Application** on a hosted `jobs.ashbyhq.com` posting, select an Einer profile and click **Apply** once. From Overview, Einer reads the posting, opens the matching Application link in the same browser tab, and checks the employer and job title before filling. Opening a posting alone never starts Apply. The extension uses Ashby’s structured job description, the saved profile, and the same Astra services used for Greenhouse. It can select a matching city, fill contact details and supported questions, and select a tailored PDF in the dedicated résumé field. The separate résumé parser and cover letter are left alone.

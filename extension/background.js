@@ -1,3 +1,4 @@
+import './workday-worker.js';
 import './tailoring-worker.js';
 import './auto-open-worker.js';
 import './verification-worker.js';
