@@ -217,12 +217,24 @@ async function run(){
   await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
   const runStep=async (saved,extraFirst=false)=>{
    await job.reload();
+   await worker.evaluate(async()=>{
+    const [tab]=await chrome.tabs.query({url:'https://dentsuaegis.wd3.myworkdayjobs.com/*'});
+    await chrome.storage.session.set({['workday:'+tab.id]:{posting:tab.url.split('?')[0],profileId:'qa',busy:true,status:'Filling…',expires:Date.now()+240000}});
+   });
    await job.evaluate(({saved,extraFirst})=>{
     window.screening=true;
     const resume='<div data-automation-id="formField-resume"><label>Résumé/CV*</label><input id="cv" type="file"><div class="uploaded">'+saved+'</div></div>';
     const extra='<div data-automation-id="formField-additionalAttachments"><label>Additional Attachments</label><input id="extra" type="file"></div>';
     document.body.insertAdjacentHTML('beforeend','<main><h2>My Experience</h2>'+(extraFirst?extra+resume:resume+extra)+'<button data-automation-id="pageFooterNextButton">Save and Continue</button></main>');
     window.uploads=[];
+    document.querySelector('main').insertAdjacentHTML('afterbegin',`
+     <div data-automation-id="formField-name"><label>Given Name(s)*</label><input id="given" value="Saved name"></div>
+     <div data-automation-id="formField-country"><label>Country*</label><button aria-haspopup="listbox" data-choices="Germany|Spain">Spain</button></div>
+     <div data-automation-id="formField-city"><label>City*</label><input id="city"></div>
+     <div data-automation-id="formField-last"><label>Family Name*</label><input id="last"></div>`);
+    window.fieldEdits=[];
+    document.addEventListener('input',e=>window.fieldEdits.push(e.target.id));
+    document.addEventListener('click',e=>{if(e.target.matches('[aria-haspopup]'))window.fieldEdits.push('country');});
     document.addEventListener('change',e=>{if(e.target.type==='file')window.uploads.push(e.target.id);});
     document.addEventListener('click',e=>{
      if(e.target.textContent==='Save and Continue')document.querySelector('main').innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
@@ -232,10 +244,14 @@ async function run(){
     const d=v.document;
     return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa'&&d.querySelector('#form-fields')?.textContent.includes('Résumé');
    }),null,{polling:100,timeout:12000});
+   await job.evaluate(()=>setTimeout(()=>document.querySelector('#city').value='Restored city',240));
    await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
    await job.waitForFunction(()=>window.uploads.includes('extra')||document.querySelector('h2').innerText==='Review',null,{timeout:25000});
    const uploads=await job.evaluate(()=>window.uploads);
    assert.deepEqual(uploads,saved?[]:['cv']);
+   const edits=await job.evaluate(()=>window.fieldEdits);
+   assert(edits.includes('last'));
+   assert(!edits.some(id=>['country','given','city'].includes(id)),JSON.stringify(edits));
    await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#submit-application').disabled),null,{polling:100,timeout:12000});
   };
   await runStep('<div data-automation-id="file-upload-item-name">Test Candidate.pdf</div>');

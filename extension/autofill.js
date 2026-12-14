@@ -110,9 +110,14 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const state=savedState?.expires>Date.now()&&workdayRegistrationRoute(savedState.posting,tab.url)?savedState:null;
       workday=!!(workdayEntry(currentUrl)||state);
       workdayBusy=!!state?.busy;
+      if(workdayBusy){
+        const live=await chrome.runtime.sendMessage({type:'einer-workday-status',tabId:tab.id});
+        if(version!==generation||!hasAccess())return;
+        workdayBusy=!!live?.running;
+      }
       if(workday){
         $('enable-form').hidden=true;
-        $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
+        $('form-status').textContent=state?.busy&&!workdayBusy?'Interrupted. Press Apply to check the page and continue.':state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
         $('submit-status').textContent='';
         const page=await workdayPage(tab.id);
         if(version!==generation||!hasAccess())return;

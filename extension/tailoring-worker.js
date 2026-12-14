@@ -1,3 +1,4 @@
+import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
 import {buildValues} from './field-values.js';
 import {openAshbyApplication} from './ashby-navigation.js';
@@ -44,7 +45,14 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(!result?.result||result.result.url!==url||result.result.documentKey!==request.documentKey)throw Error('The application changed. Press Apply again.');
     return result.result;
    };
-   const initial=await check();
+   await record({status:'running',message:'Checking current application fields…'});
+   const initial=await settledForm(async()=>{
+    const resume=await check();
+    const [form]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
+    return {...resume,loading:resume.uploading,controls:form.result.fields};
+   });
+   request={...request,values:buildValues(selected,initial.controls)};
+   const keepResume=initial.attached||initial.fields.some(f=>f.filename);
    // Read the posting before editing the form. A missing upload field or
    // incomplete posting should only disable the resume part of Apply.
    let job,resumeError;
@@ -54,17 +62,16 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>{try{return {job:globalThis.einerJobDescription.capture()};}catch(error){return {error:error.message};}}});
     if(capture?.result?.error)throw Error(capture.result.error);
     job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
-    if(initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
-    if(initial.fields[0].filename)throw Error('A resume is already attached. Remove it on the page before generating a replacement.');
-    if(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']}))throw Error('Allow downloads to save the generated resume locally.');
+    if(!keepResume&&initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
+    if(!keepResume&&(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']})))throw Error('Allow downloads to save the generated resume locally.');
    }catch(error){resumeError=error;}
    await check();
    // Astra runs generation independently. Handle early rejection immediately
    // and defer its result until the browser has finished filling fields.
-   const generation=resumeError?Promise.resolve({error:resumeError}):
+   const generation=keepResume?null:resumeError?Promise.resolve({error:resumeError}):
     tailoringRequest('',{...job,profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
      .then(task=>({task}),error=>({error}));
-   await record({status:'running',message:resumeError?'Filling application fields…':'Filling fields and preparing resume…'});
+   await record({status:'running',message:keepResume||resumeError?'Filling application fields…':'Filling fields and preparing resume…'});
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
    let questionWarning='',payRequest;
@@ -147,7 +154,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     chrome.windows.onFocusChanged.removeListener(focusChanged);
     chrome.runtime.onMessage.removeListener(guard);
    }
-   await check();
+   const live=await check();
+   if(keepResume||live.attached||live.fields.some(f=>f.filename)){
+    if(!live.attached&&!live.fields.some(f=>f.filename))throw Error('The résumé was removed. Check the form and press Apply again.');
+    await record({status:'complete',message:'Existing résumé kept. Review the application.'+questionWarning});
+    return filled;
+   }
    await record({status:'running',message:'Checking resume status…'});
    const {task,error}=await generation;
    await check();
@@ -176,7 +188,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const current=await check();
    const field=current.fields[0],original=initial.fields[0];
    const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
-   if(current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
+   if(current.attached||current.uploading||current.fields.length!==1||field.filename||(field.id!==original.id&&!sameWidget))throw Error('The resume field changed or now contains a file. The generated PDF is saved in Downloads/Einer.');
    await record({status:'running',message:'Attaching PDF to application…'});
    const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
     try{

@@ -1,3 +1,4 @@
+import {settledForm} from './form-progress.js';
 // Runs a Workday application from the posting to its Review page. It stops at
 // anything only the applicant can do, and never presses Submit.
 import './vendor/phone.js';
@@ -116,7 +117,7 @@ async function verifyByEmail({tabId,posting,email,since,record}){
 
 // Choice questions and written answers use the same saved answers as other sites.
 async function questionAnswers(fields,profile,job){
- const open=fields.filter(f=>!f.section&&!f.value&&!['file','date','checkbox'].includes(f.type)).map(f=>({
+ const open=fields.filter(f=>!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox'].includes(f.type)).map(f=>({
   id:f.id,label:f.label,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
   freeText:f.type==='text',choiceControl:f.type!=='text'
  }));
@@ -126,19 +127,22 @@ async function questionAnswers(fields,profile,job){
  return answers.map(answer=>({id:answer.id,instruction:{value:answer.value,key:mapping.get(answer.label)||category(answer.label)}}));
 }
 
-async function fillStep(tabId,profile,job,context,progress){
- let scan=await page(tabId,'scan');
+async function fillStep(tabId,profile,job,context,scan,progress){
  for(const [section,entries] of [['work',profile.workHistory?.slice(0,10)],['education',profile.education?.slice(0,5)]]){
   while(entries&&scan.sections[section]&&scan.sections[section].count<entries.length){
    if(!await page(tabId,'add',section))break;
    scan=await page(tabId,'scan');
   }
  }
+ // Only a fresh application with no restored answers may replace site defaults.
+ const useDefaults=context.fresh&&!scan.fields.some(f=>f.value&&!/^(country|country phone code|phone country code|phone device type)$/i.test(f.label));
  const done=new Set();
  const apply=async fields=>{
   for(const field of fields){
-   const instruction=!done.has(field.id)&&standardAnswer(field,profile,context);
-   if(!instruction)continue;
+   if(done.has(field.id)||field.unavailable||field.type==='file'||(field.value&&!useDefaults))continue;
+   const instruction=standardAnswer(field,profile,context);
+   if(!instruction||field.value&&(!instruction.replace||field.value===instruction.value))continue;
+   if(field.value)instruction.defaultValue=field.value;
    done.add(field.id);
    await progress();
    const result=await page(tabId,'fill',field.id,instruction);
@@ -158,20 +162,25 @@ async function fillStep(tabId,profile,job,context,progress){
  }
 }
 
-async function fillApplication({tabId,posting,profile,job,record}){
- const context={employer:[job?.company,new URL(posting).hostname.split('.')[0]].filter(Boolean)};
+async function fillApplication({tabId,posting,profile,job,record,fresh=false}){
+ const context={fresh,employer:[job?.company,new URL(posting).hostname.split('.')[0]].filter(Boolean)};
  let generation,resumeNote='';
  for(let count=0;count<9;count++){
   await requireAccess();
   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
-  let scan=await page(tabId,'scan');
+  await record('Checking current application fields…',true);
+  let scan=await settledForm(async()=>{
+   const current=await page(tabId,'scan');
+   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and retry.');
+   return current;
+  });
   if(scan.review){
    const currency=context.checkCurrency?' Check the salary currency. Einer used your USD amount without conversion.':'';
    return 'Ready. Review your application, then press Submit.'+currency+resumeNote;
   }
   const step=scan.step||'This step';
   await record(`Filling ${step}…`,true);
-  await fillStep(tabId,profile,job,context,()=>record(`Filling ${step}…`,true));
+  await fillStep(tabId,profile,job,context,scan,()=>record(`Filling ${step}…`,true));
   scan=await page(tabId,'scan');
   if(scan.resumeId){
    try{
@@ -186,7 +195,7 @@ async function fillApplication({tabId,posting,profile,job,record}){
    }
    scan=await page(tabId,'scan');
   }
-  const missing=scan.fields.filter(f=>f.required&&!f.value).map(f=>f.label);
+  const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.label);
   if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;
   const signature=scan.signature;
   await record('Saving '+step+'…',true);
@@ -237,6 +246,14 @@ async function start({tabId,url,profileId}){
   const profile=profileId&&(await cachedProfiles()).find(item=>item.id===profileId);
   if(!profile)throw Error('Choose a saved profile first.');
   const email=profile.email?.trim()||'';
+  const currentTab=await chrome.tabs.get(tabId);
+  if(!currentTab.active||!workdayRegistrationRoute(posting,currentTab.url))throw Error('Return to the application and try again.');
+  const screenNow=currentTab.status==='complete'?await page(tabId,'gate'):'loading';
+  if(screenNow==='submitted')return await finish('Application submitted.');
+  if(screenNow==='application'){
+   const job=await jobFor(tabId,posting,url);
+   return await finish(await fillApplication({tabId,posting,profile,job,record}));
+  }
   let account=await workdayAccount(posting,email);
   const password=account?.password||newPassword();
   const job=await jobFor(tabId,posting,url);
@@ -255,7 +272,8 @@ async function start({tabId,url,profileId}){
     let action;
     try{
      screen=await page(tabId,'gate');
-     if(screen==='application')return await finish(await fillApplication({tabId,posting,profile,job,record}));
+     if(screen==='submitted')return await finish('Application submitted.');
+     if(screen==='application')return await finish(await fillApplication({tabId,posting,profile,job,record,fresh:!prior&&!!workdayPosting(url)}));
      // Workday asks for verification in words, or only by refusing the sign-in.
      if(screen==='verify'||screen==='signin'&&signedIn&&!verified&&Date.now()-signedAt>8000){
       const manual='Open the verification link Workday emailed you, then return to the job posting and press Apply again.';
@@ -363,6 +381,10 @@ async function submit({tabId,url}){
 }
 
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(sender.url===chrome.runtime.getURL('popup.html')&&message?.type==='einer-workday-status'){
+  reply({running:pending.has(message.tabId)});
+  return;
+ }
  if(sender.url===chrome.runtime.getURL('popup.html')&&message?.type==='einer-workday-submit'){
   submit(message).then(status=>reply({status}),error=>reply({error:error.message}));return true;
  }
