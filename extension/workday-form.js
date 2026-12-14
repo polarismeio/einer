@@ -128,6 +128,11 @@
  function gate(){
   const passwords=shown('input[type="password"]',accountArea());
   if(passwords.length>=2)return shown('[data-automation-id="errorMessage"],[role="alert"]').some(el=>/already (exists|in use|registered)/i.test(el.innerText))?'exists':'register';
+  // The same autofill URL can mount registration over a still-visible upload.
+  // Wait for both password inputs before treating a partial form as sign-in.
+  const creating=shown('h1,h2,h3,[role="heading"],[data-automation-id="createAccountSubmitButton"]').some(el=>
+   !el.closest('a,[role="link"]')&&plain(el.innerText)==='create account');
+  if(creating&&!shown('[data-automation-id="createAccountLink"]').length)return 'mounting';
   if(!passwords.length&&shown('[data-automation-id="applyManually"]').length)return 'other';
   const text=clean(document.body?.innerText);
   if(/verify your (account|email)|verification (email|link) (has been )?sent|sent (you )?(an? )?(account )?verification|check your email to (verify|activate)/i.test(text))return 'verify';
@@ -135,6 +140,7 @@
   if(accountArea()!==document||shown('[data-automation-id="createAccountLink"]').length||
      shown('button,a,[role="button"]').some(el=>/^sign in with e-?mail( address)?$/.test(plain(el.innerText))))return 'other';
   if(importArea())return 'import';
+  if(shown('[data-automation-id="applicationForm"][aria-busy="true"]').length)return 'mounting';
   // The account screens have a progress bar too, so only the step footer counts.
   if(shown(nextSelector).length)return 'application';
   // A posting can thank candidates in its description before they even apply.
@@ -607,6 +613,7 @@
   return choices.length===1?choices[0]:null;
  }
  function importStatus(){
+  if(gate()!=='import')return null;
   const area=importArea();
   if(!area)return null;
   const files=all('input[type="file"]',area);
