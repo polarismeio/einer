@@ -147,8 +147,8 @@ function fixture(){
  if(location.pathname.endsWith('/login'))document.body.innerHTML='<div data-automation-id="progressBar"></div><button>Sign in with Google</button><button id="email">Sign in with Email</button>';
 }
 
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
-try{
+const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:!process.env.EINER_HEADED,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
+async function run(){
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
  const origin='https://dentsuaegis.wd3.myworkdayjobs.com';
@@ -156,7 +156,7 @@ try{
  const posting=JSON.stringify({'@type':'JobPosting',title:'Software Developer',hiringOrganization:{name:'Dentsu'},description:'Build and maintain web services for our clients. '.repeat(5)});
  const body=`<!doctype html><script type="application/ld+json">${posting}</script><body><h1>Software Developer</h1><button data-automation-id="jobPostingApplyButton">Apply</button></body>`;
  await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:new URL(r.request().url()).pathname.includes('/job/')?body:'<!doctype html><body></body>'}));
- await job.addInitScript(`addEventListener('DOMContentLoaded',${fixture})`);
+ if(!process.env.EINER_PANEL_TEST)await job.addInitScript(`addEventListener('DOMContentLoaded',${fixture})`);
  await job.goto(url);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
@@ -208,6 +208,40 @@ try{
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
+ if(process.env.EINER_PANEL_TEST){
+  await job.route('**/apply/applyManually',r=>r.fulfill({contentType:'text/html',body:'<main><h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button></main>'}));
+  await job.evaluate(()=>{
+   document.body.innerHTML='<main><h2>My Information</h2><div data-automation-id="formField-city"><label for="city">City*</label><input id="city" type="text" required></div><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
+   window.addEventListener('click',event=>{
+    if(event.target.textContent!=='Save and Continue')return;
+    event.stopImmediatePropagation();
+    sessionStorage.setItem('city',document.querySelector('#city').value);
+    location.assign(location.pathname+'/apply/applyManually');
+   },true);
+  });
+  await job.bringToFront();
+  await openPopup();
+  await ui.waitForFunction(()=>{const d=chrome.extension.getViews({type:'popup'})[0]?.document;return d&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';});
+  const cdp=await c.newCDPSession(ui);
+  const targets=(await cdp.send('Target.getTargets')).targetInfos;
+  const current=(await cdp.send('Target.getTargetInfo')).targetInfo.targetId;
+  const popup=targets.find(t=>t.url===ui.url()&&t.targetId!==current);
+  const {sessionId}=await cdp.send('Target.attachToTarget',{targetId:popup.targetId});
+  await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:"document.querySelector('#apply').click()",userGesture:true}})});
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('workday-panel')&&v.document.querySelector('#form-status').textContent.includes('My Information')),null,{polling:100,timeout:15000});
+  const panel=()=>worker.evaluate(async()=>(await chrome.runtime.getContexts({contextTypes:['SIDE_PANEL']}))[0]?.documentId);
+  const initial=await panel();
+  assert(initial);
+  await job.waitForURL('**/apply/applyManually',{timeout:30000});
+  assert.equal(await job.evaluate(()=>sessionStorage.getItem('city')),'Berlin');
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('workday-panel')&&v.document.querySelector('#form-status')?.textContent.includes('Ready. Review')&&!v.document.querySelector('#submit-application').hidden),null,{timeout:10000,polling:200});
+  assert.equal(await panel(),initial);
+  assert.equal(await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length),0);
+  await job.goto('https://example.com/');
+  await ui.waitForFunction(async()=>!(await chrome.runtime.getContexts({contextTypes:['SIDE_PANEL']})).length,null,{polling:200,timeout:8000});
+  console.log('PASS: Workday side panel stayed through Save and Continue to Review.');
+  return;
+ }
  // One press: create the account, verify it, sign in, answer the source and continue.
  await apply(/Application Questions: fill in Are you legally authorized to work in Spain/);
  assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,10),['Apply','Apply Manually','Sign in with Email','register link','account created','activated','Apply','Apply Manually','Sign in with Email','signed in']);
@@ -268,4 +302,5 @@ try{
  assert.deepEqual(experience['LinkedIn'],['https://www.linkedin.com/in/test-candidate']);
  assert.deepEqual(experience['Resume/CV'],['Test Candidate.pdf']);
  console.log('PASS: Workday run creates the account, accepts the required agreements, fills each step, attaches the resume and submits only when Submit is pressed in Einer.');
-}finally{await c.close();await rm(temp,{recursive:true,force:true});}
+}
+try{await run();}finally{await c.close();await rm(temp,{recursive:true,force:true});}

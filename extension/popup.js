@@ -21,6 +21,11 @@ function connectPopup() {
 }
 connectPopup();
 
+// The toolbar popup and the tab-specific panel share this document and its controls.
+const toolbarPopup=chrome.extension.getViews({type:'popup'}).includes(window);
+const inPanel=!toolbarPopup && !(await chrome.tabs.getCurrent());
+if(inPanel)document.body.classList.add('workday-panel');
+
 const $ = id => document.getElementById(id);
 const profileAnswers=setupAnswers($("answer-fields"));
 const countryOptions = phoneCountries();
@@ -67,7 +72,7 @@ const tabNames = ["application", "profile", "settings"];
 const verificationUI = setupVerification({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
 const resumeUI = setupResume({hasAccess:()=>authenticated,getTabId:()=>activeTabId});
 const savedJobUI = setupSavedJob({hasAccess:()=>authenticated,getTabId:()=>activeTabId,notify,onChanged:()=>void loadApplications(true)});
-const formUI = setupAutofill({onApply:()=>showTab("application"),getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
+const formUI = setupAutofill({toolbarPopup,onApply:()=>showTab("application"),getTabId:()=>activeTabId, hasAccess:()=>authenticated, getAttachedProfile:()=>attachment,onScan:snapshots=>{void resumeUI.scan(snapshots);void verificationUI.scan(snapshots);},onRender:url=>{restoreScroll('application');void cacheApplicationFields(url);}});
 
 function paintUsage(data) {
   const usd=value=>!Number.isFinite(value)?'Unavailable':value>0&&value<0.0001?'<$0.0001':
@@ -198,6 +203,9 @@ async function initTabControls() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!Number.isInteger(tab?.id)) throw new Error("No active tab.");
   activeTabId = tab.id;
+  if(inPanel)chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+    if(message?.type==='einer-panel-visible'&&message.tabId===activeTabId&&!document.hidden)reply(true);
+  });
   paintPin((await chrome.storage.local.get("pagePinned")).pagePinned === true);
   $("pin").disabled = false;
   attachmentKey = `attached:${tab.id}`;
@@ -224,6 +232,7 @@ for(const id of tabNames) {
  },{passive:true});
 }
 async function initialTab() {
+ if(inPanel)return "application";
  if(viewState.tab)return viewState.tab;
  try {
   await tabReady;
@@ -721,7 +730,7 @@ async function showBackend() {
         if (cache.usage) paintUsage(cache.usage);
         if (cache.google) paintGoogleConnections(cache.google);
         setPendingAccess(true);
-        showTab(viewState.tab || "profile",false);
+        showTab(inPanel?"application":viewState.tab || "profile",false);
         document.body.removeAttribute("data-starting");
         void refreshProfiles(true);
         void restoreApplication(cache,epoch);

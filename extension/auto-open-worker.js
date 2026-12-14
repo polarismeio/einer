@@ -1,3 +1,4 @@
+import {panelOpen} from './workday-panel.js';
 const origins=['http://*/*','https://*/*'],scriptId='einer-auto-open';
 const opening=new Set(),recent=new Map();
 export async function configureAutoOpen(){
@@ -29,6 +30,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const [context]=await chrome.scripting.executeScript({target:{tabId:tab.id,documentIds:[sender.documentId]},func:()=>globalThis.einerJobContext?.()});
    if(!context?.result?.isJob||context.result.url!==tab.url)return;
    const current=await chrome.tabs.get(tab.id);if(!current.active||current.url!==tab.url)return;
+   if(await panelOpen(tab.id))return;
    await chrome.action.openPopup({windowId:tab.windowId});
    await chrome.storage.session.set({[key]:mark});
   }finally{opening.delete(tab.id);}

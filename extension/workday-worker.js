@@ -1,3 +1,4 @@
+import {panelOpen} from './workday-panel.js';
 // Runs a Workday application from the posting to its Review page. It stops at
 // anything only the applicant can do, and never presses Submit.
 import './vendor/phone.js';
@@ -25,7 +26,7 @@ async function restorePopup(tab){
  try{
   if(!tab.active||!(await chrome.windows.get(tab.windowId)).focused)return;
   const popups=await chrome.runtime.getContexts({contextTypes:['POPUP'],windowIds:[tab.windowId]});
-  if(!popups.length)await chrome.action.openPopup({windowId:tab.windowId});
+  if(!popups.length&&!await panelOpen(tab.id))await chrome.action.openPopup({windowId:tab.windowId});
  }catch{/* Chrome may prevent reopening. The status is available on the next click. */}
 }
 
@@ -195,6 +196,7 @@ async function fillApplication({tabId,posting,profile,job,record}){
   const missing=scan.fields.filter(f=>f.required&&!f.value).map(f=>f.label);
   if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;
   const signature=scan.signature;
+  await record('Saving '+step+'…',true);
   if(!await page(tabId,'next'))return `${step}: check the page and press Save and Continue.`+resumeNote;
   let moved=false;
   for(let attempt=0;attempt<60&&!moved;attempt++){
@@ -366,4 +368,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  }
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-workday-apply')return;
  start(message).then(status=>reply({status}),error=>reply({error:error.message}));return true;
+});
+
+// A tab can be reused for an unrelated site after an application.
+chrome.tabs.onUpdated.addListener((tabId,change)=>{
+ if(!change.url||!chrome.sidePanel||/^https:\/\/[^/]+\.myworkdayjobs\.com\//i.test(change.url))return;
+ void chrome.sidePanel.getOptions({tabId}).then(options=>{
+  if(options.path==='popup.html'&&options.enabled)return chrome.sidePanel.setOptions({tabId,enabled:false});
+ }).catch(()=>{});
 });

@@ -21,8 +21,9 @@ export function fieldLabel(label,required=false) {
   return title;
 }
 
-export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
+export function setupAutofill({toolbarPopup=false,getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
+  let panelTab;
   let workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
@@ -112,6 +113,12 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       workday=!!(workdayEntry(currentUrl)||state);
       workdayBusy=!!state?.busy;
       if(workday){
+        if(toolbarPopup&&chrome.sidePanel&&panelTab!==tab.id){
+          try{
+            await chrome.sidePanel.setOptions({tabId:tab.id,path:'popup.html',enabled:true});
+            panelTab=tab.id;
+          }catch{/* The regular popup still works without side panel support. */}
+        }
         $('enable-form').hidden=true;
         $('form-status').textContent=state?.status||workdayStatus||'Apply creates your account, accepts the privacy notice, fills each step and stops at Review.';
         $('submit-status').textContent='';
@@ -190,8 +197,13 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if(filling||scanning||!hasAccess())return;
     if(workday){
       const version=generation;
-      // Ask while the click is fresh, so the tailored resume can also be saved.
-      await chrome.permissions.request({permissions:['downloads']}).catch(()=>false);
+      // Open under the Apply gesture. Dispatch the run before the toolbar popup
+      // can be dismissed when Chrome moves focus into the panel.
+      const tabId=getTabId();
+      void chrome.permissions.request({permissions:['downloads']}).catch(()=>false);
+      if(toolbarPopup&&panelTab===tabId&&selected()){
+        void chrome.sidePanel.open({tabId}).then(()=>window.close()).catch(()=>{});
+      }
       onApply();filling=true;updateButton();
       $('form-status').textContent='Opening Workday…';
       try{
@@ -239,6 +251,14 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     }catch(error){if(version===generation)$('form-status').textContent=error.message||'Could not fill the form. Press Apply to retry.';}
     finally{filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
   };
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    const state=changes['workday:'+getTabId()]?.newValue;
+    if(area==='session'&&workday&&hasAccess()&&state&&workdayRegistrationRoute(state.posting,currentUrl)){
+      workdayBusy=state.busy;
+      $('form-status').textContent=state.status;
+      updateButton();
+    }
+  });
   setInterval(()=>{if(hasAccess()&&!$('application').hidden){if(submitting){
     const key='submit-result:'+getTabId();
     chrome.storage.session.get(key).then(data=>{if(submitting&&hasAccess()&&data[key]&&!data[key].done)$('submit-status').textContent=data[key].message;});
