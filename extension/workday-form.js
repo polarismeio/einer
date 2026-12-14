@@ -456,7 +456,23 @@
   return choose(info,instruction.value,instruction.key,instruction.code);
  }
 
+ // Only adjust whitespace in existing descriptions. Never copy profile roles
+ // into Workday or infer which profile entry an imported row represents.
+ function formatExperience(){
+  for(const box of containers()){
+   const el=box.querySelector('textarea');
+   if(!el||!visible(el)||el===document.activeElement||el.readOnly||el.matches(':disabled,[aria-disabled="true"]'))continue;
+   if(sectionOf(box).section!=='work'||!/^(role |job |work )?description$/.test(plain(labelOf(box,{control:el}))))continue;
+   const value=el.value;
+   const cleanText=value.replace(/[ \t\u00a0]+$/gm,'').replace(/([^\s])[ \t\u00a0]+([•●▪◦])(?=[ \t])/g,'$1\n$2')
+    .replace(/^([•●▪◦])[ \t\u00a0]*(?=\S)/gm,'$1 ').replace(/\n{3,}/g,'\n\n').trim();
+   if(!cleanText||cleanText===value||!el.isConnected||el.maxLength>=0&&cleanText.length>el.maxLength)continue;
+   setValue(el,cleanText);
+  }
+ }
+
  async function add(section){
+  if(section==='work')return false;
   const entry=sections()[section];
   if(!entry)return false;
   await click(entry.button);
@@ -501,5 +517,5 @@
   await click(filter||button);return true;
  }
 
- globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,add,attach,next,ready,submit};
+ globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,formatExperience,add,attach,next,ready,submit};
 })();
