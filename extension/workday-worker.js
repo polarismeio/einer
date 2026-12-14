@@ -301,6 +301,7 @@ async function start({tabId,url,profileId}){
     }
     // A click may navigate before it reports back; the next screen tells.
     if(['opened','manual','email','creating'].includes(action))await page(tabId,'tap').catch(error=>{if(cancelledInputs.has(tabId))throw error;});
+    if(action==='privacy')return await finish('Review the privacy notice on Workday. When the fields unlock, press Apply again.');
     if(action==='register'){
      if(!email)return await finish('Add an email address to this profile, then press Apply again.');
      account={password,submitted:false};
@@ -311,7 +312,7 @@ async function start({tabId,url,profileId}){
      await sleep(200);
      // With nothing accepted, an unmarked box may still be a required agreement.
      const after=await page(tabId,'boxes');
-     const accepted=after.some(box=>box.checked&&requiredAgreement(box.label));
+     const accepted=after.some(box=>box.checked&&(box.required||requiredAgreement(box.label)||/privacy (?:policy|notice)/i.test(box.label)));
      if(after.some(box=>!box.checked&&(box.required||requiredAgreement(box.label)||!accepted)))
       return await finish('Email and password filled. Tick the remaining box on Workday, press Create Account, then press Apply again.');
      await record('Creating your Workday account…',true);

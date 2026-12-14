@@ -39,8 +39,9 @@ export function workdayActivationLink(posting,link){
 // because some tenants replace the document before showing the menu.
 export function chooseWorkdayAction(expected,phase){
  if(location.href!==expected||document.visibilityState!=='visible')return 'changed';
- const visible=el=>!!el.getClientRects().length&&getComputedStyle(el).visibility==='visible'&&
-  !el.closest('[hidden],[aria-hidden="true"],[inert],[aria-disabled="true"],:disabled');
+ const rendered=el=>!!el.getClientRects().length&&getComputedStyle(el).visibility==='visible'&&
+  !el.closest('[hidden],[aria-hidden="true"],[inert]');
+ const visible=el=>rendered(el)&&!el.closest('[aria-disabled="true"],:disabled');
  const clean=text=>(text||'').trim().replace(/\s+/g,' ').toLowerCase();
  // The caller clicks the marked control.
  const mark=(el,result)=>{el.setAttribute('data-einer-tap','');return result;};
@@ -49,10 +50,20 @@ export function chooseWorkdayAction(expected,phase){
    (!el.href||new URL(el.href,location.href).origin===location.origin));
  const matches=(el,label)=>[el.innerText,el.getAttribute('aria-label'),el.querySelector('h2,h3,h4,strong')?.innerText]
   .some(text=>clean(text)===label);
- const passwords=[...document.querySelectorAll('input[type="password"]')].filter(visible);
- const registration=[...document.querySelectorAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]')].some(visible);
+ // Workday may disable Create Account until the notice is acknowledged.
+ // A disabled submit button still identifies the form, but cannot be clicked.
+ const passwords=[...document.querySelectorAll('input[type="password"]')].filter(rendered);
+ const registration=[...document.querySelectorAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]')].some(rendered);
+ const blocked=[...document.querySelectorAll('dialog[open],[role="dialog"][aria-modal="true"]')].some(el=>
+  rendered(el)&&!el.querySelector('input[type="password"]')&&/privacy (?:notice|policy)|data protection/i.test(el.innerText)&&
+  el.querySelector('input[type="checkbox"],[role="checkbox"]'));
+ if(blocked)return 'privacy';
  if(registration||passwords.length>=2){
-  if(passwords.length<2)return 'waiting';
+  const privacy=[...document.querySelectorAll('[role="dialog"],form')].some(el=>rendered(el)&&
+   /privacy (?:notice|policy)|data (?:privacy|protection)/i.test(el.innerText)&&
+   el.querySelector('input[type="checkbox"],[role="checkbox"]'));
+  if(privacy&&(passwords.length<2||passwords.some(el=>!visible(el)||el.readOnly)))return 'privacy';
+  if(passwords.length<2||passwords.some(el=>!visible(el)))return 'waiting';
   const area=passwords[0].closest('form,[role="dialog"]')||document;
   if(passwords.length!==2||!area.contains(passwords[1])||
      passwords.some(el=>el.autocomplete==='current-password'||el.readOnly))return 'review';

@@ -87,6 +87,8 @@ Greenhouse, Ashby and Workday share the Chrome side panel. For start availabilit
 
 On a hosted `*.myworkdayjobs.com` job posting, choose a profile and click **Apply** in Einer. The panel shows filling and saving progress and stays open through **Save and Continue**.
 
+If a privacy notice locks the registration fields, review it on Workday and press **Apply** again once the fields unlock. A disabled **Create Account** button alone does not prevent filling the fields.
+
 Einer then:
 
 1. Selects **Apply Manually**, **Sign in with Email** and **Create Account**.
