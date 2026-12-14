@@ -20,6 +20,11 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/drive/resume')return {connected:true,file:{id:'fixture-template'}};
   if(path==='/applications/preferences')return {};
+  if(path==='/applications/disability-options'){
+   const data=JSON.parse(file);
+   if(Object.keys(data).sort().join(',')!=='options,question'||!data.question.includes('check one')||data.options[0]!=='Withhold my response')throw Error('Unexpected classification');
+   return {meanings:['Decline','Yes','No']};
+  }
   if(path==='/gmail/workday-link'){
    const ask=JSON.parse(file);
    if(ask.email!=='candidate@example.test'||!(ask.since>0))throw Error('Bad link request');
@@ -206,7 +211,7 @@ async function run(){
    const tx=db.transaction('profiles','readwrite');
    tx.objectStore('profiles').put({id:'qa',name:'Test Candidate',email:'candidate@example.test',city:'Berlin',addressLine:'1 Example Street',postalCode:'10115',location:'Berlin, Germany',
     phone:'+49 1512 3456789',phoneCountry:'DE',linkedinUrl:'https://www.linkedin.com/in/test-candidate',browserScoped:true,
-    applicationAnswers:{sponsorship:'No',gender:'Man',compensation:'145000'},
+    applicationAnswers:{disability:'No',sponsorship:'No',gender:'Man',compensation:'145000'},
     workHistory:[{company:'Example GmbH',title:'Engineer',location:'Berlin',startDate:'March 2022',endDate:'Present',description:'Builds and runs APIs for payments and reporting. '.repeat(4).trim()},
      {company:'Sample AG',title:'Developer',location:'Hamburg',startDate:'01/2019',endDate:'Feb 2022',description:'Built tools.'}],
     education:[{institution:'Example University',degree:'BSc Computer Science',fieldOfStudy:'Computer Science',gpa:'',startDate:'2015',endDate:'2018',description:''}],...(infoTest?{city:'San Diego',location:'San Diego, CA, United States',phone:'6195550100',phoneCountry:'US',phoneCountryCode:'+1'}:{})});
@@ -664,7 +669,7 @@ async function run(){
   return;
  }
  if(process.env.EINER_SELF_IDENTIFY_TEST){
-  await job.evaluate(()=>{
+  await job.evaluate(ai=>{
    window.screening=true;
    document.body.innerHTML=`<main><h2>Self Identify</h2>
     <h3>Voluntary Self-Identification of Disability</h3><p>Expires 07/31/2029</p>
@@ -674,18 +679,26 @@ async function run(){
      <input data-automation-id="dateSectionMonth-input" placeholder="MM" required>
      <input data-automation-id="dateSectionDay-input" placeholder="DD" required>
      <input data-automation-id="dateSectionYear-input" placeholder="YYYY" required>
-    </div><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>`;
+    </div>
+    <fieldset data-automation-id="formField-disability"><legend>Please check one of the boxes below:*</legend>
+     ${(ai?['Withhold my response','I presently have a disability or did previously','I have never had a disability']:
+      ['Yes, I have a disability, or have had one in the past','No, I do not have a disability and have not had one in the past','I do not want to answer'])
+      .map(option=>'<label><input type="checkbox">'+option+'</label>').join('')}
+    </fieldset><label><input type="checkbox">Subscribe to updates</label>
+    <button data-automation-id="pageFooterNextButton">Save and Continue</button></main>`;
    window.addEventListener('click',event=>{
     if(event.target.textContent!=='Save and Continue')return;
     event.stopImmediatePropagation();
-    window.saved=[...document.querySelectorAll('main input')].map(el=>el.value);
+    window.saved=[...document.querySelectorAll('main input')].map(el=>el.type==='checkbox'?el.checked:el.value);
     document.querySelector('main').innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
    },true);
-  });
+  },!!process.env.EINER_AI_CHOICES);
   const result=await apply(/Ready. Review your application|Self Identify: fill in/);
   assert.match(result,/Ready/);
   const today=await job.evaluate(()=>new Date().toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}));
-  assert.deepEqual(await job.evaluate(()=>window.saved),['Test Candidate','',...today.split('/')]);
+  assert.deepEqual(await job.evaluate(()=>window.saved),['Test Candidate','',...today.split('/'),false,!process.env.EINER_AI_CHOICES,!!process.env.EINER_AI_CHOICES,false]);
+  const steps=await worker.evaluate(async()=>Object.entries(await chrome.storage.session.get(null)).find(([key])=>key.startsWith('workday:'))[1].steps);
+  assert.equal(steps[0].questions.filter(q=>q.label==='Disability status'&&q.complete).length,1);
   console.log('PASS: Self Identify uses full name and local date, leaves employee ID empty and stops at Review.');
   return;
  }

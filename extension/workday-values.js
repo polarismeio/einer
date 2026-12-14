@@ -249,3 +249,25 @@ export function requiredWorkAnswers(fields,profile){
  }
  return answers;
 }
+
+// Match option meanings independently of the user's confidential selection.
+export async function disabilityChoice(field,profile,request){
+ const options=field.options;
+ if(field.value||field.unavailable||options.length!==3||new Set(options).size!==3)return null;
+ let answer=profile.applicationAnswers?.disability;
+ try{
+  if(answer===undefined||answer==='Default')answer=(await request('/applications/preferences')).disability;
+  if(!['Yes','No','Decline'].includes(answer))return null;
+  const known=options.map(option=>{
+   const label=option.toLowerCase().replace(/[.,’']/g,'').replace(/\s+/g,' ').trim();
+   if(/^(?:yes )?i have a disability or have had one in the past$/.test(label))return 'Yes';
+   if(/^(?:no )?i do not have a disability and have not had one in the past$/.test(label))return 'No';
+   if(/^i (?:do not want to|prefer not to|do not wish to|decline to) (?:answer|disclose)$/.test(label))return 'Decline';
+  });
+  const meanings=known.includes(undefined)
+   ?(await request('/applications/disability-options',{question:field.question,options})).meanings:known;
+  if(!Array.isArray(meanings)||meanings.length!==3||!['Yes','No','Decline'].every(key=>meanings.includes(key))||
+     known.some((key,i)=>key&&key!==meanings[i]))return null;
+  return {options,index:meanings.indexOf(answer)};
+ }catch{return null;}
+}

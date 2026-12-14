@@ -9,7 +9,7 @@ import {localResume,waitForDownload,workdayResumeKey} from './local-resume.js';
 import {safeName,checkTailoredFile} from './tailored-file.js';
 import {sameWorkdayJob,workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
-import {educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
+import {disabilityChoice,educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
 import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-input.js';
 
 const pending=new Set();
@@ -145,7 +145,7 @@ async function verifyByEmail({tabId,posting,email,since,record}){
 
 // Choice questions and written answers use the same saved answers as other sites.
 async function questionAnswers(fields,profile,job){
- const open=fields.filter(f=>!(f.selfIdentify&&/^(?:employee id\b|(?:full )?name$|date$)/i.test(f.label))&&!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox'].includes(f.type)).map(f=>({
+ const open=fields.filter(f=>!(f.selfIdentify&&/^(?:employee id\b|(?:full )?name$|date$)/i.test(f.label))&&!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox','disabilityChoice'].includes(f.type)).map(f=>({
   id:f.id,label:f.label,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
   freeText:f.type==='text',choiceControl:f.type!=='text'
  }));
@@ -170,7 +170,9 @@ async function fillStep(tabId,profile,job,context,scan,progress){
   context.education=educationMatches(scan.fields,profile.education);
   for(const field of fields){
    if(done.has(field.id)||field.unavailable||field.type==='file'||(field.value&&!useDefaults))continue;
-   const instruction=standardAnswer(field,profile,context);
+   const instruction=field.type==='disabilityChoice'
+    ?await disabilityChoice(field,profile,applicationRequest)
+    :standardAnswer(field,profile,context);
    if(!instruction||field.value&&(!instruction.replace||field.value===instruction.value))continue;
    if(field.value)instruction.defaultValue=field.value;
    done.add(field.id);
