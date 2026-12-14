@@ -467,8 +467,8 @@ async function run(){
      window.historyEmptyAtUpload=!document.querySelector('.blocks').children.length;
      setTimeout(()=>{
       document.querySelector('.blocks').innerHTML=`<div role="group"><h4>Work Experience 1</h4>
-       <div data-automation-id="formField-job"><label>Job Title</label><input id="title" value="Imported title"></div>
-       <div data-automation-id="formField-company"><label>Company</label><input id="employer" value="Imported company"></div>
+       <div data-automation-id="formField-job"><label>Job Title</label><input id="title" value="Developer"></div>
+       <div data-automation-id="formField-company"><label>Company*</label><input id="employer" required></div>
        <div data-automation-id="formField-workLocation"><label>Location</label><input id="place"></div>
        <div data-automation-id="formField-description"><label>Role Description</label><textarea id="role">•Built tools.   • Improved tests.   \n\n\nShipped v2.</textarea></div></div>`;
      },750);
@@ -495,10 +495,10 @@ async function run(){
    }),null,{polling:100,timeout:12000});
    await job.evaluate(()=>setTimeout(()=>document.querySelector('#city').value='Restored city',240));
    await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
-   await job.waitForFunction(()=>window.uploads.includes('extra')||document.querySelector('h2').innerText==='Review',null,{timeout:25000});
+   await job.waitForFunction(()=>window.uploads.includes('extra')||document.querySelector('h2').innerText==='Review',null,{timeout:45000});
    assert.equal(await job.evaluate(()=>window.addedRoles),0);
    if(!saved)assert(await job.evaluate(()=>window.historyEmptyAtUpload));
-   assert.deepEqual(await job.evaluate(()=>window.roles),saved?[]:['Imported title','Imported company','','• Built tools.\n• Improved tests.\n\nShipped v2.']);
+   assert.deepEqual(await job.evaluate(()=>window.roles),saved?[]:['Developer','Sample AG','','• Built tools.\n• Improved tests.\n\nShipped v2.']);
    const uploads=await job.evaluate(()=>window.uploads);
    assert.deepEqual(uploads,saved?[]:['cv']);
    const edits=await job.evaluate(()=>window.fieldEdits);

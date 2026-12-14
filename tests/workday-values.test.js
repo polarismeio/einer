@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseDate,formerEmployee,requiredAgreement,locationCountry,standardAnswer} from '../extension/workday-values.js';
+import {parseDate,formerEmployee,requiredAgreement,locationCountry,standardAnswer,requiredWorkAnswers} from '../extension/workday-values.js';
 
 test('dates keep only what the profile states',()=>{
  assert.deepEqual(parseDate('March 2022'),{month:'03',year:'2022'});
@@ -86,4 +86,34 @@ test('Workday leaves missing role details to the applicant or resume parser',()=
  const profile={workHistory:[{company:'Sample',title:'Engineer',startDate:'01/2020',endDate:'Present',description:'Profile text'}]};
  for(const label of ['Company','Job Title','From','I currently work here','Role Description'])
   assert.equal(standardAnswer({label,section:'work',index:0},profile),null);
+});
+
+const workField=(label,value='',extra={})=>({section:'work',index:0,id:label,label,type:'text',required:true,value,...extra});
+const history=[
+ {company:'First',title:'Engineer',startDate:'January 2019',endDate:'May 2021',description:'Original text'},
+ {company:'Second',title:'Engineer',startDate:'June 2021',endDate:'Present',location:'Seattle'},
+];
+const complete=fields=>requiredWorkAnswers(fields,{workHistory:history});
+test('missing required employer is matched by dates instead of position',()=>{
+ const fields=[workField('Company Name'),workField('Job Title','Engineer'),workField('From','06/2021',{type:'date'}),
+  workField('Location','',{required:false}),workField('I currently work here','',{type:'checkbox'})];
+ assert.deepEqual([...complete(fields)],[['Company Name',{value:'Second'}],['I currently work here',{check:true}]]);
+});
+test('leave ambiguous, conflicting, blank and duplicate work rows alone',()=>{
+ const missing=workField('Company');
+ assert.equal(complete([missing]).size,0);
+ assert.equal(complete([missing,workField('Title','Engineer')]).size,0);
+ assert.equal(complete([missing,workField('Title','Other'),workField('From','06/2021')]).size,0);
+ const row=[missing,workField('From','01/2019'),workField('To','05/2021')];
+ assert.equal(complete(row).get('Company').value,'First');
+ assert.equal(complete([...row,...row.map(f=>({...f,index:1,id:f.id+'2'}))]).size,0);
+});
+test('only required missing details with saved values are eligible',()=>{
+ const fields=[workField('Employer','First'),workField('Title'),workField('Start Date','',{type:'date'}),
+  workField('End Date','',{type:'date'}),workField('Location'),workField('Role Description'),workField('Supervisor')];
+ assert.deepEqual([...complete(fields)],[['Title',{value:'Engineer'}],['Start Date',{year:'2019',month:'01'}],
+  ['End Date',{year:'2021',month:'05'}],['Role Description',{value:'Original text'}]]);
+ assert.equal(complete([workField('Employer','First'),workField('Title','',{unavailable:true})]).size,0);
+ assert.equal(complete([workField('Employer','First'),workField('Title','',{maxLength:3})]).size,0);
+ assert.equal(requiredWorkAnswers(fields,{}).size,0);
 });

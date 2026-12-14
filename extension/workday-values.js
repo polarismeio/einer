@@ -125,3 +125,71 @@ export function standardAnswer(field,profile,context={}){
  const former=formerEmployee(field.label,profile,context.employer||[]);
  return former?{value:former}:null;
 }
+
+// Workday may reorder or omit roles. Row numbers group fields on the page only.
+function workKey(label){
+ const name=label.toLowerCase().replace(/[:*\s]+$/,'').trim();
+ if(/^(company|employer|organization)( name)?$/.test(name))return 'company';
+ if(/^(job title|position title|title)$/.test(name))return 'title';
+ if(/^(from|start date|date from)$/.test(name))return 'startDate';
+ if(/^(to|end date|date to)$/.test(name))return 'endDate';
+ if(/^(job |work )?location$/.test(name))return 'location';
+ if(/^(role |job |work )?description$/.test(name))return 'description';
+ if(/^i currently work here$/.test(name))return 'current';
+}
+
+function matchingRole(row,history){
+ const values=new Map();
+ for(const field of row){
+  const key=workKey(field.label);
+  if(!key)continue;
+  if(values.has(key))return null;
+  values.set(key,field.value);
+ }
+ const today=values.get('current');
+ const anchors=['company','title','startDate','endDate'].filter(key=>values.get(key));
+ if(!values.get('company')&&!values.get('title')&&!(values.get('startDate')&&values.get('endDate')))return null;
+ const matches=history.filter(role=>{
+  if(today&&!ongoing(role.endDate))return false;
+  return anchors.every(key=>{
+   const raw=values.get(key);
+   if(key.endsWith('Date')){
+    const actual=parseDate(raw),expected=parseDate(role[key]||'');
+    return actual&&expected&&actual.year===expected.year&&(!actual.month||actual.month===expected.month);
+   }
+   return company(raw)&&company(raw)===company(role[key]);
+  });
+ });
+ return matches.length===1?matches[0]:null;
+}
+
+export function requiredWorkAnswers(fields,profile){
+ const rows=new Map(),answers=new Map();
+ for(const field of fields){
+  if(field.section!=='work')continue;
+  if(!rows.has(field.index))rows.set(field.index,[]);
+  rows.get(field.index).push(field);
+ }
+ const matches=[...rows.values()].map(row=>({row,role:matchingRole(row,profile.workHistory||[])}));
+ for(const {row,role} of matches){
+  if(!role||matches.some(other=>other.row!==row&&other.role===role))continue;
+  for(const field of row){
+   if(!field.required||field.value||field.unavailable)continue;
+   const key=workKey(field.label);
+   if(!key)continue;
+   if(key==='current'){
+    if(field.type==='checkbox'&&ongoing(role.endDate))answers.set(field.id,{check:true});
+    continue;
+   }
+   const value=role[key]?.trim();
+   if(!value)continue;
+   if(key.endsWith('Date')){
+    const date=parseDate(value);
+    if(date&&field.type==='date')answers.set(field.id,date);
+   }else if(field.type==='text'&&!(field.maxLength>0&&value.length>field.maxLength)){
+    answers.set(field.id,{value});
+   }
+  }
+ }
+ return answers;
+}
