@@ -92,7 +92,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     for(const button of $('form-fields').querySelectorAll('.remove-duplicate'))button.disabled=workdayBusy||filling||submitting||!hasAccess();
     $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
     // Workday offers Submit only on its Review step.
-    $('submit-application').hidden=workday?!workdayReady:!!snapshots[0]?.result.ashby;
+    $('submit-application').hidden=workday?!workdayReady:!!(snapshots[0]?.result.ashby||snapshots[0]?.result.jazz);
     $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||(workday?workdayBusy:snapshots.length!==1);
   }
   async function workdayPage(tabId){
@@ -115,7 +115,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     scanning=true;updateButton();const version=generation;
     try {
       const tab=await chrome.tabs.get(getTabId());
-      if(!/^https?:\/\//i.test(tab.url||''))throw new Error('Open a Greenhouse or Ashby application form to see its fields.');
+      if(!/^https?:\/\//i.test(tab.url||''))throw new Error('Open a Greenhouse, Ashby or ApplyToJob application form to see its fields.');
       if(reloadProfiles||!loaded){
         const prior=$('fill-profile').value, previous=JSON.stringify(selected());
         const found=await listProfiles();
@@ -173,7 +173,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
-      $('form-status').textContent=snapshots[0]?.result.applicationUrl?'Apply opens the Ashby application and fills it for review.':rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse or Ashby application to use Apply.';
+      $('form-status').textContent=snapshots[0]?.result.applicationUrl?'Apply opens the Ashby application and fills it for review.':rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse, Ashby or ApplyToJob application to use Apply.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
       const tailored=(await chrome.storage.session.get('tailor-result:'+tab.id))['tailor-result:'+tab.id];
@@ -253,8 +253,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
-    if(snapshots.length!==1){$('form-status').textContent='Open one Greenhouse or Ashby application form to prepare its resume.';return;}
-    const browserInput=snapshots[0].frameId===0&&!snapshots[0].result.ashby;
+    if(snapshots.length!==1){$('form-status').textContent='Open one Greenhouse, Ashby or ApplyToJob application form to prepare its resume.';return;}
+    const browserInput=snapshots[0].frameId===0&&!snapshots[0].result.ashby&&!snapshots[0].result.jazz;
     const inputTab=getTabId();
     filling=true;const version=generation, owner=selected().id, url=currentUrl;
     updateButton();$('fill-profile').disabled=true;render(true);
@@ -276,7 +276,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(!result?.ok)throw Error(result?.error||'Could not prepare the application.');
       if(version!==generation||!hasAccess())return;
       snapshot.result=result.result;
-      $('form-status').textContent='';
+      $('form-status').textContent=snapshot.result.jazz?'Review the answers, complete any Human Check and submit on ApplyToJob.':'';
     }catch(error){if(version===generation)$('form-status').textContent=error.message||'Could not fill the form. Press Apply to retry.';}
     finally{filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
   };

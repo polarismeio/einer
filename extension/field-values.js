@@ -7,12 +7,20 @@ export function profileKind(field){
   return ['workArrangement','city','postalCode','residencyState','usPerson','citizenship','age18','highSchoolDiploma','workAuthorization','compensation'].includes(key)?key:'';
 }
 
+function addressRegion(profile){
+  const [,region='']=(profile.location||'').split(',').map(part=>part.trim());
+  if(residencyStates.has(region.toUpperCase()))return region.toUpperCase();
+  return [...residencyStates.values()].find(name=>name.toLowerCase()===region.toLowerCase())||
+    residencyStates.get(profile.applicationAnswers?.residencyState)||'';
+}
+
 export function fieldValue(profile = {}, field) {
   const fullName = (profile.name || profile.linkedin?.fullName || '').trim(), parts = fullName.split(/\s+/), phone = phoneParts(profile);
   const entry = (profile.education || [])[field.educationIndex || 0] || {};
   const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
   const answers=profile.applicationAnswers||{};
-  const values = {workArrangement:answers.workArrangement??'Remote',usPerson:answers.usPerson??'Yes',citizenship:answers.citizenship??'Yes',age18:answers.age18??'Yes',highSchoolDiploma:answers.highSchoolDiploma??'Yes',workAuthorization:answers.workAuthorization??'Yes',
+  const values = {addressLine:profile.addressLine||'',stateProvince:field.kind==='stateProvince'?addressRegion(profile):'',
+    workArrangement:answers.workArrangement??'Remote',usPerson:answers.usPerson??'Yes',citizenship:answers.citizenship??'Yes',age18:answers.age18??'Yes',highSchoolDiploma:answers.highSchoolDiploma??'Yes',workAuthorization:answers.workAuthorization??'Yes',
     compensation:answers.compensation||'',residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',postalCode:profile.postalCode || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
     phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
     phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,

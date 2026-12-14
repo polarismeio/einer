@@ -44,7 +44,7 @@ Astra stores extracted profile fields and uploads PDFs to the connected Google D
 After a refresh or interruption, reopen the same application and press **Apply**. Einer checks the current page for restored answers and résumé uploads before filling gaps. Workday continues from the open step and stops at Review. If the site discarded unsaved information, Einer can only see what remains on the page. Clear an answer or remove a file first if you want it replaced.
 
 - The **Pin / Unpin** switch in the header shows a green circular **+** in the top-right corner of HTTP and HTTPS pages after you allow website access. Drag **+** to move it. New pages remember its position. Click or tap it to save the current URL to the connected Notion job tracker. The floating + hides while the Einer panel is open, where Attach handles the current job link; it returns when the panel closes if still pinned. Unpin removes the button across tabs. Chrome restricts extensions on its internal pages and the Web Store.
-- **Attach / Remove**, in the header immediately left of Pin, reflects the current URL in Notion. Attach saves the job; Remove trashes its matching row(s). **Apply**, below the header, tailors and attaches a resume and fills available Greenhouse fields using the selected profile. It does not submit applications.
+- **Attach / Remove**, in the header immediately left of Pin, reflects the current URL in Notion. Attach saves the job; Remove trashes its matching row(s). **Apply**, below the header, tailors and attaches a resume and fills available application fields using the selected profile. It does not submit applications.
 - Under **Profile → Add profile**, choose your LinkedIn profile PDF (up to 5 MB). Review Name, Headline, Location, Phone, Email and LinkedIn URL, then review or add education entries (school, discipline, degree, GPA). Missing values stay blank. Save writes the reviewed details to Astra and the browser; cards show contact and education details under **Show details**. Each card starts collapsed and expands independently; **Hide details** collapses it again.
 - Click the pencil immediately to the left of **×** to edit Name, Headline, Location, Phone, Email, LinkedIn URL, and education entries. **Save changes** updates the same profile in Astra and this browser; **Cancel** discards the draft. The original PDF and saved work history are preserved.
 - Profiles can share a job title and have different names. Click a profile name to rename it. Older profiles display their saved job title until renamed.
@@ -81,7 +81,7 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 ## Availability and currency
 
-Greenhouse, Ashby and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
+Greenhouse, Ashby, ApplyToJob and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
 
 ## Workday applications
 
@@ -128,6 +128,12 @@ It also stops, and names what it needs, when it cannot find the verification ema
 The password is stored unencrypted in this Chrome profile, one per employer site and email. Removing the extension deletes it.
 
 Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a reload. Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
+
+## ApplyToJob (JazzHR)
+
+Open a hosted HTTPS posting at `<company>.applytojob.com/apply/<job-id>/<title>`, choose your profile in the side panel and click **Apply**. Einer fills contact and address fields, uses the existing compensation rules, and can draft professional questionnaire answers, including optional text areas. It reads the JobPosting metadata and selects the tailored PDF through **Attach resume**. Existing field values and pasted or attached résumés are kept. Complete any Human Check, review the application and submit on the site.
+
+Run `node qa/applytojob.mjs` with the Playwright setup to test the extension offline. Set `EINER_JAZZ_HTML` to a saved Return posting to replay its HTML with external requests and page scripts blocked.
 
 ## Ashby autofill
 
