@@ -120,6 +120,29 @@ export function educationMatches(fields,schools=[]){
  return result;
 }
 
+// Workday can import other languages from the résumé. Only use an exact
+// language match or a completely unused row, never another language's levels.
+export function languageKey(field){
+ if(field.section!=='language')return '';
+ const label=field.label.toLowerCase().replace(/\((?:optional|required)\)/g,'').replace(/[’']/g,'').replace(/[^a-z]+/g,' ').trim();
+ if(/^(?:(?:select|choose) (?:a |your )?)?language(?: name)?$/.test(label))return 'language';
+ if(field.type==='checkbox'){
+  const fluent=/^(?:(?:i am|im|are you|i consider myself|i am considered) )?fluent(?: in (?:this|the|this selected) language)?$/;
+  const speak=/^(?:i speak|i can speak|do you speak|can you speak) this language fluently$/;
+  return fluent.test(label)||speak.test(label)?'languageFluent':'';
+ }
+ const skill=label.match(/^(?:(?:level of )?(?:proficiency in |ability to |language ))?(read(?:ing)?|speak(?:ing)?|writ(?:e|ing)|written|spoken|oral)(?: (?:proficiency|ability|skill|skills|fluency|level|proficiency level))?$/)?.[1];
+ if(!skill)return '';
+ return skill.startsWith('read')?'languageRead':skill.startsWith('writ')?'languageWrite':'languageSpeak';
+}
+
+export function languageRow(fields,language){
+ const rows=fields.filter(f=>languageKey(f)==='language');
+ const match=rows.find(f=>f.value?.trim().toLowerCase()===language.toLowerCase());
+ if(match)return match;
+ return rows.find(f=>!f.value&&!fields.some(other=>other.section==='language'&&other.index===f.index&&other.value));
+}
+
 export function standardAnswer(field,profile,context={}){
  const label=field.label.toLowerCase().replace(/[’]/g,"'").replace(/\s*\((?:optional|required)\)/g,'').trim();
  const text=value=>value?{value}:null;

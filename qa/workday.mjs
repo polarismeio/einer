@@ -70,6 +70,22 @@ function fixture(){
   ['Voluntary Disclosures',()=>dropdown('Gender',['Female','Male','I do not wish to answer'])+check('I have read the Privacy Notice',true)+check('Yes, I have read and consent to the terms and conditions',true)],
   ['Review',()=>'<p>Check everything.</p>']
  ];
+ window.languageTest=existing=>{
+  window.screening=true;
+  const row=(index,filled)=>'<div class="language"><h4>Language '+index+'</h4>'+
+   dropdown('Language',['Spanish','English'],true,filled?'Spanish':'Select One')+
+   check(existing?'Are you fluent in this language?':'I am fluent in this language.')+
+   (existing?['Reading proficiency','Speaking','Writing level']:['Read','Speak','Write']).map(label=>
+    dropdown(label,['Intermediate',existing?'4 - Fluent':'Fluent'],true,filled?'Intermediate':'Select One')).join('')+'</div>';
+  document.body.innerHTML='<main><h2>My Experience</h2><section><h3>Languages</h3><div id="rows">'+row(1,existing)+
+   '</div><button id="more">Add Another Language</button></section>'+footer('Save and Continue')+'</main>';
+  $('#more').onclick=()=>$('#rows').insertAdjacentHTML('beforeend',row(2,false));
+  $('[data-automation-id="pageFooterNextButton"]').onclick=()=>{
+   window.saved=[...document.querySelectorAll('.language')].map(box=>
+    [...box.querySelectorAll('button,input')].map(el=>el.type==='checkbox'?el.checked:el.innerText));
+   document.body.innerHTML='<main><h2>Review</h2>'+footer('Submit')+'</main>';
+  };
+ };
  window.infoTest=()=>{
   window.screening=true;
   document.body.innerHTML='<main>'+bar('My Information')+'<h2>My Information</h2>'+
@@ -700,6 +716,18 @@ async function run(){
   });
   assert.deepEqual(blocked,Array(9).fill(true));
   console.log('PASS: refreshed Workday preserves saved files and uploads once to the empty CV field only.');
+  return;
+ }
+ if(process.env.EINER_LANGUAGE_TEST){
+  const existing=!!process.env.EINER_EXISTING_LANGUAGE;
+  await job.evaluate(existing=>window.languageTest(existing),existing);
+  const result=await apply(/Ready. Review your application|My Experience: fill in/);
+  assert.match(result,/Ready/);
+  const level=existing?'4 - Fluent':'Fluent';
+  const expected=[['English',true,level,level,level]];
+  if(existing)expected.unshift(['Spanish',false,'Intermediate','Intermediate','Intermediate']);
+  assert.deepEqual(await job.evaluate(()=>window.saved),expected);
+  console.log('PASS: language selections through Review',existing?'with imported language and alternate wording':'on an empty row');
   return;
  }
  if(process.env.EINER_SELF_IDENTIFY_TEST){

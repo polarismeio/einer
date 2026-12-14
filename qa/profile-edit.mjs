@@ -7,7 +7,7 @@ const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromiu
 try {
  const w=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const p=await c.newPage();
  let fail=false,hold=false,release;const saves=[];
- const defaults={age18:'Yes',highSchoolDiploma:'Yes',usPerson:'Yes',citizenship:'Yes',workAuthorization:'Yes',compensation:'',referral:'N/A',hispanic:'No',sponsorship:'Yes',gender:'Man',race:'East Asian',orientation:'Decline',disability:'No',veteran:'No'};
+ const defaults={language:'English',languageFluent:true,languageRead:'Fluent',languageSpeak:'Fluent',languageWrite:'Fluent',age18:'Yes',highSchoolDiploma:'Yes',usPerson:'Yes',citizenship:'Yes',workAuthorization:'Yes',compensation:'',referral:'N/A',hispanic:'No',sponsorship:'Yes',gender:'Man',race:'East Asian',orientation:'Decline',disability:'No',veteran:'No'};
  const education={institution:'Example University',degree:'BSc',fieldOfStudy:'Computing',gpa:'3.8',startDate:'2018',endDate:'2022',description:'Honors'};
  const workHistory=[{company:'Example',title:'Engineer',location:'Berlin',startDate:'2022',endDate:'Present',description:'Robotics'}];
  await p.route('https://e-astra.duckdns.org/**',async route=>{
@@ -56,6 +56,11 @@ try {
  await p.locator('#answer-citizenship').selectOption('No');
  assert.equal(await p.locator('#answer-age18').inputValue(),'Yes');
  assert.equal(await p.locator('#answer-highSchoolDiploma').inputValue(),'Yes');
+ await p.locator('#answer-language').fill('Spanish');
+ await p.locator('#answer-languageFluent').uncheck();
+ await p.locator('#answer-languageRead').selectOption('Advanced');
+ await p.locator('#answer-languageSpeak').selectOption('Intermediate');
+ await p.locator('#answer-languageWrite').selectOption('');
  await p.locator('#answer-age18').selectOption('No');
  await p.locator('#answer-highSchoolDiploma').selectOption('');
  assert.equal(await p.locator('#answer-workAuthorization').inputValue(),'Yes');
@@ -98,6 +103,11 @@ try {
  await p.reload();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();assert.equal(await p.locator('.profile-card').count(),1);assert.match(await p.locator('.profile-card').textContent(),/456/);
  if(process.env.EINER_UPDATE_SCREENSHOT){await p.locator('.profile-card').hover();await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});}
  await p.locator('.profile-edit').click();
+ assert.equal(await p.locator('#answer-language').inputValue(),'Spanish');
+ assert.equal(await p.locator('#answer-languageFluent').isChecked(),false);
+ assert.equal(await p.locator('#answer-languageRead').inputValue(),'Advanced');
+ assert.equal(await p.locator('#answer-languageSpeak').inputValue(),'Intermediate');
+ assert.equal(await p.locator('#answer-languageWrite').inputValue(),'');
  assert.equal(await p.locator('#answer-usPerson').inputValue(),'No');
  assert.equal(await p.locator('#answer-workArrangement').inputValue(),'Hybrid');
  assert.equal(await p.locator('#city').inputValue(),'London');

@@ -165,3 +165,19 @@ test('CC-305 uses only the saved choice and never sends that choice to the class
  field.value='selected';
  assert.equal(await pick('No'),null);
 });
+
+test('language skills and fluency are scoped to language rows',async()=>{
+ const {languageKey,languageRow}=await import('../extension/workday-values.js');
+ const field=(label,index=0,value='',type='dropdown')=>({label,section:'language',index,value,type});
+ for(const label of ['I am fluent in this language.','Are you fluent in this language?','Fluent','I speak this language fluently','Fluent (optional)']){
+  assert.equal(languageKey(field(label,0,'','checkbox')),'languageFluent');
+ }
+ for(const [label,key] of [['Read','Read'],['Reading proficiency','Read'],['Speak','Speak'],['Spoken','Speak'],['Write','Write'],['Written proficiency','Write']])
+  assert.equal(languageKey(field(label)),'language'+key);
+ assert.equal(languageKey({...field('Read'),section:'education'}),'');
+ assert.equal(languageKey(field('I am not fluent',0,'','checkbox')),'');
+ const spanish=field('Language',0,'Spanish'),empty=field('Language',1),english=field('Language',2,'English');
+ assert.equal(languageRow([spanish,empty,english],'English'),english);
+ assert.equal(languageRow([spanish,empty],'English'),empty);
+ assert.equal(languageRow([spanish,empty,field('Speak',1,'Basic')],'English'),undefined);
+});
