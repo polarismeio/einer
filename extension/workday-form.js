@@ -161,6 +161,13 @@
   const area=passwords[0].closest('form,[role="dialog"]')||document;
   if(!area.contains(passwords[1]))return null;
   const emails=shown('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"],input[data-automation-id="emailInput"],input[name="email" i]',area);
+  if(!emails.length){
+   const labeled=shown('input[type="text"],input:not([type])',area).filter(el=>{
+    const names=[el.getAttribute('aria-label'),...[...el.labels||[]].map(label=>label.textContent)];
+    return names.some(name=>/^e-?mail( address)?$/.test(plain(name)));
+   });
+   emails.push(...labeled);
+  }
   return emails.length===1?[emails[0],...passwords]:null;
  }
  async function register(email,password){
