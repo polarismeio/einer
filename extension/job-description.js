@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription)return;
+ if(globalThis.einerJobDescription?.loadApplication)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -15,6 +15,10 @@
   if(workable)return workable;
   if(globalThis.einerZoho)return globalThis.einerZoho.capture();
   if(location.protocol!=='https:'&&location.protocol!=='http:')throw Error('Open a job page first.');
+  if(linked&&linked.url===location.href&&linked.path===parentPosting()&&matchesHeading(linked.job.title))return linked.job;
+  return extract(document);
+ }
+ function extract(root,path){
   const postings=[];
   function visit(value,depth=0){
    if(!value||typeof value!=='object'||depth>12)return;
@@ -23,20 +27,22 @@
    if(types.includes('JobPosting'))postings.push(value);
    if(value['@graph'])visit(value['@graph'],depth+1);
   }
-  for(const node of [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0,20)){
+  for(const node of [...root.querySelectorAll('script[type="application/ld+json"]')].slice(0,20)){
    if(node.textContent.length>1000000)continue;
    try{visit(JSON.parse(node.textContent));}catch{/* A malformed metadata block is not the job description. */}
   }
   const canonical=value=>{try{const url=new URL(value,location.href);url.hash='';return url.href;}catch{return '';}};
-  const matching=postings.filter(item=>typeof item.url==='string'&&canonical(item.url)===canonical(location.href));
+  const matching=postings.filter(item=>typeof item.url==='string'&&canonical(item.url)===canonical(path||location.href));
   const posting=matching.length===1?matching[0]:postings.length===1?postings[0]:null;
   if(postings.length>1&&!posting)throw Error('Open one specific job, rather than a page listing multiple jobs.');
+  if(path&&(!posting||posting.url&&matching.length!==1))throw Error('Could not match the linked job posting.');
   const greenhouse=['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(location.hostname);
   const selectors=greenhouse?['.job__description','#content','.job-description','[itemprop="description"]']:['[data-testid="job-description"]','.job-description','[itemprop="description"]'];
   if(posting&&!greenhouse)selectors.push('section[aria-labelledby="role-title"]');
+  if(path)selectors.push('article .prose','article');
   let description='',source='';
   for(const selector of selectors){
-   const nodes=[...document.querySelectorAll(selector)];
+   const nodes=[...root.querySelectorAll(selector)];
    if(nodes.length!==1)continue;
    const candidate=text(nodes[0]);
    if(candidate.length>=100){description=candidate;source='page:'+selector;break;}
@@ -56,10 +62,39 @@
   if(description.length>LIMIT)throw Error('The job description is too large to process safely. Nothing was sent.');
   const organization=posting?.hiringOrganization;
   const company=(typeof organization==='string'?organization:typeof organization?.name==='string'?organization.name:greenhouse?document.title.match(/\bat\s+(.+?)\s*$/i)?.[1]||'':'').trim();
-  const title=(typeof posting?.title==='string'?posting.title:document.querySelector('h1')?.textContent||'').trim();
+  const title=(typeof posting?.title==='string'?posting.title:root.querySelector('h1')?.textContent||'').trim();
   if(!title||!company)throw Error('The job title or company could not be identified. Nothing was sent.');
   if(title.length>300||company.length>200)throw Error('Job metadata is unexpectedly long. Nothing was sent.');
   return {url:location.href,title,company,description,source};
  }
- globalThis.einerJobDescription={capture};
+ // Some sites put the role and application on separate pages. Only read a
+ // linked parent posting on this origin, without referral parameters or cookies.
+ let linked;
+ function parentPosting(){
+  if(location.protocol!=='https:'||!/^\/(?:[^/]+\/)*(?:job|jobs|careers|positions)\/[^/]+\/apply\/?$/i.test(location.pathname))return '';
+  const path=location.pathname.replace(/\/apply\/?$/i,'');
+  return [...document.links].some(a=>a.origin===location.origin&&a.pathname.replace(/\/$/,'')===path)?location.origin+path:'';
+ }
+ function matchesHeading(title){
+  const clean=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
+  return [...document.querySelectorAll('h1')].some(h=>clean(h.textContent).replace(/^apply(?: for)?\s*:\s*/,'')===clean(title));
+ }
+ async function loadApplication(){
+  linked=null;
+  try{return capture();}catch(error){
+   const path=parentPosting(),url=location.href;
+   if(!path)throw error;
+   const response=await fetch(path,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
+   if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))throw error;
+   const html=await response.text();
+   if(html.length>3000000)throw error;
+   const template=document.createElement('template');
+   template.innerHTML=html;
+   const job=extract(template.content,path);
+   if(url!==location.href||parentPosting()!==path||!matchesHeading(job.title))throw error;
+   linked={url,path,job};
+   return job;
+  }
+ }
+ globalThis.einerJobDescription={capture,loadApplication};
 })();

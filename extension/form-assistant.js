@@ -90,11 +90,11 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  const call=async(method,...args)=>{
   await check();
   if(!session?.token||(await backendConnection())?.token!==session.token)throw Error('Session changed. Press Apply again.');
-  const [result]=await chrome.scripting.executeScript({target:frame,func:(url,method,args,revision)=>{
+  const [result]=await chrome.scripting.executeScript({target:frame,func:async(url,method,args,revision)=>{
    if(location.href!==url||location.protocol!=='https:')return null;
    if(revision!==null&&revision!==globalThis.einerControls.revision())return 'stopped';
    if(method==='job'){
-    try{return globalThis.einerJobDescription.capture();}catch{return false;}
+    try{return args[0]?await globalThis.einerJobDescription.loadApplication():globalThis.einerJobDescription.capture();}catch{return false;}
    }
    return globalThis.einerControls[method](...args);
   },args:[url,method,args,revision]});
@@ -103,7 +103,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   return result.result;
  };
  revision=await call('revision');
- if(custom&&!job)job=await call('job');
+ if(custom&&!job)job=await call('job',true);
  const description=(job?.description||'').slice(0,20000);
  const posting=custom&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
  const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
