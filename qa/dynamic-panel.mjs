@@ -4,7 +4,9 @@ import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
-const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.host_permissions.push('https://careers.example.test/*');
+const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');
+manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');
+manifest.host_permissions.push('https://careers.example.test/*');
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
@@ -14,7 +16,10 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
+  if(path==='/resume/tailor'){globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
+  if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/form-answers'){
+   if(JSON.parse(file).fields.some(f=>f.type==='textarea'))return {aiFields:1,items:[]};
    const {fields}=JSON.parse(file);
    if(fields.length!==1||fields[0].label!=='Primary tool')throw Error('Unexpected question');
    return {aiFields:1,items:[{id:fields[0].id,values:['Python']}]};
@@ -62,5 +67,55 @@ try{
  },tabId);
  assert.equal(rejected,false);
  assert.equal(await job.inputValue('#tool'),'');
- console.log('Side panel passed');
+ // A custom careers page like Better I18N, with a hidden CV picker behind a drop zone.
+ const html=process.env.EINER_CV_HTML?await readFile(process.env.EINER_CV_HTML,'utf8'):`
+  <script type="application/ld+json">{"@type":"JobPosting","title":"Senior Full-Stack Engineer","hiringOrganization":{"name":"Better I18N"}}</script>
+  <section aria-labelledby="role-title"><h2 id="role-title">About the role</h2>${'Build reliable systems. '.repeat(10)}</section>
+  <form><label>Email<input type=email></label><label for=cv>Resume</label>
+   <div role=button><input id=cv type=file accept=".pdf,.doc,.docx" class=hidden name=cv>
+    <p>Drop file or click to upload</p><p>PDF, DOCX — max 5MB</p></div>
+   <label>Cover Letter<input type=file name=cover></label></form>`;
+ await job.unrouteAll();
+ await job.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',
+  headers:{'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'"},body:'<style>.hidden{display:none}</style>'+html}):r.abort());
+ await job.goto('https://careers.example.test/en/careers/fullstack/');
+ await job.evaluate(()=>{
+  window.changes=0;
+  document.querySelector('[name=cv]').onchange=()=>window.changes++;
+  document.addEventListener('submit',e=>{e.preventDefault();window.submitted=true;});
+ });
+ const apply=()=>ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+ const until=async msg=>{
+  try{await ui.waitForFunction(msg=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent.includes(msg),msg);}
+  catch{throw Error(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent));}
+ };
+ await until('On a company application form');
+ await apply();
+ await until('PDF selected');
+ assert.equal(await job.evaluate(()=>document.querySelector('[name=cv]').files[0]?.name),'Jane Test.pdf');
+ assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),1);
+ const captured=await worker.evaluate(()=>globalThis.jobCapture);
+ assert.equal(captured.company,'Better I18N');
+ assert.equal(captured.source,'page:section[aria-labelledby="role-title"]');
+ await apply();
+ await until('Existing résumé kept');
+ assert.equal(await job.evaluate(()=>window.changes),1);
+ assert.equal(await job.evaluate(()=>window.submitted),undefined);
+ await job.evaluate(()=>{
+  const el=document.querySelector('[name=cv]');
+  el.value='';
+  el.accept='.docx';
+ });
+ const picker=()=>worker.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>globalThis.einerControls.resumeScan()}))[0].result.fields,tabId);
+ assert.equal((await picker())[0].ready,false);
+ await job.evaluate(()=>{
+  const el=document.querySelector('[name=cv]');
+  el.accept='.pdf';
+  el.insertAdjacentHTML('afterend','<label>Resume<input type=file></label>');
+ });
+ assert.equal((await picker()).length,2);
+ await apply();
+ await until('Check the résumé upload manually');
+ assert.equal(await job.evaluate(()=>window.changes),1);
+ console.log('Side panel and hidden CV upload passed');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

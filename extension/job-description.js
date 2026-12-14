@@ -33,6 +33,7 @@
   if(postings.length>1&&!posting)throw Error('Open one specific job, rather than a page listing multiple jobs.');
   const greenhouse=['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(location.hostname);
   const selectors=greenhouse?['.job__description','#content','.job-description','[itemprop="description"]']:['[data-testid="job-description"]','.job-description','[itemprop="description"]'];
+  if(posting&&!greenhouse)selectors.push('section[aria-labelledby="role-title"]');
   let description='',source='';
   for(const selector of selectors){
    const nodes=[...document.querySelectorAll(selector)];

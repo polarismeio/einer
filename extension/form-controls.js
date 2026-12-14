@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===3)return;
+ if(globalThis.einerControls?.version===4)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -167,5 +167,47 @@
   await wait(180);
   return el.isConnected&&verify()&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true';
  }
- globalThis.einerControls={version:3,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ // A visible drop zone can own a hidden native picker. Require an explicit
+ // résumé label and keep file controls out of the text/AI scan.
+ function resumeTargets(){
+  const root=region(true);
+  if(!root||window!==window.top||location.protocol!=='https:')return [];
+  return [...root.querySelectorAll('input[type=file]')].flatMap(el=>{
+   const title=label(el)||el.name.replace(/[_-]/g,' ');
+   if(!/\b(?:resume|cv|curriculum vitae)\b/i.test(title.normalize('NFD').replace(/\p{M}/gu,''))||
+      /cover|portfolio|photo|supporting|additional|other document/i.test([title,el.name,el.id].join(' ')))return [];
+   const zone=el.closest('[role=button],label,.dropzone,[data-dropzone]');
+   if(!visible(el)&&!visible(zone||el)&&![...el.labels].some(visible))return [];
+   if(!ids.has(el))ids.set(el,'cv'+ ++serial);
+   const accepts=!el.accept||el.accept.split(',').some(t=>/^(?:\.pdf|application\/(?:pdf|\*)|\*\/\*)$/i.test(t.trim()));
+   const box=zone||el.parentElement;
+   const busy=!!box.closest('[aria-busy=true]')||!!box.querySelector('[role=progressbar]');
+   const existing=el.files.length>0||/\S+\.(pdf|docx?|rtf)\b/i.test(box.innerText);
+   const limit=box.innerText.match(/(\d+(?:\.\d+)?)\s*(MB|KB)\b/i);
+   const max=limit?Number(limit[1])*(limit[2].toUpperCase()==='KB'?1024:1024*1024):5*1024*1024;
+   return [{el,box,info:{id:ids.get(el),label:title,required:el.required||title.includes('*')||el.getAttribute('aria-required')==='true',
+    accept:el.accept,existing,max,ready:accepts&&!busy&&!existing&&!el.matches(':disabled,[aria-disabled=true]')}}];
+  });
+ }
+ function resumeScan(){
+  const fields=resumeTargets().map(r=>r.info);
+  return {url:location.href,documentKey:String(revision),fields,attached:fields.some(f=>f.existing)};
+ }
+ async function attachResume({url,documentKey,id,file}){
+  const rows=resumeTargets(),row=rows[0];
+  if(url!==location.href||documentKey!==String(revision)||rows.length!==1||row.info.id!==id||!row.info.ready)
+   throw Error('Résumé field changed. Check the application before retrying.');
+  if(file.size>row.info.max)throw Error('The PDF exceeds the upload limit.');
+  const transfer=new DataTransfer();
+  const upload=new File([Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0))],file.name,{type:'application/pdf'});
+  transfer.items.add(upload);
+  row.el.files=transfer.files;
+  for(const name of ['input','change'])row.el.dispatchEvent(new Event(name,{bubbles:true}));
+  await wait(400);
+  if(url!==location.href||!row.el.isConnected||row.el.getAttribute('aria-invalid')==='true'||!row.el.validity.valid||
+    (row.el.files.length?row.el.files[0]!==upload:!row.box.innerText.includes(file.name)))
+   throw Error('Check the résumé on the page. Could not verify selection.');
+  return {status:'selected'};
+ }
+ globalThis.einerControls={version:4,resumeScan,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

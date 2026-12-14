@@ -23,13 +23,13 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
+  let hasPicker=false,customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   let checklist=[];
   function reset() {
-    customFields=[];customStatus='';checklist=[];
+    hasPicker=false;customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -161,13 +161,16 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       checklist=[];workdayReady=false;
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','zoho-form.js','workable-form.js','application-options.js','greenhouse-form.js','verification-form.js']});
-      const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>globalThis.einerGreenhouse?.scan()});
+      const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>({...globalThis.einerGreenhouse?.scan(),
+        hasPicker:window===window.top&&[...document.querySelectorAll('input[type=file]')].some(el=>
+          /resume|résumé|\bcv\b|curriculum vitae/i.test(el.name+' '+el.labels?.[0]?.textContent))})});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
       const key=url=>{const parsed=new URL(url);parsed.hash='';return parsed.href;};
       if(customDocument&&customDocument!==results.find(s=>s.frameId===0)?.documentId){
         customFields=[];customStatus='';customDocument='';
       }
+      hasPicker=results.some(s=>s.result?.hasPicker);
       const reachable=new Set(results.filter(s=>s.frameId===0));
       let changed=true;
       while(changed){changed=false;for(const parent of reachable)for(const child of results){
@@ -254,7 +257,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       return;
     }
-    const permission=snapshots.length?chrome.permissions.request({permissions:['downloads']}):Promise.resolve(false);
+    const permission=snapshots.length||hasPicker?chrome.permissions.request({permissions:['downloads']}):Promise.resolve(false);
     onApply();
     const downloadAllowed=await permission.catch(()=>false)||await chrome.permissions.contains({permissions:['downloads']});
     await scan({reloadProfiles:true});
@@ -282,7 +285,34 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         onFields([]);
         progress('Scanning application fields…');
         const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields});
-        customStatus=report.message;
+        await check();
+        const [resume]=await chrome.scripting.executeScript({target:{tabId,documentIds:[frame.documentId]},
+          func:()=>globalThis.einerControls.resumeScan()});
+        const fields=resume.result.fields;
+        let note='';
+        if(fields.length){
+          const field=fields[0];
+          const show=status=>onFields([...customFields.filter(item=>!item.resume),...fields.map(f=>({
+            ...f,resume:true,status:f.existing?'existing':status
+          }))]);
+          if(fields.length!==1||!field.ready){
+            show('failed');
+            note=fields.length===1&&field.existing?'Existing résumé kept. ':'Check the résumé upload manually. ';
+          }else{
+            show('pending');
+            progress('Preparing résumé…');
+            try{
+              await check();
+              const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',customResume:true,
+                tabId,url,topUrl:url,frameId:0,documentId:frame.documentId,profileId:profile.id,downloadAllowed,
+                request:{documentKey:resume.result.documentKey,id:field.id}});
+              if(!result?.ok)throw Error(result?.error||'Check the résumé upload.');
+              await check();
+              show('filled');note=result.message+' ';
+            }catch(error){show('failed');note=error.message+' ';}
+          }
+        }
+        if(version===generation)customStatus=note+report.message;
       }catch(error){if(version===generation)customStatus=error.message;}
       finally{
         filling=false;$('fill-profile').disabled=false;updateButton();
