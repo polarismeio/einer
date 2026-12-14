@@ -61,29 +61,35 @@ export function chooseWorkdayAction(expected,phase){
   return 'register';
  }
  if(phase==='creating')return 'waiting';
+ // The job page can still expose sign-in controls behind the Apply menu.
+ // Wait for the manual choice after opening it, even across a URL update.
  if(!passwords.length){
+  const manual=controls.find(el=>matches(el,'apply manually')||el.dataset.automationId==='applyManually');
+  if(manual&&phase!=='manual'&&phase!=='email')return mark(manual,'manual');
   const emailOptions=controls.filter(el=>matches(el,'sign in with email')||matches(el,'sign in with e-mail')||matches(el,'sign in with email address'));
+  const posting=controls.find(el=>el.dataset.automationId==='jobPostingApplyButton'&&matches(el,'apply'));
+  if(posting&&!emailOptions.some(el=>el.closest('[role="dialog"]'))){
+   if(phase==='initial')return mark(posting,'opened');
+   if(phase==='opened')return 'waiting';
+  }
   if(emailOptions.length){
    // The chooser can stay visible while the email sign-in panel mounts.
    if(phase==='email'||emailOptions.length!==1)return 'waiting';
    return mark(emailOptions[0],'email');
   }
  }
- if(passwords.length||phase==='manual'||phase==='email'){
+ if(passwords.length||phase==='manual'||phase==='email'||phase==='opened'){
   // Never activate a form submit control, even when its text is identical.
   const links=controls.filter(el=>matches(el,'create account')&&
    (el.matches('a,[role="link"],[data-automation-id="createAccountLink"]')||
-    (passwords.length===1&&el.matches('button[type="button"]')&&!el.closest('form')))&&
+    (passwords.length===1&&el.matches('button[type="button"]')))&&
    !/submit/i.test(el.dataset.automationId||''));
   if(links.length===1)return mark(links[0],'creating');
   return document.querySelector('[data-automation-id="applicationForm"]')?'continue':'waiting';
  }
- const manual=controls.find(el=>matches(el,'apply manually')||el.dataset.automationId==='applyManually');
- if(manual)return mark(manual,'manual');
  if(document.querySelector('input[type="password"]')||document.querySelector('[data-automation-id="applicationForm"]'))return 'continue';
  if(phase==='initial'){
-  const apply=controls.find(el=>el.dataset.automationId==='jobPostingApplyButton'&&matches(el,'apply'))||
-   controls.find(el=>matches(el,'apply'));
+  const apply=controls.find(el=>matches(el,'apply'));
   if(apply)return mark(apply,'opened');
  }
  return 'waiting';

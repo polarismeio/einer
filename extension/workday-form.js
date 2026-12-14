@@ -117,14 +117,16 @@
 
  // Which screen is this? Read-only.
  function gate(){
-  if(sent())return 'submitted';
   const passwords=shown('input[type="password"]');
   if(passwords.length>=2)return shown('[data-automation-id="errorMessage"],[role="alert"]').some(el=>/already (exists|in use|registered)/i.test(el.innerText))?'exists':'register';
+  if(!passwords.length&&shown('[data-automation-id="applyManually"]').length)return 'other';
   const text=clean(document.body?.innerText);
   if(/verify your (account|email)|verification (email|link) (has been )?sent|sent (you )?(an? )?(account )?verification|check your email to (verify|activate)/i.test(text))return 'verify';
   if(passwords.length===1)return 'signin';
   // The account screens have a progress bar too, so only the step footer counts.
   if(shown(nextSelector).length)return 'application';
+  // A posting can thank candidates in its description before they even apply.
+  if(!shown('[data-automation-id="jobPostingApplyButton"]').length&&sent())return 'submitted';
   return 'other';
  }
 
