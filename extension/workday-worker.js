@@ -6,9 +6,9 @@ import {applicationRequest,requireAccess,tailoringRequest,workdayLink} from './b
 import {answersFor,category,mapQuestions} from './questions.js';
 import {localResume,waitForDownload} from './local-resume.js';
 import {safeName,checkTailoredFile} from './tailored-file.js';
-import {workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction,workdayNotice} from './workday.js';
+import {workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
-import {standardAnswer} from './workday-values.js';
+import {standardAnswer,requiredAgreement} from './workday-values.js';
 import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-input.js';
 
 const pending=new Set();
@@ -286,12 +286,14 @@ async function start({tabId,url,profileId}){
      account={password,submitted:false};
      await saveWorkdayAccount(posting,email,account);
      if(!await page(tabId,'register',email,password))return await finish('Check your email and password fields on Workday.');
-     const notice=async()=>(await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:workdayNotice,args:[tab.url,email]}))[0]?.result;
-     let accepted=await notice();
-     if(accepted==='available'){await page(tabId,'tap');await sleep(200);accepted=await notice();}
-     // Only the privacy notice is accepted for you. Any other agreement waits.
-     if(await page(tabId,'uncheckedBoxes',accepted==='checked'))
-      return await finish('Email and password filled. Review the boxes on Workday, press Create Account, then press Apply again.');
+     for(const box of await page(tabId,'boxes'))
+      if(!box.checked&&requiredAgreement(box.label))await page(tabId,'tap',`[data-einer-box="${box.id}"]`);
+     await sleep(200);
+     // With nothing accepted, an unmarked box may still be a required agreement.
+     const after=await page(tabId,'boxes');
+     const accepted=after.some(box=>box.checked&&requiredAgreement(box.label));
+     if(after.some(box=>!box.checked&&(box.required||requiredAgreement(box.label)||!accepted)))
+      return await finish('Email and password filled. Tick the remaining box on Workday, press Create Account, then press Apply again.');
      await record('Creating your Workday account…',true);
      // Recorded before the click: the page may navigate as soon as it lands.
      account={password,submitted:true,created:Date.now()};

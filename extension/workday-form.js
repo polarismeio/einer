@@ -163,12 +163,15 @@
    passwords.every(el=>el.value===password&&el.getAttribute('aria-invalid')!=='true');
  }
 
- // Boxes on the registration form that are still unticked.
- function uncheckedBoxes(requiredOnly=false){
-  return all('input[type="checkbox"],[role="checkbox"]').filter(box=>
-   (visible(box)||[...box.labels||[]].some(visible))&&
-   !(box.matches('input')?box.checked:box.getAttribute('aria-checked')==='true')&&
-   (!requiredOnly||box.required||box.getAttribute('aria-required')==='true')).length;
+ // Boxes on the registration form, for the worker to decide which to accept.
+ function boxes(){
+  return all('input[type="checkbox"],[role="checkbox"]').filter(box=>visible(box)||[...box.labels||[]].some(visible)).map((box,index)=>{
+   box.dataset.einerBox=String(index);
+   const named=(box.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)).filter(Boolean);
+   return {id:String(index),label:clean([...box.labels||[],...named].map(el=>el.textContent).join(' '))||clean(box.getAttribute('aria-label')),
+    checked:box.matches('input')?box.checked:box.getAttribute('aria-checked')==='true',
+    required:box.required||box.getAttribute('aria-required')==='true'};
+  });
  }
 
  // ---- application steps ----
@@ -388,5 +391,5 @@
   await click(filter||button);return true;
  }
 
- globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,uncheckedBoxes,scan,fill,add,attach,next};
+ globalThis.einerWorkdayForm={use,gate,tap,press,signIn,register,boxes,scan,fill,add,attach,next};
 })();

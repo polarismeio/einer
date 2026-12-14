@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseDate,formerEmployee,privacyConsent,locationCountry,standardAnswer} from '../extension/workday-values.js';
+import {parseDate,formerEmployee,requiredAgreement,locationCountry,standardAnswer} from '../extension/workday-values.js';
 
 test('dates keep only what the profile states',()=>{
  assert.deepEqual(parseDate('March 2022'),{month:'03',year:'2022'});
@@ -8,12 +8,13 @@ test('dates keep only what the profile states',()=>{
  assert.deepEqual(parseDate('2021'),{year:'2021'});
  for(const value of ['Present','13/2020','soon',''])assert.equal(parseDate(value),null);
 });
-test('only a privacy notice is accepted, never a bundled agreement',()=>{
- assert(privacyConsent('I have read the Privacy Notice'));
- assert(privacyConsent('Yes, I acknowledge the Privacy Policy'));
- assert(!privacyConsent('I have read the Privacy Notice and agree to marketing emails'));
- assert(!privacyConsent('Yes, I have read and consent to the terms and conditions'));
- assert(!privacyConsent('I agree to the terms and the Privacy Policy'));
+test('required agreements are accepted, optional or weightier consents are not',()=>{
+ for(const label of ['I have read the Privacy Notice','Yes, I have read and consent to the terms and conditions *',
+   'I agree to the Terms and Conditions and Privacy Policy','I certify that the information provided is true and accurate'])
+  assert(requiredAgreement(label),label);
+ for(const label of ['I have read the Privacy Notice and agree to marketing emails','I consent to a background check under these terms',
+   'I agree to the arbitration terms','I agree to join the talent community and its terms','Email me job alerts','I currently work here'])
+  assert(!requiredAgreement(label),label);
 });
 test('former-employee answer follows the recorded work history',()=>{
  const profile={workHistory:[{company:'Dentsu Aegis Network'}]};
