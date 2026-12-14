@@ -518,8 +518,8 @@ async function refreshProfiles(cached = false) {
       details.append(term, description);
     };
     detail("City",profile.city);
+    detail("Postal / ZIP code",profile.postalCode);
     detail("Street address",profile.addressLine);
-    detail("Postal code",profile.postalCode);
     detail("Phone", displayPhone(profile));
     detail("Email", profile.email);
     detail("LinkedIn", profile.linkedinUrl);

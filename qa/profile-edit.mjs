@@ -30,8 +30,9 @@ try {
   throw Error(path);
  });
  await p.goto(new URL('popup.html',w.url()).href);await p.locator('#login-email').fill('winter@astra.ai');await p.locator('#login-password').fill('fixture');await p.locator('#backend-form button').click();
- await p.locator('#add').click();await p.locator('#linkedin-export').setInputFiles(temp+'/profile.pdf');await p.waitForFunction(()=>document.querySelector('#name').value==='Jane Doe');await p.locator('#save').click();await p.locator('.profile-edit').waitFor();
+ await p.locator('#add').click();await p.locator('#linkedin-export').setInputFiles(temp+'/profile.pdf');await p.waitForFunction(()=>document.querySelector('#name').value==='Jane Doe');await p.getByLabel('Postal / ZIP code').fill('02108');await p.locator('#save').click();await p.locator('.profile-edit').waitFor();
  const original=structuredClone(saves[0]);
+ assert.equal(original.postalCode,'02108');
  assert.deepEqual(original.applicationAnswers,{...defaults,workArrangement:'Remote',residencyState:'',contractNA:'All companies',location:'Auto',transgender:''});
  defaults.race='Decline';
  assert(await p.locator('.profile-details').isHidden());
@@ -43,6 +44,8 @@ try {
  await p.locator('.profile-edit').click();assert(await p.locator('#pdf-drop').isHidden());assert.equal(await p.locator('#phone').inputValue(),'123');assert.equal(await p.locator('#email').inputValue(),'jane@example.test');assert.equal(await p.locator('#linkedin-url').inputValue(),'https://www.linkedin.com/in/jane-example');
  await p.locator('#name').fill('Canceled');await p.locator('#cancel-profile').click();assert.equal(saves.length,1);await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
  await p.locator('.profile-edit').click();await p.locator('#name').fill('Jane Updated');await p.locator('#title').fill('Senior Engineer');await p.locator('#location').fill('London');await p.locator('#phone').fill('456');await p.locator('#email').fill('updated@example.test');await p.locator('#linkedin-url').fill('https://www.linkedin.com/in/updated-example');await p.locator('[data-education=gpa]').fill('3.9');
+ assert.equal(await p.locator('#postal-code').inputValue(),'02108');
+ await p.locator('#postal-code').fill('SW1A 1AA');
  await p.locator('#city').fill('London');
  await p.locator('#application-answers summary').click();
  assert.equal(await p.locator('#answer-transgender').inputValue(),'');
@@ -84,6 +87,7 @@ try {
  assert.equal(saves[1].applicationAnswers.highSchoolDiploma,'');
  assert.equal(saves[1].applicationAnswers.workAuthorization,'Yes');
  assert.equal(saves[1].city,'London');
+ assert.equal(saves[1].postalCode,'SW1A 1AA');
  assert.equal(saves[1].applicationAnswers.compensation,'155000');
  assert.equal(saves[1].applicationAnswers.referral,'Taylor');
  assert.equal(saves[1].applicationAnswers.hispanic,'Decline');
@@ -97,6 +101,7 @@ try {
  assert.equal(await p.locator('#answer-usPerson').inputValue(),'No');
  assert.equal(await p.locator('#answer-workArrangement').inputValue(),'Hybrid');
  assert.equal(await p.locator('#city').inputValue(),'London');
+ assert.equal(await p.locator('#postal-code').inputValue(),'SW1A 1AA');
  assert.equal(await p.locator('#answer-residencyState').inputValue(),'CA');
  assert.equal(await p.locator('#contract-na').inputValue(),'Maven Clinic; Example');
  assert.equal(await p.locator('#answer-sponsorship').inputValue(),'No');
