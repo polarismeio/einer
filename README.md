@@ -101,7 +101,7 @@ Einer then:
 
 When you reopen a Workday posting in the same Chrome profile, Einer checks its local PDF cache before generating a résumé. A match requires the same Astra account, profile data, posting content and selected template ID. Template modification time and version are checked when available. A different tracking query does not invalidate the match. Files in Downloads alone cannot establish which job and profile they belong to.
 
-On **My Experience**, check the imported history for omissions. Einer only tidies bullet spacing and excess blank lines in existing role descriptions. It never adds jobs or fills missing employment details. Check imported roles, dates and employers before submitting. Education still uses the selected profile.
+On **My Experience**, check the imported history for omissions. Einer tidies role descriptions and fills required blanks from the work history extracted from your LinkedIn PDF. It matches each existing row by company, title and dates, independent of row order. If a match is ambiguous, complete the indicated field on Workday and press **Apply** again. Einer never adds jobs. Check imported roles, dates and employers before submitting. Education still uses the selected profile.
 
 Under **Application fields**, each required Workday question gets a green checkmark when the form contains a valid answer. Review shows required questions from steps saved by Einer.
 

@@ -9,7 +9,7 @@ import {localResume,waitForDownload,workdayResumeKey} from './local-resume.js';
 import {safeName,checkTailoredFile} from './tailored-file.js';
 import {workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
-import {standardAnswer,requiredAgreement} from './workday-values.js';
+import {standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
 import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-input.js';
 
 const pending=new Set();
@@ -213,12 +213,25 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
   await fillStep(tabId,profile,job,context,scan,()=>record(`Filling ${step}…`,true));
   scan=await page(tabId,'scan');
   if(scan.fields.some(f=>f.section==='work')||scan.sections.work){
+   // Re-match after every edit because Workday can rebuild or reorder rows.
+   const tried=new Set();
+   const limit=scan.fields.filter(f=>f.section==='work'&&f.required&&!f.value).length;
+   for(let i=0;i<limit;i++){
+    const next=[...requiredWorkAnswers(scan.fields,profile)].find(([id])=>!tried.has(id));
+    if(!next)break;
+    const [id,instruction]=next;
+    tried.add(id);
+    const row=scan.fields.find(f=>f.id===id);
+    await record(`Completing Work Experience ${row.index+1}: ${row.label}…`,true);
+    await page(tabId,'fill',id,instruction);
+    scan=await page(tabId,'scan');
+   }
    await page(tabId,'formatExperience');
    scan=await readStep();
    if(!scan.fields.some(f=>f.section==='work'&&f.value))
     resumeNote+=' Work history is empty. Check My Experience before submitting.';
   }
-  const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.label);
+  const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.section==='work'?`Work Experience ${f.index+1} · ${f.label}`:f.label);
   if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;
   const signature=scan.signature;
   await record('Saving '+step+'…',true);
