@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');
 // Legacy popup harness only. The shipped extension uses the side panel.
-if(!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
+if(!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
@@ -161,6 +161,18 @@ async function run(){
  const body=`<!doctype html><script type="application/ld+json">${posting}</script><body><h1>Software Developer</h1><button data-automation-id="jobPostingApplyButton">Apply</button></body>`;
  await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:new URL(r.request().url()).pathname.includes('/job/')?body:'<!doctype html><body></body>'}));
  if(!process.env.EINER_PANEL_TEST)await job.addInitScript(`addEventListener('DOMContentLoaded',${fixture})`);
+ if(process.env.EINER_ENTRY_TEST)await job.addInitScript(()=>{
+  document.addEventListener('DOMContentLoaded',()=>{
+   if(!location.pathname.endsWith('/login'))return;
+   const observer=new MutationObserver(()=>{
+    const link=document.querySelector('#register');
+    if(!link)return;
+    observer.disconnect();
+    link.outerHTML='<button id="register" type="button">Create Account</button>';
+   });
+   observer.observe(document.body,{childList:true});
+  });
+ });
  await job.goto(url);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
@@ -212,6 +224,33 @@ async function run(){
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
+ if(process.env.EINER_ENTRY_TEST){
+  await job.evaluate(()=>{
+   document.body.insertAdjacentHTML('beforeend','<p>Thank you for applying to our company.</p>');
+   // The Apply menu appears after navigation, with a sign-in option behind it.
+   document.addEventListener('click',e=>{
+    if(e.target.dataset.automationId!=='jobPostingApplyButton')return;
+    history.pushState({},'',location.pathname+'/apply?source=test');
+    document.body.insertAdjacentHTML('beforeend','<button>Sign in with Email</button>');
+   },true);
+  });
+  await job.bringToFront();
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
+  }),null,{polling:100,timeout:12000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  try{
+   await job.waitForFunction(()=>JSON.parse(sessionStorage.getItem('log')||'[]').includes('account created'),null,{timeout:75000});
+  }catch(error){
+   console.log('Entry actions',await log());
+   throw error;
+  }
+  assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,5),['Apply','Apply Manually','Sign in with Email','register link','account created']);
+  console.log('PASS: one side-panel Apply followed the manual route to simulated account creation.');
+  return;
+ }
  if(process.env.EINER_REAPPLY_TEST){
   await job.bringToFront();
   await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
