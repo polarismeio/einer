@@ -173,14 +173,13 @@ async function fillApplication({tabId,posting,profile,job,record}){
   await record(`Filling ${step}…`,true);
   await fillStep(tabId,profile,job,context,()=>record(`Filling ${step}…`,true));
   scan=await page(tabId,'scan');
-  const upload=scan.fields.find(f=>f.type==='file'&&!f.value);
-  if(upload){
+  if(scan.resumeId){
    try{
     await record('Preparing your tailored resume…',true);
     generation||=startResume(job,profile);
     const file=await tailoredFile(generation,profile,job,message=>record(message,true));
     await record('Attaching your resume…',true);
-    if(!await page(tabId,'attach',upload.id,{name:file.name,mimeType:file.mimeType,base64:file.base64}))throw Error('Workday did not confirm the upload.');
+    if(!await page(tabId,'attach',scan.resumeId,{name:file.name,mimeType:file.mimeType,base64:file.base64}))throw Error('Workday did not confirm the upload.');
    }catch(error){
     if(cancelledInputs.has(tabId))throw error;
     resumeNote=' Resume not attached: '+error.message;

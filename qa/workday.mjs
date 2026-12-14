@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');
 // Legacy popup harness only. The shipped extension uses the side panel.
-if(!process.env.EINER_PANEL_TEST)manifest.action.default_popup='popup.html';
+if(!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
@@ -28,7 +28,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    return {state:'ready',link:'https://dentsuaegis.wd3.myworkdayjobs.com/dan_global/activate/abc123/'};
   }
   if(path==='/applications/map-questions')return {keys:JSON.parse(file).labels.map(()=>'')};
-  if(path==='/resume/tailor'){const job=JSON.parse(file);if(job.company!=='Dentsu'||job.description.length<100)throw Error('Bad job');return {id:'task1',state:'running'};}
+  if(path==='/resume/tailor'){globalThis.resumeTasks=(globalThis.resumeTasks||0)+1;const job=JSON.parse(file);if(job.company!=='Dentsu'||job.description.length<100)throw Error('Bad job');return {id:'task1',state:'running'};}
   if(path==='/resume/tailor/status')return {id:'task1',state:'complete'};
   if(path==='/resume/tailor/download')return {id:'file1',name:'Test Candidate.pdf',mimeType:'application/pdf',size:${Buffer.from(pdf,'base64').length},base64:'${pdf}'};
   throw Error('Unexpected fixture API '+path);
@@ -212,6 +212,68 @@ async function run(){
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
+ if(process.env.EINER_REAPPLY_TEST){
+  await job.bringToFront();
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  const runStep=async (saved,extraFirst=false)=>{
+   await job.reload();
+   await job.evaluate(({saved,extraFirst})=>{
+    window.screening=true;
+    const resume='<div data-automation-id="formField-resume"><label>Résumé/CV*</label><input id="cv" type="file"><div class="uploaded">'+saved+'</div></div>';
+    const extra='<div data-automation-id="formField-additionalAttachments"><label>Additional Attachments</label><input id="extra" type="file"></div>';
+    document.body.insertAdjacentHTML('beforeend','<main><h2>My Experience</h2>'+(extraFirst?extra+resume:resume+extra)+'<button data-automation-id="pageFooterNextButton">Save and Continue</button></main>');
+    window.uploads=[];
+    document.addEventListener('change',e=>{if(e.target.type==='file')window.uploads.push(e.target.id);});
+    document.addEventListener('click',e=>{
+     if(e.target.textContent==='Save and Continue')document.querySelector('main').innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
+    });
+   },{saved,extraFirst});
+   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+    const d=v.document;
+    return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa'&&d.querySelector('#form-fields')?.textContent.includes('Résumé');
+   }),null,{polling:100,timeout:12000});
+   await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+   await job.waitForFunction(()=>window.uploads.includes('extra')||document.querySelector('h2').innerText==='Review',null,{timeout:25000});
+   const uploads=await job.evaluate(()=>window.uploads);
+   assert.deepEqual(uploads,saved?[]:['cv']);
+   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&!v.document.querySelector('#submit-application').disabled),null,{polling:100,timeout:12000});
+  };
+  await runStep('<div data-automation-id="file-upload-item-name">Test Candidate.pdf</div>');
+  await runStep('',true);
+  await runStep('<a href="#file">Test Candidate.pdf</a>',true);
+  assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
+  const blocked=await worker.evaluate(async()=>{
+   const [tab]=await chrome.tabs.query({url:'https://dentsuaegis.wd3.myworkdayjobs.com/*'});
+   const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:async()=>{
+    const api=globalThis.einerWorkdayForm;
+    const main=document.querySelector('main');
+    const field=label=>'<div data-automation-id="formField-file"><label>'+label+'</label><input type="file"></div>';
+    const cv=field('Resume/CV');
+    const checks=[];
+    for(const other of ['Additional Attachments','Cover Letter','Upload a file','Portfolio']){
+     main.innerHTML=field(other);
+     checks.push(!api.scan().resumeId);
+    }
+    main.innerHTML=cv+field('CV');
+    checks.push(!api.scan().resumeId);
+    for(const change of ['saved','replaced','renamed','uploading']){
+     main.innerHTML=cv;
+     const id=api.scan().resumeId;
+     const box=main.firstElementChild;
+     if(change==='saved')box.insertAdjacentHTML('beforeend','<div>Existing.pdf</div>');
+     if(change==='replaced')box.querySelector('input').outerHTML='<input type="file">';
+     if(change==='renamed')box.querySelector('label').textContent='Additional Attachments';
+     if(change==='uploading')box.setAttribute('aria-busy','true');
+     checks.push(!!id&&!await api.attach(id,{base64:'',name:'Test.pdf',mimeType:'application/pdf'})&&!box.querySelector('input').files.length);
+    }
+    return checks;
+   }});
+   return result.result;
+  });
+  assert.deepEqual(blocked,Array(9).fill(true));
+  console.log('PASS: refreshed Workday preserves saved files and uploads once to the empty CV field only.');
+  return;
+ }
  if(process.env.EINER_SCREENING_TEST){
   await job.evaluate(()=>{
    window.screening=true;
