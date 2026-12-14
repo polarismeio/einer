@@ -108,6 +108,7 @@
 
  async function press(label){
   const want=plain(label);
+  if(want==='create account'&&shown('[data-automation-id="createAccountSubmitButton"]').some(el=>el.matches(':disabled,[aria-disabled="true"]')))return false;
   // Workday lays a click filter over its submit buttons; the filter is the real target.
   const target=shown('[data-automation-id="click_filter"]').find(el=>plain(el.getAttribute('aria-label'))===want)||
    shown('button,[role="button"],a').find(el=>plain(el.innerText)===want&&!el.disabled);
@@ -152,23 +153,36 @@
   return press('sign in');
  }
 
- // workday.js has already confirmed this is a new-account form.
- async function register(email,password){
+ // Privacy validation can replace controls as the user moves between fields.
+ // Resolve the current form each time and never write into locked inputs.
+ function registrationFields(){
   const passwords=shown('input[type="password"]');
-  if(passwords.length!==2||!password)return false;
+  if(passwords.length!==2)return null;
   const area=passwords[0].closest('form,[role="dialog"]')||document;
-  const emails=shown('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"]',area);
-  if(emails.length!==1||passwords.some(el=>el.maxLength>=0&&el.maxLength<password.length))return false;
-  if(!emails[0].value)await write(emails[0],email);
-  for(const field of passwords)if(!field.value)await write(field,password);
+  if(!area.contains(passwords[1]))return null;
+  const emails=shown('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"],input[data-automation-id="emailInput"],input[name="email" i]',area);
+  return emails.length===1?[emails[0],...passwords]:null;
+ }
+ async function register(email,password){
+  if(!email||!password)return false;
+  const matches=(field,i)=>i?field.value===password:plain(field.value)===plain(email);
+  const fields=await waitFor(registrationFields);
+  if(!fields||fields.some((el,i)=>el.value&&!matches(el,i)||i&&el.maxLength>=0&&el.maxLength<password.length))return false;
+  for(const [i,value] of [email,password,password].entries()){
+   const field=(await waitFor(registrationFields))?.[i];
+   if(!field)return false;
+   if(matches(field,i))continue;
+   if(field.value||field.readOnly||field.matches(':disabled,[aria-disabled="true"]'))return false;
+   await write(field,value);
+  }
   await wait(250);
-  return emails[0].value.trim().toLowerCase()===email.toLowerCase()&&
-   passwords.every(el=>el.value===password&&el.getAttribute('aria-invalid')!=='true');
+  return !!registrationFields()?.every((el,i)=>matches(el,i)&&el.getAttribute('aria-invalid')!=='true');
  }
 
  // Boxes on the registration form, for the worker to decide which to accept.
  function boxes(){
-  return all('input[type="checkbox"],[role="checkbox"]').filter(box=>visible(box)||[...box.labels||[]].some(visible)).map((box,index)=>{
+  const area=registrationFields()?.[0].closest('[role="dialog"]')||document;
+  return all('input[type="checkbox"],[role="checkbox"]',area).filter(box=>visible(box)||[...box.labels||[]].some(visible)).map((box,index)=>{
    box.dataset.einerBox=String(index);
    const named=(box.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)).filter(Boolean);
    return {id:String(index),label:clean([...box.labels||[],...named].map(el=>el.textContent).join(' '))||clean(box.getAttribute('aria-label')),
