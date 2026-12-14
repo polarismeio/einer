@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseDate,formerEmployee,requiredAgreement,locationCountry,standardAnswer,requiredWorkAnswers} from '../extension/workday-values.js';
+import {educationMatches,parseDate,formerEmployee,requiredAgreement,locationCountry,standardAnswer,requiredWorkAnswers} from '../extension/workday-values.js';
 
 test('dates keep only what the profile states',()=>{
  assert.deepEqual(parseDate('March 2022'),{month:'03',year:'2022'});
@@ -116,4 +116,17 @@ test('only required missing details with saved values are eligible',()=>{
  assert.equal(complete([workField('Employer','First'),workField('Title','',{unavailable:true})]).size,0);
  assert.equal(complete([workField('Employer','First'),workField('Title','',{maxLength:3})]).size,0);
  assert.equal(requiredWorkAnswers(fields,{}).size,0);
+});
+
+test('education respects reordered schools, campus ambiguity and duplicate flags',()=>{
+ const first={institution:'UC Berkeley',degree:'BS',startDate:'2012'};
+ const second={institution:'UC Davis',degree:'MS',startDate:'2017'};
+ const field=(index,label,value,extra={})=>({index,section:'education',label,value,...extra});
+ const row=field(1,'School or University','University of California');
+ assert.equal(educationMatches([row],[first]).get(1),first);
+ assert.equal(educationMatches([row],[first,second]).size,0);
+ assert.equal(educationMatches([row,field(1,'From','2017')],[first,second]).get(1),second);
+ assert.equal(educationMatches([row,field(1,'Degree','',{duplicate:{}})],[first]).size,0);
+ const rows=[field(0,'School or University','UC Davis'),field(1,'School or University','University of California - Berkeley')];
+ assert.equal(educationMatches(rows,[first,second]).get(1),first);
 });

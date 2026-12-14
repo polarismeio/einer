@@ -59,12 +59,37 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(value||field.automatic||fromProfile){
         const text=document.createElement('p');text.className='field-value';text.textContent=value||'Not set in Profile';card.append(text);
       }
+      if(workday&&field.duplicate&&!workdayReady){
+        const item=field.duplicate, note=document.createElement('small');
+        note.textContent=`Possible duplicate of Education ${item.first+1} · ${item.name}. Check both entries before removing this row.`;
+        card.append(note);
+        if(item.removable){
+          const remove=document.createElement('button');
+          remove.type='button';remove.className='remove-duplicate';
+          remove.textContent=`Remove duplicate Education ${item.index+1}`;
+          const tabId=getTabId(),url=currentUrl;
+          remove.onclick=async()=>{
+            if(filling||workdayBusy||!hasAccess()||tabId!==getTabId()||url!==currentUrl)return;
+            remove.disabled=true;
+            try{
+              await requireAccess();
+              const [reply]=await chrome.scripting.executeScript({target:{tabId,documentIds:[field.documentId]},
+                func:(expected,url)=>location.href===url&&globalThis.einerWorkdayForm?.removeDuplicate(expected),args:[item,url]});
+              if(!reply?.result)throw Error();
+              note.textContent='Confirm on Workday if asked, then press Apply to continue.';
+            }catch{note.textContent='The row changed. Check Education on Workday.';}
+            await scan();
+          };
+          card.append(remove);
+        }
+      }
       if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
       return card;
     }));
     updateButton();onRender(currentUrl);
   }
   function updateButton(){
+    for(const button of $('form-fields').querySelectorAll('.remove-duplicate'))button.disabled=workdayBusy||filling||submitting||!hasAccess();
     $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
     // Workday offers Submit only on its Review step.
     $('submit-application').hidden=workday?!workdayReady:!!snapshots[0]?.result.ashby;
@@ -81,7 +106,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         const questions=form.gate()==='application'&&!ready?form.scan().checklist:[];
         return {ready,questions};
       }});
-      return result?.result;
+      return {...result?.result,documentId:result?.documentId};
     }catch{return null;}
   }
   async function scan({reloadProfiles=false}={}) {
@@ -125,7 +150,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         const saved=state?.profileId===selected()?.id?state?.steps||[]:[];
         const questions=page?.ready||state?.status==='Application submitted.'?
           saved.flatMap(entry=>entry.questions):page?.questions||[];
-        checklist=questions.map(item=>({...item,required:true}));
+        checklist=questions.map(item=>({...item,required:true,...(item.duplicate&&{documentId:page.documentId})}));
         onScan([]);render();return;
       }
       checklist=[];workdayReady=false;
