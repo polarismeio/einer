@@ -78,7 +78,13 @@ export function screeningPreference(label){
   return {value:preferences.currency,key:'currency'};
  return null;
 }
+export function isPostalCode(label){
+ const q=normalized(label).replace(/[()_]/g,' ').replace(/\s+/g,' ').trim();
+ return /^(?:(?:what is |what[’']s )?your |enter (?:your )?)?(?:current |home |residential )?(?:zip(?: ?code)?|post(?:al)? ?code|zip(?: ?code)? (?:or )?postal(?: ?code)?|postal(?: ?code)? (?:or )?zip(?: ?code)?)[? :]*$/.test(q);
+}
+
 export function category(label){
+ if(isPostalCode(label))return 'postalCode';
  const preference=screeningPreference(label);
  if(preference)return preference.key;
  const q=normalized(label);
@@ -181,7 +187,7 @@ function allowedMapping(label,key){
 
 export async function mapQuestions(fields,request){
  const labels=[...new Set(fields.filter(f=>!f.kind&&!f.occupied&&f.status==='manual')
-   .map(f=>f.label).filter(label=>label&&label.length<=500&&!screeningPreference(label)&&!directContractCompany(label)&&!personTerm.test(personLabel(label))&&!/password|verification code|social security|@/i.test(label)))];
+   .map(f=>f.label).filter(label=>label&&label.length<=500&&!isPostalCode(label)&&!screeningPreference(label)&&!directContractCompany(label)&&!personTerm.test(personLabel(label))&&!/password|verification code|social security|@/i.test(label)))];
  const mapping=new Map();
  for(let i=0;i<labels.length;i+=24){
   const batch=labels.slice(i,i+24);
@@ -216,7 +222,7 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
    }catch{/* Use the profile fallback when extraction is unavailable. */}
   }
-  const needsDefault=key=>!Object.hasOwn(preferences,key)&&!['workArrangement','usPerson','citizenship','age18','highSchoolDiploma','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>!Object.hasOwn(preferences,key)&&!['workArrangement','usPerson','citizenship','age18','highSchoolDiploma','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','postalCode','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
@@ -238,6 +244,7 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
    }
    if(key==='residencyState')value=residencyStates.get(saved.residencyState);
    if(key==='city')value=profile.city;
+   if(key==='postalCode')value=profile.postalCode;
    if(key==='location'&&(value===undefined||value==='Auto'))value=usLocation(profile.location);
    if(value)answers.push({id:field.id,label:field.label,key,value,...(key==='race'&&saved.hispanic==='No'&&['East Asian','South Asian','Southeast Asian','Asian'].includes(value)&&{nonHispanicAsian:true}),...(key==='city'&&{regions:cityRegions(profile.location,value)}),...(key==='residencyState'&&{regions:[saved.residencyState]})});
   }

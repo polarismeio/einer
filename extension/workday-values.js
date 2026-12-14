@@ -1,6 +1,6 @@
 // Answers for Workday's standard fields, taken only from the saved profile.
 // Anything the profile does not state is left for the applicant.
-import {screeningPreference,residencyStates,usLocation} from './questions.js';
+import {isPostalCode,screeningPreference,residencyStates,usLocation} from './questions.js';
 import {phoneParts} from './phone.js';
 
 const regionNames=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
@@ -172,7 +172,7 @@ export function standardAnswer(field,profile,context={}){
   return residencyStates.has(code)?{value:residencyStates.get(code),key:'state',code}:null;
  }
  if(/^(address line 1|street address|address)$/.test(label))return text(profile.addressLine);
- if(/^(postal|post|zip) ?code$/.test(label))return text(profile.postalCode);
+ if(isPostalCode(label))return text(profile.postalCode);
  if(/^country( ?\/ ?territory)?$/.test(label)){
   const country=locationCountry(profile.location);
   return country?{value:country,replace:true}:null;

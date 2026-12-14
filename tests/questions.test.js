@@ -234,3 +234,16 @@ test('eligibility questions use independent local defaults and honor profile ove
  assert.equal(category('Do you have a high school diploma/G.E.D.?'),'highSchoolDiploma');
  for(const label of ['Are you under 18?', 'Are you 21 or older?', 'Do you have a high school diploma and a license?'])assert.equal(category(label),'');
 });
+
+test('postal code labels use the profile verbatim without a model request',async()=>{
+ const fields=['ZIP','ZIP code*','Postal / ZIP code','Zip / Postal Code','Postcode','Postal Code (ZIP)',
+  'What is your current postal code?', 'zip_code'].map((label,id)=>({label,id,status:'manual'}));
+ const offline=()=>assert.fail('unexpected request');
+ assert.equal((await mapQuestions(fields,offline)).size,0);
+ for(const postalCode of ['02108','SW1A 1AA','02108-1234']){
+  const {answers}=await answersFor(fields,{postalCode},null,offline);
+  assert.deepEqual(answers.map(a=>a.value),fields.map(()=>postalCode));
+ }
+ assert.deepEqual((await answersFor(fields,{},null,offline)).answers,[]);
+ for(const label of ['Employer ZIP code','Verification code','City / Postal Code','School postcode'])assert.equal(category(label),'');
+});
