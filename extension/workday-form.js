@@ -279,7 +279,7 @@
   const texts=options.map(el=>plain(el.innerText||el.textContent));
   const only=test=>{const found=texts.map((text,i)=>test(text)?i:-1).filter(i=>i>=0);return found.length===1?options[found[0]]:null;};
   const exact=only(text=>text===want);
-  if(exact)return exact;
+  if(exact||key==='source')return exact;
   if(want==='decline')return only(text=>/(do not|don't|choose not to|prefer not|decline|not wish)/.test(text));
   if(key==='gender')return only(text=>text===(want==='man'?'male':want==='woman'?'female':want));
   if(key==='veteran'&&want==='no')return only(text=>/\bnot a (protected )?veteran\b/.test(text))||only(text=>text.startsWith('no'));
@@ -314,36 +314,20 @@
    if(!option){await key(info.control,'Escape',27);return 'unmatched';}
    const chosen=clean(option.innerText);
    await click(option);
+   if(kind==='source')return await waitFor(()=>plain(valueOf(info))===plain(value))?'filled':'failed';
    return await waitFor(()=>{const now=clean(info.control.innerText);return now!==before||now===chosen;})?'filled':'failed';
   }
   const query=kind==='phoneCode'?value.split(' (')[0]:value;
   await write(info.control,query);
   info.control.focus();await key(info.control,'Enter',13);
-  const option=await waitFor(()=>pick(options(),value,kind),4000);
+  // Some tenants commit the result on Enter, others show a search menu.
+  const selected=()=>kind==='source'&&plain(valueOf(info))===plain(value);
+  const option=await waitFor(()=>selected()||pick(options(),value,kind),4000);
+  if(selected())return 'filled';
   if(!option){setValue(info.control,'');await key(info.control,'Escape',27);return 'unmatched';}
+  if(option===true)return 'failed';
   await click(option);
-  return await waitFor(()=>valueOf(info))?'filled':'failed';
- }
-
-// "How did you hear about us?" The application is being made on the employer's
- // career site, so only that answer is chosen. A job board or referral is not guessed.
- const sources=[/careers? (site|page|website|portal)/,/(company|corporate|employer)('s)? (web ?site|careers)/,/^(our )?web ?site$/];
- async function chooseSource(info){
-  await click(info.control);
-  // Some tenants group the choices, so allow one level below a category.
-  for(let level=0;level<2;level++){
-   if(!await waitFor(()=>options().length))break;
-   const list=options(),texts=list.map(el=>plain(el.innerText));
-   const found=sources.map(test=>texts.findIndex(text=>test.test(text))).find(index=>index>=0);
-   const option=found===undefined?list[texts.findIndex(text=>/^(web ?sites?|careers?)$/.test(text))]:list[found];
-   if(!option)break;
-   const seen=texts.join('|');
-   await click(option);
-   if(await waitFor(()=>valueOf(info),1200))return 'filled';
-   if(!await waitFor(()=>options().length&&options().map(el=>plain(el.innerText)).join('|')!==seen,1500))break;
-  }
-  await key(info.control,'Escape',27);
-  return 'unmatched';
+  return await waitFor(()=>kind==='source'?selected():valueOf(info))?'filled':'failed';
  }
 
  // Existing answers stay, unless the instruction explicitly replaces a default.
@@ -379,7 +363,6 @@
    return valueOf(info)?'filled':'failed';
   }
   if(info.type==='file')return 'kept';
-  if(instruction.source)return info.type==='dropdown'||info.type==='search'?chooseSource(info):'unmatched';
   if(instruction.value===undefined)return 'unmatched';
   if(instruction.replace&&plain(current)===plain(instruction.value))return 'kept';
   return choose(info,instruction.value,instruction.key);

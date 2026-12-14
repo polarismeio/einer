@@ -54,7 +54,7 @@ function fixture(){
   :`<div role="group"><h4>${kind} ${n}</h4>${text('School or University',true)}${dropdown('Degree',["Associate's Degree","Bachelor's Degree","Master's Degree"],true)}${search('Field of Study',['Computer Science','Computer Engineering'])}${date('From',false)}${date('To (Actual or Expected)',false)}</div>`;
  const section=kind=>`<div role="group" data-section="${kind}"><h3>${kind}</h3><div class="blocks"></div><button type="button" data-automation-id="add-button">Add</button></div>`;
  const steps=[
-  ['My Information',()=>search('How Did You Hear About Us?',['LinkedIn','Job Board','Website'],true)+radios('Have you previously worked for Dentsu?',true)+
+  ['My Information',()=>search('How Did You Hear About Us?',['LinkedIn Recruiter','LinkedIn','Job Board','Website'],true)+radios('Have you previously worked for Dentsu?',true)+
    dropdown('Country',['Germany','Spain'],true,'Spain')+text('Given Name(s)',true)+text('Family Name',true)+text('Address Line 1',true)+text('Postal Code',true)+text('City',true)+
    dropdown('Phone Device Type',['Landline','Mobile'],true)+search('Country Phone Code',['Germany (+49)','Spain (+34)'],true)+text('Phone Number',true)],
   ['My Experience',()=>section('Work Experience')+section('Education')+field('Resume/CV',()=>'<input type="file" data-automation-id="file-upload-input-ref"><div class="uploaded"></div>',true)+text('LinkedIn')],
@@ -87,14 +87,12 @@ function fixture(){
   const input=event.target;
   if(event.key==='Escape')document.querySelectorAll('[role=listbox]').forEach(el=>el.remove());
   if(event.key!=='Enter'||input.dataset?.automationId!=='searchBox')return;
+  if(input.closest('[data-automation-id^=formField-]').innerText.includes('How Did You Hear'))
+   sessionStorage.setItem('sourceQuery',input.value);
   setTimeout(()=>open(input,value=>{const pill=document.createElement('div');pill.dataset.automationId='selectedItem';pill.textContent=value;input.parentElement.append(pill);input.value='';}),200);
  });
  addEventListener('click',event=>{
   const el=event.target;
-  if(el.matches('[data-automation-id=searchBox]')&&el.closest('[data-automation-id^=formField-]').innerText.includes('How Did You Hear'))
-   return setTimeout(()=>open(el,value=>{
-    if(value==='Website'){el.dataset.choices='Company Website|Other Website';return setTimeout(()=>open(el,pick=>{const pill=document.createElement('div');pill.dataset.automationId='selectedItem';pill.textContent=pick;el.parentElement.append(pill);}),200);}
-   }),150);
   if(el.matches('[aria-haspopup=listbox]'))return setTimeout(()=>open(el,value=>{el.textContent=value;}),150);
   if(el.matches('[data-automation-id=add-button]')){
    const group=el.closest('[data-section]'),blocks=$('.blocks',group),kind=group.dataset.section;
@@ -215,7 +213,8 @@ try{
  assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,10),['Apply','Apply Manually','Sign in with Email','register link','account created','activated','Apply','Apply Manually','Sign in with Email','signed in']);
  assert(await job.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('secret'));return s.length===20&&[/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(s));}));
  const info=JSON.parse(await job.evaluate(()=>sessionStorage.getItem('information')));
- assert.deepEqual(info['How Did You Hear About Us?'],'Company Website');
+ assert.equal(await job.evaluate(()=>sessionStorage.getItem('sourceQuery')),'LinkedIn');
+ assert.equal(info['How Did You Hear About Us?'],'LinkedIn');
  assert.deepEqual([info['Given Name(s)'],info['Family Name'],info['Country'],info['City']],['Test','Candidate','Germany','Berlin']);
  assert.deepEqual([info['Address Line 1'],info['Postal Code'],info['Phone Device Type'],info['Country Phone Code'],info['Phone Number']],['1 Example Street','10115','Mobile','Germany (+49)','15123456789']);
  assert.equal(info.former,'n');
