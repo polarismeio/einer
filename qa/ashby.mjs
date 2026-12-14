@@ -43,6 +43,7 @@ try{
  ${entry('motivation','What Excites You About This Role?','<textarea required></textarea>')}
  ${entry('salary','What are your salary expectations?','<input type="number" required>')}
  ${radios('sponsor','Do you now, or will you at any point in the future, require visa sponsorship to work in the United States?',['Yes','No'])}
+ ${entry('office','In office/hybrid/remote preference','<fieldset><label><input type="checkbox">Willing to relocate to an office location</label><label><input type="checkbox">Remote</label><label><input type="checkbox">Hybrid- Irvine, CA</label></fieldset>')}
  <div class="ashby-survey-form-container">${radios('gender','Gender',['Male','Female'])}</div>
  </div>`;
  await job.route('**/*',r=>r.fulfill({contentType:'text/html',body}));
@@ -78,6 +79,7 @@ try{
  assert.equal(await job.locator('input[type=email]').inputValue(),'existing@example.test');
  assert.equal(await job.locator('[role=combobox]').inputValue(),'Seattle, Washington, United States');
  assert.equal(await job.locator('input[type=number]').inputValue(),'250000');
+ assert.deepEqual(await job.locator('[data-field-path=office] input').evaluateAll(nodes=>nodes.map(el=>el.checked)),[false,true,false]);
  assert.equal(await job.locator('input[name=communicationConsent]').isChecked(),false);
  assert.equal(await job.locator('input[name=sponsor]').last().isChecked(),true);
  assert.equal(await job.locator('input[name=gender]').first().isChecked(),true);

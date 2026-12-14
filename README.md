@@ -81,7 +81,7 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 Open the **Application** tab on a hosted `jobs.ashbyhq.com` posting, select an Einer profile and click **Apply**. The extension uses Ashby’s structured job description, the saved profile, and the same Astra services used for Greenhouse. It can select a matching city, fill contact details and supported questions, and select a tailored PDF in the dedicated résumé field. The separate résumé parser and cover letter are left alone.
 
-Review the form on Ashby, including work arrangement, communication consent and upload confirmation. Submit on the website. A selected file alone does not confirm an upload. Custom company domains and other application layouts have not been tested.
+Under **Profile → Application answers → Work arrangement**, new and existing profiles default to **Remote**. You can select Hybrid, On-site or Leave blank. Einer preserves existing choices and skips ambiguous options. Review communication consent and upload confirmation on Ashby. Submit on the website. A selected file alone does not confirm an upload. Custom company domains and other application layouts have not been tested.
 
 Run `node qa/ashby.mjs` after building with Playwright available to exercise the offline application fixture.
 
