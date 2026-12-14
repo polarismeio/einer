@@ -32,7 +32,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
 const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
- await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Engineer at Maven Clinic</title><h1>Engineer at Maven Clinic</h1><div class="job__description">Build Python APIs with FastAPI and MongoDB. Work with a team of engineers on reliable services and maintain production infrastructure on AWS.</div><form id="application-form"><label>First name<input id="first_name"></label><label for="resume">Resume/CV</label><input id="resume" type="file"><label for="cover">Cover letter</label><input id="cover" type="file"><button>Submit</button></form>'}));
+ await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Engineer at Example Robotics</title><h1>Engineer at Example Robotics</h1><div class="job__description">Build Python APIs with FastAPI and MongoDB. Work with a team of engineers on reliable services and maintain production infrastructure on AWS.</div><form id="application-form"><label>First name<input id="first_name"></label><label for="resume">Resume/CV</label><input id="resume" type="file"><label for="cover">Cover letter</label><input id="cover" type="file"><button>Submit</button></form>'}));
  const job=await c.newPage();await job.goto('https://job-boards.greenhouse.io/example/jobs/1');
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
@@ -74,7 +74,7 @@ try{
    <div class="select"><label for="state-combo">State of permanent residence*</label>
     <div class="select-shell"><input role="combobox" id="state-combo" aria-controls="state-options"><div id="state-options"></div></div>
    </div>
-   <div class="input-wrapper"><label for="contract">Are you currently employed by Maven Clinic in a contracted capacity? If so, please list current role.<span aria-hidden="true">*</span></label><input id="contract" type="text" aria-required="true" maxlength="255"></div>
+   <div class="input-wrapper"><label for="contract">Are you currently employed by Example Robotics in a contracted capacity? If so, please list current role.<span aria-hidden="true">*</span></label><input id="contract" type="text" aria-required="true" maxlength="255"></div>
    <label for="essay">Describe your experience with Python (100 words)</label><textarea id="essay" required></textarea>
    <label for="existing">Why this company?</label><textarea id="existing" required>Manual response</textarea>
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
