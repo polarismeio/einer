@@ -58,7 +58,7 @@ function fixture(){
    dropdown('Country',['Germany','Spain'],true,'Spain')+text('Given Name(s)',true)+text('Family Name',true)+text('Address Line 1',true)+text('Postal Code',true)+text('City',true)+
    dropdown('Phone Device Type',['Landline','Mobile'],true)+search('Country Phone Code',['Germany (+49)','Spain (+34)'],true)+text('Phone Number',true)],
   ['My Experience',()=>section('Work Experience')+section('Education')+field('Resume/CV',()=>'<input type="file" data-automation-id="file-upload-input-ref"><div class="uploaded"></div>',true)+text('LinkedIn')],
-  ['Application Questions',()=>dropdown('Will you now or in the future require sponsorship for employment visa status?',['Yes','No'],true)+dropdown('Are you legally authorized to work in Spain?',['Yes','No'],true)],
+  ['Application Questions',()=>dropdown('Will you now or in the future require sponsorship for employment visa status?',['Yes','No'],true)+dropdown('Are you available to travel internationally?',['Yes','No'],true)],
   ['Voluntary Disclosures',()=>dropdown('Gender',['Female','Male','I do not wish to answer'])+check('I have read the Privacy Notice',true)+check('Yes, I have read and consent to the terms and conditions',true)],
   ['Review',()=>'<p>Check everything.</p>']
  ];
@@ -104,6 +104,7 @@ function fixture(){
   const label=el.innerText?.trim();
   if(el.matches('[data-automation-id=pageFooterNextButton]')){
    log(label);
+   if(window.screening)return;
    if(label==='Submit')return setTimeout(()=>{document.body.innerHTML='<main><h2>Thank you for applying</h2></main>';},600);
    const empty=[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('abbr')&&[...box.querySelectorAll('input[type=text]')].some(i=>!i.value));
    if(empty.length){document.body.insertAdjacentHTML('beforeend','<div data-automation-id="errorMessage">Required field</div>');return;}
@@ -167,7 +168,7 @@ async function run(){
    const tx=db.transaction('profiles','readwrite');
    tx.objectStore('profiles').put({id:'qa',name:'Test Candidate',email:'candidate@example.test',city:'Berlin',addressLine:'1 Example Street',postalCode:'10115',location:'Berlin, Germany',
     phone:'+49 1512 3456789',phoneCountry:'DE',linkedinUrl:'https://www.linkedin.com/in/test-candidate',browserScoped:true,
-    applicationAnswers:{sponsorship:'No',gender:'Man'},
+    applicationAnswers:{sponsorship:'No',gender:'Man',compensation:'145000'},
     workHistory:[{company:'Example GmbH',title:'Engineer',location:'Berlin',startDate:'March 2022',endDate:'Present',description:'Builds and runs APIs for payments and reporting. '.repeat(4).trim()},
      {company:'Sample AG',title:'Developer',location:'Hamburg',startDate:'01/2019',endDate:'Feb 2022',description:'Built tools.'}],
     education:[{institution:'Example University',degree:'BSc Computer Science',fieldOfStudy:'Computer Science',gpa:'',startDate:'2015',endDate:'2018',description:''}]});
@@ -208,6 +209,38 @@ async function run(){
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
+ if(process.env.EINER_SCREENING_TEST){
+  await job.evaluate(()=>{
+   window.screening=true;
+   document.body.innerHTML='<main><h2>Application Questions</h2><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
+   const form=document.querySelector('main');
+   const fields=[
+    ['Are you legally authorized to work in the country you are applying for?',['No','Yes']],
+    ['Would you require visa sponsorship from dentsu to continue working for us?',['Yes','No']],
+    ['What is your desired salary (in the currency of the country you are applying for)?',null],
+    ['What is your availability to start?',['Immediately','Two weeks','4 weeks']],
+    ['Desired salary',['$80,000 - $119,999','$120,000 - $150,000','$150,001 - $190,000']]
+   ];
+   fields.forEach(([label,choices],index)=>{
+    const box=document.createElement('div');
+    box.dataset.automationId='formField-'+index;
+    box.innerHTML='<label>'+label+'*</label>'+(choices?'<button aria-haspopup="listbox">Select One</button>':'<input type="text">');
+    if(choices)box.querySelector('button').dataset.choices=choices.join('|');
+    form.insertBefore(box,form.lastChild);
+   });
+   window.addEventListener('click',event=>{
+    if(event.target.textContent!=='Save and Continue')return;
+    event.stopImmediatePropagation();
+    window.saved=[...form.querySelectorAll('input,button[aria-haspopup]')].map(el=>el.innerText||el.value);
+    form.innerHTML='<h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button>';
+   },true);
+  });
+  const result=await apply(/Ready. Review your application|Application Questions: fill in/);
+  assert.match(result,/USD amount without conversion/);
+  assert.deepEqual(await job.evaluate(()=>window.saved),['Yes','No','145000','Two weeks','$120,000 - $150,000']);
+  console.log('PASS: authorization, sponsorship, salary, availability and salary ranges through Review.');
+  return;
+ }
  if(process.env.EINER_PANEL_TEST){
   await job.route('**/apply/applyManually',r=>r.fulfill({contentType:'text/html',body:'<main><h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button></main>'}));
   await job.evaluate(()=>{
@@ -243,7 +276,7 @@ async function run(){
   return;
  }
  // One press: create the account, verify it, sign in, answer the source and continue.
- await apply(/Application Questions: fill in Are you legally authorized to work in Spain/);
+ await apply(/Application Questions: fill in Are you available to travel internationally/);
  assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')).slice(0,10),['Apply','Apply Manually','Sign in with Email','register link','account created','activated','Apply','Apply Manually','Sign in with Email','signed in']);
  assert(await job.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('secret'));return s.length===20&&[/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(s));}));
  const info=JSON.parse(await job.evaluate(()=>sessionStorage.getItem('information')));
@@ -253,7 +286,7 @@ async function run(){
  assert.deepEqual([info['Address Line 1'],info['Postal Code'],info['Phone Device Type'],info['Country Phone Code'],info['Phone Number']],['1 Example Street','10115','Mobile','Germany (+49)','15123456789']);
  assert.equal(info.former,'n');
  assert.deepEqual(await value('Will you now or in the future require sponsorship for employment visa status?'),['No']);
- assert.deepEqual(await value('Are you legally authorized to work in Spain?'),['Select One']);
+ assert.deepEqual(await value('Are you available to travel internationally?'),['Select One']);
  await job.evaluate(()=>{document.querySelectorAll('[aria-haspopup]')[1].textContent='Yes';});
  // Both required agreements are accepted, so this press runs through to Review.
  const submitHidden=()=>ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#submit-application')?.hidden);

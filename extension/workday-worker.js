@@ -151,7 +151,8 @@ async function fillStep(tabId,profile,job,context,progress){
    if(!instruction)continue;
    done.add(field.id);
    await progress();
-   await page(tabId,'fill',field.id,instruction);
+   const result=await page(tabId,'fill',field.id,instruction);
+   if(instruction.key==='annualSalary'&&instruction.local&&result==='filled')context.checkCurrency=true;
   }
  };
  // Country decides which address fields exist, so set it first.
@@ -174,7 +175,10 @@ async function fillApplication({tabId,posting,profile,job,record}){
   await requireAccess();
   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
   let scan=await page(tabId,'scan');
-  if(scan.review)return 'Ready. Review your application, then press Submit.'+resumeNote;
+  if(scan.review){
+   const currency=context.checkCurrency?' Check the salary currency. Einer used your USD amount without conversion.':'';
+   return 'Ready. Review your application, then press Submit.'+currency+resumeNote;
+  }
   const step=scan.step||'This step';
   await record(`Filling ${step}…`,true);
   await fillStep(tabId,profile,job,context,()=>record(`Filling ${step}…`,true));

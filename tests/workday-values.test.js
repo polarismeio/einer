@@ -39,3 +39,24 @@ test('street address and postal code come only from the profile',()=>{
  assert.deepEqual(standardAnswer(field('Postal Code'),profile),{value:'10115'});
  assert.equal(standardAnswer(field('Address Line 2'),profile),null);
 });
+
+test('Workday job-country authorization is separate from US status and visa sponsorship',()=>{
+ const answer=label=>standardAnswer({label,type:'dropdown'},{applicationAnswers:{workAuthorization:'No'}});
+ for(const label of ['Are you legally authorized to work in the country you are applying for?',
+  'Are you legally authorised to work in Spain?', 'Do you have the right to work in the country of employment?'])
+  assert.deepEqual(answer(label),{value:'Yes',key:'jobAuthorization'});
+ for(const label of ['Are you legally authorized to work in the United States?',
+  'Are you legally authorized to work in Spain without sponsorship?', 'Would you require visa sponsorship from dentsu to continue working for us?'])
+  assert.equal(answer(label),null);
+});
+test('Workday uses two weeks and the saved annual amount only for compatible questions',()=>{
+ const answer=label=>standardAnswer({label,type:'text'},{applicationAnswers:{compensation:'$145,000'}});
+ for(const label of ['What is your availability to start?', 'How soon can you start?', 'Notice period'])
+  assert.deepEqual(answer(label),{key:'availability',value:'2 weeks'});
+ assert.deepEqual(answer('What is your desired salary (in the currency of the country you are applying for)?'),
+  {key:'annualSalary',value:'145000',local:true});
+ assert.equal(answer('Desired salary (USD)').value,'145000');
+ for(const label of ['Current salary','Desired salary (EUR)','Desired salary per month','Expected hourly pay','Can you start immediately?'])
+  assert.equal(answer(label),null);
+ assert.equal(standardAnswer({label:'Desired salary'},{}),null);
+});

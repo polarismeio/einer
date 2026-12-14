@@ -281,6 +281,21 @@
   const exact=only(text=>text===want);
   if(exact||key==='source')return exact;
   if(want==='decline')return only(text=>/(do not|don't|choose not to|prefer not|decline|not wish)/.test(text));
+  if(key==='annualSalary'){
+   const amount=Number(want);
+   const number=part=>Number(part.replace(/k$/,''))*(part.endsWith('k')?1000:1);
+   return only(text=>{
+    const pay=text.replace(/usd|\$|,|\s/g,'');
+    const range=pay.match(/^(\d+k?)(?:-|–|—|to)(\d+k?)$/);
+    if(range)return amount>=number(range[1])&&amount<=number(range[2]);
+    return /^\d+k?$/.test(pay)&&number(pay)===amount;
+   });
+  }
+  if(key==='jobAuthorization')return only(text=>/^yes[.!]?$/.test(text));
+  if(key==='availability'){
+   const weeks=only(text=>/^(?:in |within |after )?(?:2|two)(?:\s*\(2\))?[ -]*weeks?(?:['’]? notice| from now)?$/.test(text));
+   return weeks||only(text=>/^(?:in |within )?(?:14|fourteen) days$/.test(text));
+  }
   if(key==='gender')return only(text=>text===(want==='man'?'male':want==='woman'?'female':want));
   if(key==='veteran'&&want==='no')return only(text=>/\bnot a (protected )?veteran\b/.test(text))||only(text=>text.startsWith('no'));
   if(key==='degree'){
@@ -339,6 +354,7 @@
   if(current&&!instruction.replace)return 'kept';
   if(info.type==='text'){
    let value=String(instruction.value??'');
+   if(info.control.maxLength>0&&value.length>info.control.maxLength&&instruction.key==='annualSalary')return 'unmatched';
    if(info.control.maxLength>0)value=value.slice(0,info.control.maxLength);
    if(!value)return 'unmatched';
    await write(info.control,value);await wait(50);
