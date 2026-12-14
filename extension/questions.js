@@ -82,6 +82,8 @@ export function category(label){
  const preference=screeningPreference(label);
  if(preference)return preference.key;
  const q=normalized(label);
+ if(/^are you (?:18(?: years(?: of age| old)?)? or (?:older|above)|at least 18(?: years(?: old| of age)?)?)[? :]*$/.test(q))return 'age18';
+ if(/^do you (?:have|hold|possess) (?:a )?high school diploma(?: (?:or )?(?:ged|equivalent))?[? :]*$/.test(q))return 'highSchoolDiploma';
  if(/^(?:in office hybrid remote preference|(?:preferred )?(?:work arrangement|work mode|workplace type)(?: preference)?|work location preference|what is your preferred (?:work arrangement|work mode|workplace type))[? :]*$/.test(q))return 'workArrangement';
  const person=personLabel(label);
  if(personTerm.test(person)){
@@ -214,12 +216,12 @@ export async function answersFor(fields,profile,job,request,mapping=new Map()){
     if(Number.isSafeInteger(midpoint)&&midpoint>0)pay=String(midpoint);
    }catch{/* Use the profile fallback when extraction is unavailable. */}
   }
-  const needsDefault=key=>!Object.hasOwn(preferences,key)&&!['workArrangement','usPerson','citizenship','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
+  const needsDefault=key=>!Object.hasOwn(preferences,key)&&!['workArrangement','usPerson','citizenship','age18','highSchoolDiploma','workAuthorization','referral','hasReferral','compensation','hispanic','veteran','city','transgender','location','residencyState','contractRole'].includes(key)&&(saved[key]===undefined||saved[key]==='Default');
   const prefs=fixed.some(({key})=>needsDefault(key))?await request('/applications/preferences').catch(()=>{failed=true;return {};}):{};
   for(const {field,key} of fixed){
    let value=needsDefault(key)?prefs[key]:saved[key];
-   if(['usPerson','citizenship','workAuthorization'].includes(key)&&(value==null||value==='Default'))value='Yes';
-   if(['usPerson','workAuthorization'].includes(key)&&!['Yes','No'].includes(value))continue;
+   if(['usPerson','citizenship','age18','highSchoolDiploma','workAuthorization'].includes(key)&&(value==null||value==='Default'))value='Yes';
+   if(['usPerson','age18','highSchoolDiploma','workAuthorization'].includes(key)&&!['Yes','No'].includes(value))continue;
    if(['veteran','hispanic'].includes(key)&&(value==null||value==='Default'))value='No';
    if(key==='referral'||key==='hasReferral'){
     const referral=(saved.referral??'N/A').trim();

@@ -222,3 +222,15 @@ test('work arrangement defaults to Remote, respects overrides and avoids relocat
  assert.equal(category('Are you willing to relocate to an office location?'),'');
  assert.equal(category('Can you work hybrid three days per week?'),'');
 });
+
+test('eligibility questions use independent local defaults and honor profile overrides',async()=>{
+ const fields=['Are you 18 years of age or older?*','Do you have a high school diploma or GED?*',
+  'Are you legally authorized to work in the United States?*'].map((label,id)=>({label,id,status:'manual'}));
+ const run=async applicationAnswers=>(await answersFor(fields,{applicationAnswers},null,()=>assert.fail('unexpected request'))).answers.map(a=>a.value);
+ assert.deepEqual(await run(undefined),['Yes','Yes','Yes']);
+ assert.deepEqual(await run({age18:'No',highSchoolDiploma:'',workAuthorization:'No'}),['No','No']);
+ assert.deepEqual(await run({age18:'',highSchoolDiploma:'No',workAuthorization:'Yes'}),['No','Yes']);
+ assert.equal(category('Are you at least 18 years old?'),'age18');
+ assert.equal(category('Do you have a high school diploma/G.E.D.?'),'highSchoolDiploma');
+ for(const label of ['Are you under 18?', 'Are you 21 or older?', 'Do you have a high school diploma and a license?'])assert.equal(category(label),'');
+});
