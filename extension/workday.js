@@ -67,7 +67,14 @@ export function chooseWorkdayAction(expected,phase){
   const area=passwords[0].closest('form,[role="dialog"]')||document;
   if(passwords.length!==2||!area.contains(passwords[1])||
      passwords.some(el=>el.autocomplete==='current-password'||el.readOnly))return 'review';
-  const creating=registration||phase==='creating'||passwords.every(el=>el.autocomplete==='new-password');
+  // A direct visit has no preceding Create Account click. Some tenants use
+  // a plain submit button without Workday's registration identifiers.
+  const createButton=[...area.querySelectorAll('button,[role="button"]')].some(el=>
+   rendered(el)&&matches(el,'create account')&&!el.matches('[data-automation-id="createAccountLink"]'));
+  const confirmation=[passwords[1].getAttribute('aria-label'),...[...passwords[1].labels||[]].map(el=>el.textContent)]
+   .some(text=>/^(verify|confirm|repeat) (new )?password$/.test(clean(text).replace(/\s*\*$/,'')));
+  const creating=registration||phase==='creating'||passwords.every(el=>el.autocomplete==='new-password')||
+   (createButton&&confirmation);
   if(!creating)return 'review';
   return 'register';
  }
