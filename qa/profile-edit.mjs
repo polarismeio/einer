@@ -59,6 +59,9 @@ try {
  await p.locator('#answer-hispanic').selectOption('Decline');
  await p.locator('#answer-veteran').selectOption('');
  await p.locator('#answer-residencyState').selectOption('CA');
+ assert.equal(await p.locator('#contract-mode').inputValue(),'All companies');
+ assert(await p.locator('#contract-na').isHidden());
+ await p.locator('#contract-mode').selectOption('custom');
  await p.locator('#contract-na').fill('Maven Clinic; Example');
  await p.locator('#answer-sponsorship').selectOption('No');
  if(process.env.EINER_ANSWER_SCREENSHOT){
