@@ -74,7 +74,7 @@ try{
    <div class="select"><label for="state-combo">State of permanent residence*</label>
     <div class="select-shell"><input role="combobox" id="state-combo" aria-controls="state-options"><div id="state-options"></div></div>
    </div>
-   <label for="contract">Are you currently employed by Maven Clinic in a contracted capacity? If so, please list current role.*</label><textarea required id="contract"></textarea>
+   <div class="input-wrapper"><label for="contract">Are you currently employed by Maven Clinic in a contracted capacity? If so, please list current role.<span aria-hidden="true">*</span></label><input id="contract" type="text" aria-required="true" maxlength="255"></div>
    <label for="essay">Describe your experience with Python (100 words)</label><textarea id="essay" required></textarea>
    <label for="existing">Why this company?</label><textarea id="existing" required>Manual response</textarea>
    <label for="auth">Are you legally authorized to work without sponsorship?</label><input id="auth" type="text" required>
@@ -142,6 +142,7 @@ try{
  assert.equal(await job.locator('#person-options').innerText(),'Yes');
  assert.equal(await job.locator('#citizen').inputValue(),'No');
  assert.equal(await job.locator('#earnings').inputValue(),'');
+ assert.equal(await job.locator('#contract').inputValue(),'N/A');
  await worker.evaluate(()=>globalThis.releaseLabels());
  for(let i=0;i<150&&!await worker.evaluate(()=>!!globalThis.releaseDraft);i++)await job.waitForTimeout(100);
  const focused=await job.evaluate(()=>window.visibleFocus);

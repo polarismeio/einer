@@ -97,9 +97,15 @@ test('contract N/A respects employer, saved exclusions and current work',async()
  const offline=()=>assert.fail('unexpected API request');
  const answer=async (profile,company=job.company)=> (await answersFor([field],profile,{company},offline)).answers;
  assert.equal((await answer({}))[0].value,'N/A');
+ assert.equal((await answersFor([field],{},undefined,offline)).answers[0].value,'N/A');
+ assert.equal((await mapQuestions([field],offline)).size,0);
+ assert.deepEqual(await answer({applicationAnswers:{contractNA:''}},''),[]);
+ assert.deepEqual(await answer({workHistory:[{company:'Maven Clinic'}]},''),[]);
  assert.deepEqual(await answer({applicationAnswers:{contractNA:''}}),[]);
  assert.deepEqual(await answer({},'Other Co'),[]);
  assert.deepEqual(await answer({workHistory:[{company:'Maven Clinic',endDate:'Present'}]}),[]);
+ field.label='Are you currently employed by Maven Clinic in a contracted capacity? If yes, please list your current role. *';
+ assert.equal((await answer({},''))[0].value,'N/A');
  field.label='If currently contracted by Maven Clinic, give your position.';
  const result=await answersFor([field],{email:'private'},job,async(path,data)=>{
   assert.equal(path,'/applications/contract-question');
