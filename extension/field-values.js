@@ -1,4 +1,5 @@
 import {category,residencyStates} from './questions.js';
+import {locationCountry} from './workday-values.js';
 import {phoneParts, displayPhone} from './phone.js';
 
 export function profileKind(field){
@@ -19,7 +20,7 @@ export function fieldValue(profile = {}, field) {
   const entry = (profile.education || [])[field.educationIndex || 0] || {};
   const countryName = phone.phoneCountry ? new Intl.DisplayNames(['en'], {type:'region'}).of(phone.phoneCountry) : '';
   const answers=profile.applicationAnswers||{};
-  const values = {addressLine:profile.addressLine||'',stateProvince:field.kind==='stateProvince'?addressRegion(profile):'',
+  const values = {countryName:field.kind==='countryName'?locationCountry(profile.location||''):'',addressLine:profile.addressLine||'',stateProvince:field.kind==='stateProvince'?addressRegion(profile):'',
     workArrangement:answers.workArrangement??'Remote',usPerson:answers.usPerson??'Yes',citizenship:answers.citizenship??'Yes',age18:answers.age18??'Yes',highSchoolDiploma:answers.highSchoolDiploma??'Yes',workAuthorization:answers.workAuthorization??'Yes',
     compensation:answers.compensation||'',residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',postalCode:profile.postalCode || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
     phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),

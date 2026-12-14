@@ -11,6 +11,7 @@
  }
  function htmlText(html){const template=document.createElement('template');template.innerHTML=html;return text(template.content);}
  function capture(){
+  if(globalThis.einerZoho)return globalThis.einerZoho.capture();
   if(location.protocol!=='https:'&&location.protocol!=='http:')throw Error('Open a job page first.');
   const postings=[];
   function visit(value,depth=0){

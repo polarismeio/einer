@@ -1,6 +1,7 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v28') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v29') return;
+  const zoho=globalThis.einerZoho;
   const ashby=globalThis.einerAshby;
   const jazz=location.protocol==='https:'&&window===window.top&&/^[a-z0-9-]+\.applytojob\.com$/i.test(location.host);
   const jazzFields={firstname:'firstName',lastname:'lastName',email:'email',phone:'phone',address:'addressLine',
@@ -36,6 +37,7 @@
   }
   const clean = s => (s || '').replace(/\s+/g,' ').trim();
   function label(el) {
+    if(zoho)return zoho.label(el);
     if(jazz&&el.id==='resumator-postal-value'&&!el.labels?.length)return 'Postal / ZIP code';
     if(ashby)return clean(ashby.title(el)).slice(0,2000);
     const refs = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
@@ -51,6 +53,7 @@
     return clean((['radio','checkbox'].includes(el.type) && legend ? legend + ' — ' : '') + (own || el.name || el.id || 'Unlabelled field')).slice(0,2000);
   }
   function kind(el, title) {
+    if(zoho)return zoho.kind(el);
     if(jazz&&jazzKind(el))return jazzKind(el);
     const normalized = title.toLowerCase().replace(/\*/g,'').replace(/\s*\((?:required|optional)\)\s*/g,'').replace(/[:\s]+$/g,'').trim();
     const names = {
@@ -75,6 +78,7 @@
     return '';
   }
   function roots() {
+    if(zoho)return zoho.roots();
     if(jazz){
       if(!/^\/apply\/[a-z0-9_-]+(?:\/[^/]+)?\/?$/i.test(location.pathname))return [];
       return [...document.querySelectorAll('form#form_submit_new_resume')].filter(form=>
@@ -87,6 +91,7 @@
       (form.querySelector('#first_name,[name="job_application[first_name]"]') && form.querySelector('#email,[name="job_application[email]"]')));
   }
   function controls() {
+    if(zoho)return zoho.controls().filter(el=>visible(el));
     if(ashby)return ashby.controls().filter(el=>visible(ashby.isGroup(el)?el.closest("fieldset"):el));
     return [...new Set(roots().flatMap(form => [...form.querySelectorAll('input,textarea,select,[role="combobox"]')]))].filter(el =>
       (!jazz||jazzKind(el)||el.id.startsWith('resumator-questionnaire-'))&&
@@ -142,13 +147,13 @@
     reset();
     const fields = controls().map(describe);
     const splitPhone=fields.some(field=>field.kind==='phoneCountry');
-    fields.forEach(field=>{field.splitPhone=splitPhone;});
+    fields.forEach(field=>{field.splitPhone=zoho?!!zoho.prefix(elements.get(field.id)):splitPhone;});
     const children = [...document.querySelectorAll('iframe[src]')].filter(visible).flatMap(frame => {
       try { const url = new URL(frame.src); return ['http:','https:'].includes(url.protocol) ? [url.href] : []; } catch {return [];}
     });
     const frames = children.filter(url => { const parsed = new URL(url); return parsed.protocol === 'https:' && hosts.has(parsed.hostname); });
-    const applicationUrl=ashby?.applicationUrl()||'';
-    return {documentKey,url:pageUrl,applicationUrl,jazz,ashby:!!ashby,supported:jazz?roots().length===1:ashby?!!applicationUrl||!!roots().length:hosts.has(location.hostname),fields,frames,children};
+    const applicationUrl=zoho?.applicationUrl()||ashby?.applicationUrl()||'';
+    return {documentKey,url:pageUrl,applicationUrl,zoho:!!zoho,jazz,ashby:!!ashby,supported:zoho?!!applicationUrl||roots().length===1:jazz?roots().length===1:ashby?!!applicationUrl||!!roots().length:hosts.has(location.hostname),fields,frames,children};
   }
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
   function validRequest(request,version) {return location.href===request.url && documentKey===request.documentKey && operation===version;}
@@ -428,6 +433,7 @@
         }
       }
       if(key==='phone') {
+        if(zoho&&zoho.prefix(el)&&zoho.prefix(el)!==item.code){filled.set(el,{error:'Select the matching country code in Zoho.'});continue;}
         const country=controls().find(e=>kind(e,label(e))==='phoneCountry');
         if(country) {
           const entry=items.find(x=>elements.get(x.id)===country), actual=selected(country);
@@ -660,6 +666,7 @@
   }
   function resumeInputs() {
     return roots().flatMap(form=>[...form.querySelectorAll('input[type="file"]')]).filter(el=>{
+      if(zoho)return zoho.isResume(el)&&!el.disabled;
       if(jazz)return el.id==='resumator-resume-value'&&!el.disabled;
       if(ashby)return ashby.resume(el)&&!el.disabled&&visible(el.parentElement);
       const name=clean(label(el)+' '+el.name+' '+el.id).toLowerCase();
@@ -669,6 +676,7 @@
     });
   }
   function resumeWidgetState(){
+    if(zoho)return zoho.uploadState();
     if(jazz)return {uploading:false,attached:roots().some(form=>!!form.querySelector('#resumator-resumetext-value')?.value.trim()||[...form.querySelectorAll('#resumator-two-stage-resume-toggle')].some(visible))};
     const widgets=roots().flatMap(form=>[...form.querySelectorAll(ashby?
       '[data-field-path="_systemfield_resume"]':'.file-upload[aria-labelledby="upload-label-resume"]')]).filter(visible);
@@ -756,6 +764,7 @@
   }
   let submittedForm=null;
   function submitApplication(request){
+    if(zoho)throw Error('Review and submit on Zoho Recruit.');
     if(jazz)throw Error('Review and submit on ApplyToJob.');
     if(ashby)throw Error('Review and submit on Ashby.');
     reset();
@@ -798,5 +807,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v28'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v29'};
 })();
