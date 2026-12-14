@@ -22,3 +22,7 @@ Intentional mistypes, idle wandering, clicks outside the chosen control and drag
 ## Validation
 
 Deterministic unit tests exercise 250 path seeds, narrow edge targets, path endpoints, varied durations and key timings, and exact wheel-distance totals. Browser tests verify retained form values, clipboard paste, native selects, cancellation, generated Shift events, measured hold variation, non-central click locations and bounded wheel ticks. The actual toolbar-popup workflow is tested separately under headed Chrome. There is no detector score or claim that these tests establish indistinguishability from human activity.
+
+## Workday
+
+Workday runs use this model for clicks, wheel scrolling, typing, Enter and Escape. Text longer than 120 characters or containing line breaks is inserted with one `Input.insertText` call. A session belongs to one document and ends on navigation. Background tabs fall back to setting values and clicking from the page script.

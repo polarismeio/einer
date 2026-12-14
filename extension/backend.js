@@ -171,6 +171,14 @@ export async function verificationCode(payload) {
  return result;
 }
 
+export async function workdayLink(payload) {
+ const config=await backendConnection();
+ if(!config)throw Error('Sign in to Astra first.');
+ const result=await request(config,'/gmail/workday-link',JSON.stringify(payload),'application/json');
+ if((await backendConnection())?.token!==config.token)throw Error('Your session changed. Try again.');
+ return result;
+}
+
 export async function notionJob(action,url) {
  if(!['status','add','remove'].includes(action))throw Error('Invalid job action.');
  const config=await backendConnection();if(!config)throw Error('Sign in to Astra in Settings.');

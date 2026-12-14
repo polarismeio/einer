@@ -13,7 +13,7 @@ test('browser input is authenticated, document-bound, scoped to active Greenhous
  tabs:{get:async()=>tab,onRemoved:events(),onUpdated:events(),onActivated:events()},
  scripting:{executeScript:async()=>[{documentId:'doc',result:tab.url}]},
  debugger:{attach:async()=>attached++,detach:async()=>detached++,sendCommand:async(_,method,params)=>{commands.push({method,params});if(failShiftUp&&params.type==='keyUp'&&params.key==='Shift'){failShiftUp=false;throw Error('Fixture release failure')}},onDetach:events()}};
- const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=checkAuth;').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace('export {run as runBrowserInput};','');
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=checkAuth;').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace(/^export \{.*\};$/gm,'');
  vm.runInNewContext(source,{InputRhythm,keyDescriptor,performance,chrome,URL,crypto:webcrypto,setTimeout,clearTimeout,checkAuth:async()=>{if(!auth)throw Error('Unauthorized')}});
  const popup={url:'chrome-extension://test/popup.html'};
  const page={url:tab.url,tab:{id:1},frameId:0,documentId:'doc'};
@@ -41,7 +41,7 @@ test('browser input is authenticated, document-bound, scoped to active Greenhous
 test('background loads if debugger API is unavailable',async()=>{
  const event={addListener(){}};
  const chrome={runtime:{onMessage:event},tabs:{onRemoved:event,onUpdated:event,onActivated:event}};
- const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace('export {run as runBrowserInput};','');
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace(/^export \{.*\};$/gm,'');
  assert.doesNotThrow(()=>vm.runInNewContext(source,{InputRhythm,keyDescriptor,chrome,setTimeout,clearTimeout}));
 });
 
@@ -51,4 +51,30 @@ test('shipped manifest declares debugger as required and autofill never requests
  assert(!manifest.optional_permissions?.includes('debugger'));
  const code=await readFile('extension/autofill.js','utf8');
  assert(!/permissions\.request\(\{permissions:\['debugger'\]/.test(code));
+});
+
+test('a Workday session allows Enter and pasted text, survives a route change and reports Cancel',async()=>{
+ let listener,detach;
+ const events=()=>({addListener(){}}),commands=[];
+ const tab={id:2,active:true,url:'https://example.wd3.myworkdayjobs.com/en-US/site/job/role/apply/applyManually'};
+ const chrome={runtime:{getURL:path=>'chrome-extension://test/'+path,onMessage:{addListener(fn){listener=fn}}},
+ tabs:{get:async()=>tab,onRemoved:events(),onUpdated:events(),onActivated:events()},
+ scripting:{executeScript:async()=>[{documentId:'doc',result:tab.url}]},
+ debugger:{attach:async()=>{},detach:async()=>{},sendCommand:async(_,method,params)=>commands.push({method,params}),onDetach:{addListener(fn){detach=fn}}}};
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace(/^export \{.*\};$/gm,'')+';globalThis.api={startWorkday,cancelled};';
+ const context={InputRhythm,keyDescriptor,performance,chrome,URL,crypto:webcrypto,setTimeout,clearTimeout};
+ vm.runInNewContext(source,context);
+ const {token}=await context.api.startWorkday(2);
+ // The content script still reports the URL the document was first loaded with.
+ const page={url:'https://example.wd3.myworkdayjobs.com/en-US/site/login',tab:{id:2},frameId:0,documentId:'doc'};
+ const call=message=>new Promise(resolve=>listener({type:'einer-input',token,...message},page,resolve));
+ assert((await call({action:'key',key:'Enter'})).ok);
+ assert.equal(commands[0].params.text,'\r');
+ assert((await call({action:'insert',text:'Built APIs.\nRan them.'})).ok);
+ assert.equal(commands.at(-1).method,'Input.insertText');
+ detach({tabId:2},'canceled_by_user');
+ assert(context.api.cancelled.has(2));
+ assert.equal((await call({action:'key',key:'Enter'})).ok,false);
+ tab.url='https://example.com/';
+ await assert.rejects(()=>context.api.startWorkday(2));
 });

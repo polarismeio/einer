@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {workdayEntry,workdayPosting,workdayRegistrationRoute} from '../extension/workday.js';
+import {workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink} from '../extension/workday.js';
 
 const job='https://dentsuaegis.wd3.myworkdayjobs.com/en-US/dan_global/job/Barcelona/Software-Developer_R1138518-1';
 test('Workday navigation keeps the same posting through the menu',()=>{
@@ -25,4 +25,11 @@ test('registration is restricted to the same tenant and job or career site',()=>
  assert(!workdayRegistrationRoute(job,site+'/other/login'));
  assert(!workdayRegistrationRoute(job,job+'-other/apply/applyManually'));
  assert(!workdayRegistrationRoute(job,site.replace('dentsuaegis','other')+'/login'));
+});
+
+test('an emailed link is opened only on the same Workday site',()=>{
+ const origin=new URL(job).origin;
+ assert(workdayActivationLink(job,origin+'/dan_global/activate/abc/'));
+ for(const link of ['https://other.wd3.myworkdayjobs.com/dan_global/activate/abc/',origin+'/dan_global/userHome','javascript:alert(1)',''])
+  assert.equal(workdayActivationLink(job,link),'');
 });

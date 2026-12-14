@@ -6,13 +6,8 @@ import {applicationRequest,backendConnection,requireAccess,tailoringRequest} fro
 import {cachedProfiles} from './store.js';
 import {waitForDownload,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
+import {safeName,checkTailoredFile} from './tailored-file.js';
 export const running=new Set();
-// Mirror Astra's safe_name for generated PDFs. The Drive file ID identifies
-// the artifact. A filename is only an additional profile consistency check.
-function safeName(value,limit){
- const clean=value.replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g,'_').replace(/^[ .]+|[ .]+$/g,'');
- return Array.from(clean).slice(0,limit).join('')||'Resume';
-}
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-tailored-apply')return;
  async function apply(){
@@ -172,9 +167,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    await requireAccess();await check();
    await record({status:'running',message:'Downloading tailored PDF…'});
    const file=await tailoringRequest('/download',{id:task.id});
-   if(typeof file.name!=='string'||typeof file.id!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(file.id)||file.mimeType!=='application/pdf'||!Number.isInteger(file.size)||file.size<5||file.size>5*1024*1024||typeof file.base64!=='string'||file.base64.length>7*1024*1024||atob(file.base64).length!==file.size||!atob(file.base64).startsWith('%PDF-'))throw Error('Invalid generated resume file.');
-   const name=file.name;
-   if(!selected.name||name!==safeName(selected.name,100)+'.pdf')throw Error('The generated PDF name does not match the selected profile. Check your profile and retry.');
+   const {name}=checkTailoredFile(file,selected);
    // Keep the employer-facing name unchanged. Never look up a file by basename.
    const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+runId.slice(0,12);
    await check();

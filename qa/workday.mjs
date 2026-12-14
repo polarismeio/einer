@@ -1,4 +1,4 @@
-// Offline Workday navigation fixture. No account or network requests.
+// Offline end-to-end run of the Workday flow against a fixture. No account or network requests.
 const {chromium}=await import(process.env.EINER_PLAYWRIGHT_MODULE||'playwright');
 import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -6,6 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/auto-open-worker.js','');
+const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
  if(config?.token==='fixture'){
@@ -15,50 +16,139 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/drive/resume')return {connected:false,file:null};
+  if(path==='/applications/preferences')return {};
+  if(path==='/gmail/workday-link'){
+   const ask=JSON.parse(file);
+   if(ask.email!=='candidate@example.test'||!(ask.since>0))throw Error('Bad link request');
+   // The first search is too early, as it often is with real mail.
+   if(!globalThis.asked){globalThis.asked=true;return {state:'not_found'};}
+   return {state:'ready',link:'https://dentsuaegis.wd3.myworkdayjobs.com/dan_global/activate/abc123/'};
+  }
+  if(path==='/applications/map-questions')return {keys:JSON.parse(file).labels.map(()=>'')};
+  if(path==='/resume/tailor'){const job=JSON.parse(file);if(job.company!=='Dentsu'||job.description.length<100)throw Error('Bad job');return {id:'task1',state:'running'};}
+  if(path==='/resume/tailor/status')return {id:'task1',state:'complete'};
+  if(path==='/resume/tailor/download')return {id:'file1',name:'Test Candidate.pdf',mimeType:'application/pdf',size:${Buffer.from(pdf,'base64').length},base64:'${pdf}'};
   throw Error('Unexpected fixture API '+path);
  }
  let response;`));
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
+
+// The page below runs in the browser and imitates the parts of Workday that Einer touches.
+function fixture(){
+ const state=name=>JSON.parse(sessionStorage.getItem(name)||'null');
+ const save=(name,value)=>sessionStorage.setItem(name,JSON.stringify(value));
+ window.log=(entry)=>save('log',[...state('log')||[],entry]);
+ const $=(s,r=document)=>r.querySelector(s);
+ let serial=0;
+ const field=(label,control,required)=>{const id='f'+(++serial);return `<div data-automation-id="formField-${id}"><label for="${id}">${label}${required?'<abbr title="required">*</abbr>':''}</label>${control(id)}</div>`;};
+ const text=(label,required,value='')=>field(label,id=>`<input type="text" id="${id}" value="${value}">`,required);
+ const area=label=>field(label,id=>`<textarea id="${id}"></textarea>`);
+ const dropdown=(label,choices,required,value='Select One')=>field(label,id=>`<button type="button" aria-haspopup="listbox" id="${id}" data-choices="${choices.join('|')}">${value}</button>`,required);
+ const search=(label,choices,required)=>field(label,id=>`<div data-automation-id="multiSelectContainer"><input id="${id}" data-automation-id="searchBox" data-choices="${choices.join('|')}"></div>`,required);
+ const check=(label,required)=>field(label,id=>`<input type="checkbox" id="${id}">`,required);
+ const date=(label,month,required)=>field(label,()=>(month?'<input data-automation-id="dateSectionMonth-input">':'')+'<input data-automation-id="dateSectionYear-input">',required);
+ const radios=(label,required)=>`<fieldset data-automation-id="formField-radio"><legend>${label}${required?'*':''}</legend><label><input type="radio" name="r" value="y">Yes</label><label><input type="radio" name="r" value="n">No</label></fieldset>`;
+ const footer=text=>`<button type="button" data-automation-id="pageFooterNextButton">${text}</button>`;
+ const bar=name=>`<div data-automation-id="progressBar"><div data-automation-id="progressBarActiveStep">current step 2 of 6 ${name}</div></div>`;
+ const block=(kind,n)=>kind==='Work Experience'
+  ?`<div role="group"><h4>${kind} ${n}</h4>${text('Job Title',true)}${text('Company',true)}${text('Location')}${check('I currently work here')}${date('From',true,true)}<div class="to">${date('To',true,true)}</div>${area('Role Description')}</div>`
+  :`<div role="group"><h4>${kind} ${n}</h4>${text('School or University',true)}${dropdown('Degree',["Associate's Degree","Bachelor's Degree","Master's Degree"],true)}${search('Field of Study',['Computer Science','Computer Engineering'])}${date('From',false)}${date('To (Actual or Expected)',false)}</div>`;
+ const section=kind=>`<div role="group" data-section="${kind}"><h3>${kind}</h3><div class="blocks"></div><button type="button" data-automation-id="add-button">Add</button></div>`;
+ const steps=[
+  ['My Information',()=>search('How Did You Hear About Us?',['LinkedIn','Job Board'],true)+radios('Have you previously worked for Dentsu?',true)+
+   dropdown('Country',['Germany','Spain'],true,'Spain')+text('Given Name(s)',true)+text('Family Name',true)+text('Address Line 1')+text('City',true)+
+   dropdown('Phone Device Type',['Landline','Mobile'],true)+search('Country Phone Code',['Germany (+49)','Spain (+34)'],true)+text('Phone Number',true)],
+  ['My Experience',()=>section('Work Experience')+section('Education')+field('Resume/CV',()=>'<input type="file" data-automation-id="file-upload-input-ref"><div class="uploaded"></div>',true)+text('LinkedIn')],
+  ['Application Questions',()=>dropdown('Will you now or in the future require sponsorship for employment visa status?',['Yes','No'],true)+dropdown('Are you legally authorized to work in Spain?',['Yes','No'],true)],
+  ['Voluntary Disclosures',()=>dropdown('Gender',['Female','Male','I do not wish to answer'])+check('I have read the Privacy Notice',true)+check('Yes, I have read and consent to the terms and conditions',true)],
+  ['Review',()=>'<p>Check everything.</p>']
+ ];
+ window.render=()=>{
+  const step=state('step')||0,[name,body]=steps[step];
+  document.body.innerHTML=`<main>${bar(name)}<h2>${name}</h2>${body()}${footer(name==='Review'?'Submit':'Save and Continue')}</main>`;
+ };
+ const signIn=()=>{document.body.innerHTML='<form><input type="email"><input type="password"><button type="button" id="signin">Sign In</button><a id="register" data-automation-id="createAccountLink" href="#">Create Account</a></form>';};
+ const registerForm=()=>`<form><input type="email"><input type="password"><input type="password"><p>Review the Privacy Notice</p>
+  <input id="notice" type="checkbox"><label for="notice">I have read the Privacy Notice</label><label><input id="marketing" type="checkbox">Email me job alerts</label>
+  <button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button><div data-automation-id="click_filter" role="button" aria-label="Create Account" style="height:20px">&nbsp;</div></form>`;
+ const open=(node,choose)=>{
+  document.querySelectorAll('[role=listbox]').forEach(el=>el.remove());
+  const list=document.createElement('div');list.setAttribute('role','listbox');
+  for(const value of node.dataset.choices.split('|')){
+   const option=document.createElement('div');option.setAttribute('role','option');option.textContent=value;
+   option.onclick=()=>{list.remove();choose(value);};list.append(option);
+  }
+  document.body.append(list);
+ };
+ addEventListener('change',event=>{
+  if(event.target.type!=='file'||!event.target.files.length)return;
+  setTimeout(()=>{$('.uploaded').innerHTML='<div data-automation-id="file-upload-successful">Successfully Uploaded</div>';},400);
+ });
+ addEventListener('keydown',event=>{
+  const input=event.target;
+  if(event.key==='Escape')document.querySelectorAll('[role=listbox]').forEach(el=>el.remove());
+  if(event.key!=='Enter'||input.dataset?.automationId!=='searchBox')return;
+  setTimeout(()=>open(input,value=>{const pill=document.createElement('div');pill.dataset.automationId='selectedItem';pill.textContent=value;input.parentElement.append(pill);input.value='';}),200);
+ });
+ addEventListener('click',event=>{
+  const el=event.target;
+  if(el.matches('[aria-haspopup=listbox]'))return setTimeout(()=>open(el,value=>{el.textContent=value;}),150);
+  if(el.matches('[data-automation-id=add-button]')){
+   const group=el.closest('[data-section]'),blocks=$('.blocks',group),kind=group.dataset.section;
+   blocks.insertAdjacentHTML('beforeend',block(kind,blocks.children.length+1));return;
+  }
+  if(!event.isTrusted)log('untrusted '+(el.innerText||el.type||el.tagName));
+  if(el.matches('[type=file]'))return;
+  if(el.matches('input[type=checkbox]')&&el.closest('[role=group]')&&el.checked){el.closest('[role=group]').querySelector('.to')?.remove();return;}
+  const label=el.innerText?.trim();
+  if(el.matches('[data-automation-id=pageFooterNextButton]')){
+   log(label);
+   if(label==='Submit')return;
+   const empty=[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('abbr')&&[...box.querySelectorAll('input[type=text]')].some(i=>!i.value));
+   if(empty.length){document.body.insertAdjacentHTML('beforeend','<div data-automation-id="errorMessage">Required field</div>');return;}
+   if(document.querySelector('[data-section]')){
+    const seen={};
+    for(const box of document.querySelectorAll('[data-automation-id^=formField-]')){
+     const name=box.querySelector('label').textContent.replace('*','').replace(' (Actual or Expected)','');
+     const value=box.querySelector('[type=file]')?box.querySelector('[type=file]').files[0]?.name:
+      box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??
+      [...box.querySelectorAll('input,textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/');
+     (seen[name]||=[]).push(value);
+    }
+    save('experience',seen);
+   }
+   return setTimeout(()=>{save('step',(state('step')||0)+1);render();},300);
+  }
+  if(el.id==='register'){event.preventDefault();log('register link');return setTimeout(()=>{document.body.innerHTML=registerForm();},350);}
+  if(el.matches('[data-automation-id=click_filter]')){
+   const [a,b]=document.querySelectorAll('input[type=password]');
+   if(!$('#notice').checked||$('#marketing').checked||!a.value||a.value!==b.value){log('rejected');return;}
+   log('account created');save('secret',a.value);
+   document.body.innerHTML='<p>A verification email has been sent. Please verify your account.</p>';return;
+  }
+  if(el.id==='signin'){
+   const ok=state('verified')&&$('input[type=password]').value===state('secret')&&$('input[type=email]').value==='candidate@example.test';
+   log(ok?'signed in':'bad sign-in');
+   if(ok)setTimeout(()=>{history.pushState({},'',state('posting')+'/apply/applyManually');render();},300);
+   return;
+  }
+  if(label==='Apply'){log(label);return setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div role="dialog"><button>Autofill with Resume</button><button id="manual" data-automation-id="applyManually">Apply Manually</button></div>'),400);}
+  if(el.id==='manual'){log(label);save('posting',location.pathname);return location.assign('/en-US/dan_global/login');}
+  if(el.id==='email'){log(label);return setTimeout(signIn,400);}
+ },true);
+ if(location.pathname.includes('/activate/')){save('verified',true);log('activated');document.body.innerHTML='<p>Your account has been verified.</p>';}
+ if(location.pathname.endsWith('/login'))document.body.innerHTML='<div data-automation-id="progressBar"></div><button>Sign in with Google</button><button id="email">Sign in with Email</button>';
+}
+
+const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
- const url='https://dentsuaegis.wd3.myworkdayjobs.com/en-US/dan_global/job/Barcelona/Software-Developer_R1138518-1?q=software';
- const menu=`<div role="dialog">
-   <button>Autofill with Resume</button>
-   <button hidden>Apply Manually</button>
-   <button data-automation-id="applyManually" id="manual">Apply Manually</button>
-   <button>Use My Last Application</button>
-   <button type="submit">Submit Application</button>
- </div>`;
- const direct=process.env.EINER_WORKDAY_DIRECT==='1';
- const login='https://dentsuaegis.wd3.myworkdayjobs.com/en-US/dan_global/login';
- const body=`<button data-automation-id="jobPostingApplyButton">Apply</button>
- <script>
- window.clicks=JSON.parse(sessionStorage.getItem('clicks')||'[]');
- document.addEventListener('click',event=>{
-  window.clicks.push(event.target.innerText);
-  if(event.target.innerText==='Apply')setTimeout(()=>document.body.insertAdjacentHTML('beforeend',${JSON.stringify(menu)}),450);
-  if(event.target.id==='manual'){
-   if(!${direct}){
-    sessionStorage.setItem('clicks',JSON.stringify(window.clicks));
-    location.assign('${login}');
-    return;
-   }
-   history.pushState({},'',location.pathname+'/apply/applyManually');
-  }
-  if(event.target.id==='manual'||event.target.id==='email'){
-   setTimeout(()=>document.body.innerHTML='<input type="email"><input type="password"><button>Sign In</button><a id="register" data-automation-id="createAccountLink" href="#">Create Account</a>',550);
-  }
-  if(event.target.id==='register'){
-   event.preventDefault();
-   setTimeout(()=>document.body.innerHTML='<form><input type="email"><input type="password"><input type="password"><p>Review the Privacy Notice</p><input id="notice" type="checkbox"><label for="notice">I have read the Privacy Notice</label><label><input id="marketing" type="checkbox">Email job alerts</label><button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button></form>',350);
-  }
- });
- if(location.href==='${login}'){
-    document.body.innerHTML='<button>Sign in with Google</button><button id="email">Sign in with Email</button><a href="#">Create Account</a><input hidden type="password" data-automation-id="verifyPassword">';
- }
- </script>`;
- await job.route('**/*',r=>r.fulfill({contentType:'text/html',body}));
+ const origin='https://dentsuaegis.wd3.myworkdayjobs.com';
+ const url=origin+'/en-US/dan_global/job/Barcelona/Software-Developer_R1138518-1?q=software';
+ const posting=JSON.stringify({'@type':'JobPosting',title:'Software Developer',hiringOrganization:{name:'Dentsu'},description:'Build and maintain web services for our clients. '.repeat(5)});
+ const body=`<!doctype html><script type="application/ld+json">${posting}</script><body><h1>Software Developer</h1><button data-automation-id="jobPostingApplyButton">Apply</button></body>`;
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:new URL(r.request().url()).pathname.includes('/job/')?body:'<!doctype html><body></body>'}));
+ await job.addInitScript(`addEventListener('DOMContentLoaded',${fixture})`);
  await job.goto(url);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
@@ -67,80 +157,96 @@ try{
   const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result);});
   await new Promise(resolve=>{
    const tx=db.transaction('profiles','readwrite');
-   tx.objectStore('profiles').put({id:'qa',name:'Test Candidate',email:'candidate@example.test'});
+   tx.objectStore('profiles').put({id:'qa',name:'Test Candidate',email:'candidate@example.test',city:'Berlin',location:'Berlin, Germany',
+    phone:'+49 1512 3456789',phoneCountry:'DE',linkedinUrl:'https://www.linkedin.com/in/test-candidate',browserScoped:true,
+    applicationAnswers:{sponsorship:'No',gender:'Man'},
+    workHistory:[{company:'Example GmbH',title:'Engineer',location:'Berlin',startDate:'March 2022',endDate:'Present',description:'Builds and runs APIs for payments and reporting. '.repeat(4).trim()},
+     {company:'Sample AG',title:'Developer',location:'Hamburg',startDate:'01/2019',endDate:'Feb 2022',description:'Built tools.'}],
+    education:[{institution:'Example University',degree:'BSc Computer Science',fieldOfStudy:'Computer Science',gpa:'',startDate:'2015',endDate:'2018',description:''}]});
    tx.oncomplete=resolve;
   });
   db.close();
  });
- await job.bringToFront();await worker.evaluate(()=>chrome.action.openPopup());
- await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('Apply Manually'));
- assert.deepEqual(await job.evaluate(()=>window.clicks),[]);
- await ui.evaluate(()=>{
-  const popup=chrome.extension.getViews({type:'popup'})[0];
-  if(!popup.document.querySelector('#submit-application').hidden)throw Error('Unexpected submit button');
-  popup.document.querySelector('#apply').click();
+ const status=()=>ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent||'');
+ // Headless Chromium can drop window focus between popups.
+ const openPopup=()=>worker.evaluate(async()=>{
+  const [tab]=await chrome.tabs.query({url:'https://dentsuaegis.wd3.myworkdayjobs.com/*'});
+  for(let i=0;;i++)try{
+   await chrome.windows.update(tab.windowId,{focused:true});await chrome.tabs.update(tab.id,{active:true});
+   return await chrome.action.openPopup({windowId:tab.windowId});
+  }catch(error){if(i>40)throw error;await new Promise(r=>setTimeout(r,250));}
  });
- if(!direct){
-  await job.waitForFunction(()=>window.clicks?.length===1);
+ // Press Apply in a fresh popup and wait for the run to stop with a message.
+ const apply=async expected=>{
+  await job.bringToFront();
   await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0]?.close());
-  await job.waitForURL(login);
- }
- await job.waitForFunction(()=>document.querySelector('form input[type=email]')?.value==='candidate@example.test');
- await job.waitForTimeout(400);
- assert.deepEqual(await job.evaluate(()=>window.clicks),['Apply','Apply Manually',...(direct?[]:['Sign in with Email']),'Create Account']);
- assert(await job.locator('input[type=password]').evaluateAll(([a,b])=>a.value.length>=16&&a.value===b.value&&
-  [/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(a.value))));
- if(!direct)await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('password filled'));
- assert(await worker.evaluate(async()=>{
-  const states=Object.entries(await chrome.storage.session.get(null)).filter(([key])=>key.startsWith('workday:'));
-  return states.length===1&&!states[0][1].busy&&Object.keys(states[0][1]).every(k=>['posting','status','busy','expires'].includes(k));
- }));
- assert.equal(await job.locator('#notice').isChecked(),false);
- await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#workday-notice')?.hidden===false);
- await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#workday-notice').click());
- await job.waitForFunction(()=>document.querySelector('#notice').checked);
- await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('Privacy Notice checked'));
- assert.equal(await job.locator('#marketing').isChecked(),false);
- assert.equal(await job.locator('#notice').isChecked(),true);
- assert.equal(await job.evaluate(()=>window.clicks.filter(s=>s==='Create Account').length),1);
- // Test the injected function directly without returning passwords to Node.
- const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://dentsuaegis.wd3.myworkdayjobs.com/*'}))[0].id);
- const confirmNotice=()=>ui.evaluate(async id=>{
-  const {workdayNotice}=await import('./workday.js');
-  const tab=await chrome.tabs.get(id);
-  const [res]=await chrome.scripting.executeScript({target:{tabId:id},func:workdayNotice,args:[tab.url,'candidate@example.test',true]});
-  return res.result;
- },tabId);
- assert.equal(await confirmNotice(),'checked');
- assert.equal(await job.locator('#notice').isChecked(),true);
- await job.evaluate(()=>{
-  document.querySelector('#notice').checked=false;
-  document.querySelector('label[for=notice]').append(' and agree to receive marketing');
- });
- await confirmNotice();
- assert.equal(await job.locator('input:checked').count(),0);
- await job.evaluate(()=>{
-  document.querySelector('label[for=notice]').textContent='I have read the Privacy Notice';
-  document.querySelector('form').insertAdjacentHTML('beforeend','<label><input type="checkbox">I have read the Privacy Notice</label>');
- });
- await confirmNotice();
- assert.equal(await job.locator('input:checked').count(),0);
- const inject=async()=>{
-  const [response]=await ui.evaluate(async id=>{
-   const {chooseWorkdayAction}=await import('./workday.js');
-   const tab=await chrome.tabs.get(id);
-   return chrome.scripting.executeScript({target:{tabId:id},func:chooseWorkdayAction,args:[tab.url,'manual','candidate@example.test']});
-  },tabId);
-  return response.result;
+  await job.waitForTimeout(300);
+  await openPopup();
+  await ui.waitForFunction(()=>{const d=chrome.extension.getViews({type:'popup'})[0]?.document;return d&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';});
+  await ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0].document.querySelector('#apply').click());
+  let last='';
+  const began=Date.now();
+  for(const end=began+400000;Date.now()<end;){
+   last=await status().catch(()=>last)||last;
+   const busy=await worker.evaluate(async()=>Object.entries(await chrome.storage.session.get(null)).some(([k,v])=>k.startsWith('workday:')&&v.busy));
+   const stored=await worker.evaluate(async()=>Object.entries(await chrome.storage.session.get(null)).find(([k])=>k.startsWith('workday:'))?.[1].status||'');
+   if(!busy&&expected.test(stored)){console.log('  '+Math.round((Date.now()-began)/1000)+'s '+stored);return stored;}
+   await job.waitForTimeout(400);
+  }
+  console.log(await job.evaluate(()=>document.body.innerText.slice(0,2000)),await job.evaluate(()=>sessionStorage.getItem('log')));
+  throw Error('Expected '+expected+', last: '+last);
  };
- await job.evaluate(()=>{
-  document.body.innerHTML='<form><input type="email"><input type="password"><input type="password"><button data-automation-id="createAccountSubmitButton">Create Account</button></form>';
-  document.querySelector('input[type=password]').value='fixture';
- });
- assert.equal(await inject(),'review');
- assert(await job.evaluate(()=>{const [a,b]=document.querySelectorAll('input[type=password]');return a.value==='fixture'&&!b.value;}));
- await job.evaluate(()=>{document.body.innerHTML='<form><input type="email"><input type="password"><button>Sign In</button></form>';});
- assert.equal(await inject(),'waiting');
- assert(await job.evaluate(()=>[...document.querySelectorAll('input')].every(el=>!el.value)));
- console.log('PASS: Workday popup opens registration after Apply Manually, fills both password fields and checks only the confirmed Privacy Notice without submitting.');
+ const log=()=>job.evaluate(()=>JSON.parse(sessionStorage.getItem('log')||'[]'));
+ const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
+  .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
+
+ // One press: create the account, verify it from the email, sign in and fill.
+ await apply(/My Information: fill in How Did You Hear/);
+ assert.deepEqual((await log()).filter(x=>!x.startsWith('untrusted')),['Apply','Apply Manually','Sign in with Email','register link','account created','activated','Apply','Apply Manually','Sign in with Email','signed in']);
+ assert(await job.evaluate(()=>{const s=JSON.parse(sessionStorage.getItem('secret'));return s.length===20&&[/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-z0-9]/i].every(re=>re.test(s));}));
+ assert.deepEqual(await value('Given Name(s)'),['Test']);
+ assert.deepEqual(await value('Family Name'),['Candidate']);
+ assert.deepEqual(await value('Country'),['Germany']);
+ assert.deepEqual(await value('City'),['Berlin']);
+ assert.deepEqual(await value('Address Line 1'),['']);
+ assert.deepEqual(await value('Phone Device Type'),['Mobile']);
+ assert.deepEqual(await value('Country Phone Code'),['Germany (+49)']);
+ assert.deepEqual(await value('Phone Number'),['15123456789']);
+ assert(await job.locator('input[value=n]').isChecked());
+ // The applicant answers what the profile cannot, then continues.
+ await job.evaluate(()=>{const pill=document.createElement('div');pill.dataset.automationId='selectedItem';pill.textContent='LinkedIn';document.querySelector('[data-automation-id=multiSelectContainer]').append(pill);});
+ await apply(/Application Questions: fill in Are you legally authorized to work in Spain/);
+ assert.deepEqual(await value('Will you now or in the future require sponsorship for employment visa status?'),['No']);
+ assert.deepEqual(await value('Are you legally authorized to work in Spain?'),['Select One']);
+ await job.evaluate(()=>{document.querySelectorAll('[aria-haspopup]')[1].textContent='Yes';});
+ await apply(/Voluntary Disclosures: fill in Yes, I have read and consent to the terms/);
+ assert.deepEqual(await value('Gender'),['Male']);
+ assert.deepEqual(await value('I have read the Privacy Notice'),['true']);
+ assert.deepEqual(await value('Yes, I have read and consent to the terms and conditions'),['false']);
+ await job.evaluate(()=>{document.querySelectorAll('input[type=checkbox]')[1].checked=true;});
+ await apply(/Review your application/);
+ // Every click in the run was real browser input, not a script call.
+ assert.deepEqual((await log()).filter(x=>x.startsWith('untrusted')),[]);
+ assert.equal((await log()).filter(x=>x==='Submit').length,0);
+ assert.equal((await log()).filter(x=>x==='account created').length,1);
+ if(!await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length)){await job.bringToFront();await openPopup();}
+ await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#workday-password')?.hidden===false);
+
+ // Check what My Experience was given by rendering it again and running that step alone.
+ await job.evaluate(()=>{sessionStorage.setItem('step','1');window.render();});
+ await apply(/Application Questions: fill in/);
+ const sent=await job.evaluate(()=>sessionStorage.getItem('experience'));
+ const experience=JSON.parse(sent);
+ assert.deepEqual(experience['Job Title'],['Engineer','Developer']);
+ assert.deepEqual(experience['Role Description'],['Builds and runs APIs for payments and reporting. '.repeat(4).trim(),'Built tools.']);
+ assert.deepEqual(experience['Company'],['Example GmbH','Sample AG']);
+ assert.deepEqual(experience['From'],['03/2022','01/2019','2015']);
+ assert.deepEqual(experience['To'],['02/2022','2018']);
+ assert.deepEqual(experience['I currently work here'],['true','false']);
+ assert.deepEqual(experience['Degree'],["Bachelor's Degree"]);
+ assert.deepEqual(experience['Field of Study'],['Computer Science']);
+ assert.deepEqual(experience['School or University'],['Example University']);
+ assert.deepEqual(experience['LinkedIn'],['https://www.linkedin.com/in/test-candidate']);
+ assert.deepEqual(experience['Resume/CV'],['Test Candidate.pdf']);
+ console.log('PASS: Workday run creates the account, accepts only the privacy notice, fills each step, attaches the resume and stops before Submit.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
