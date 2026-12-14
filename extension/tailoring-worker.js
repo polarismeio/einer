@@ -1,3 +1,4 @@
+import {fillRemaining} from './form-assistant.js';
 import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
 import {buildValues,workableHistory} from './field-values.js';
@@ -168,6 +169,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      },args:[{answers,runId,url,job:job||null,documentKey:request.documentKey,owner:profileId,background:true}]});
      if(response?.result)filled.result=response.result;
      else questionWarning=' Review application questions.';
+    }
+    const report=await fillRemaining({tabId,documentId,url,profile:selected,job,check,
+     progress:message=>record({status:'running',message})});
+    if(report.failed||report.remaining.some(f=>f.required))questionWarning=' Review remaining questions on the application.';
+    if(report.filled){
+     const [updated]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
+     filled.result=updated.result;
     }
    }finally{
     chrome.tabs.onActivated.removeListener(activated);

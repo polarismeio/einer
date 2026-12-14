@@ -1,3 +1,4 @@
+import {fillRemaining} from './form-assistant.js';
 import {workdayEntry,workdayRegistrationRoute} from './workday.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
@@ -22,13 +23,13 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
+  let customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   let checklist=[];
   function reset() {
-    checklist=[];
+    customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -92,7 +93,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     for(const button of $('form-fields').querySelectorAll('.remove-duplicate'))button.disabled=workdayBusy||filling||submitting||!hasAccess();
     $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
     // Workday offers Submit only on its Review step.
-    $('submit-application').hidden=workday?!workdayReady:!!(snapshots[0]?.result.ashby||snapshots[0]?.result.jazz||snapshots[0]?.result.zoho||snapshots[0]?.result.workable);
+    $('submit-application').hidden=workday?!workdayReady:!snapshots.length||!!(snapshots[0]?.result.ashby||snapshots[0]?.result.jazz||snapshots[0]?.result.zoho||snapshots[0]?.result.workable);
     $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||(workday?workdayBusy:snapshots.length!==1);
   }
   async function workdayPage(tabId){
@@ -129,7 +130,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(choice!==prior||previous!==JSON.stringify(selected())){signature='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -173,7 +174,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
-      $('form-status').textContent=snapshots[0]?.result.applicationUrl?'Apply opens the application and fills it for review.':rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':'Open a Greenhouse, Ashby, Workable, Zoho Recruit or ApplyToJob application to use Apply.';
+      $('form-status').textContent=snapshots[0]?.result.applicationUrl?'Apply opens the application and fills it for review.':rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':customStatus||'On a company application form, Apply fills saved answers and checks remaining professional questions with AI. Review and submit on the site.';
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
       const tailored=(await chrome.storage.session.get('tailor-result:'+tab.id))['tailor-result:'+tab.id];
@@ -187,6 +188,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     finally{scanning=false;updateButton();}
   }
   $('fill-profile').onchange=()=>{
+    customStatus='';
     generation++;
     signature='';
     if(workday)checklist=[];
@@ -247,12 +249,36 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       return;
     }
-    const permission=chrome.permissions.request({permissions:['downloads']});
+    const permission=snapshots.length?chrome.permissions.request({permissions:['downloads']}):Promise.resolve(false);
     onApply();
     const downloadAllowed=await permission.catch(()=>false)||await chrome.permissions.contains({permissions:['downloads']});
     await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
+    if(!snapshots.length&&!permissions.length&&currentUrl.startsWith('https://')){
+      const tabId=getTabId(),url=currentUrl,profile=selected(),version=generation;
+      filling=true;updateButton();$('fill-profile').disabled=true;
+      const progress=message=>{$('form-status').textContent=message;};
+      try{
+        await requireAccess();
+        const check=async()=>{
+          const tab=await chrome.tabs.get(tabId);
+          if(version!==generation||!hasAccess()||!tab.active||tab.url!==url||getTabId()!==tabId||selected()?.id!==profile.id)
+            throw Error('Application or profile changed. Press Apply again.');
+        };
+        await check();
+        const [frame]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
+        if(frame.result!==url)throw Error('Reopen the application.');
+        progress('Checking the company application form…');
+        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress});
+        customStatus=report.message;
+      }catch(error){if(version===generation)customStatus=error.message;}
+      finally{
+        filling=false;$('fill-profile').disabled=false;updateButton();
+        if(version===generation&&hasAccess())progress(customStatus);
+      }
+      return;
+    }
     if(snapshots.length!==1){$('form-status').textContent='Open one Greenhouse, Ashby, Workable, Zoho Recruit or ApplyToJob application form to prepare its resume.';return;}
     const browserInput=snapshots[0].frameId===0&&!snapshots[0].result.ashby&&!snapshots[0].result.jazz&&!snapshots[0].result.zoho&&!snapshots[0].result.workable;
     const inputTab=getTabId();

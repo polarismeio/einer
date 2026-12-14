@@ -1,0 +1,115 @@
+import {fieldValue} from './field-values.js';
+import {category} from './questions.js';
+import {applicationRequest,backendConnection} from './backend.js';
+
+const aliases=new Map(Object.entries({
+ 'first name':'firstName','given name':'firstName','last name':'lastName',surname:'lastName','family name':'lastName',
+ name:'fullName','full name':'fullName','your name':'fullName',email:'email','email address':'email','e-mail':'email',
+ phone:'phone','phone number':'phone','mobile phone':'phone',linkedin:'linkedinUrl','linkedin profile':'linkedinUrl',
+ 'linkedin url':'linkedinUrl',github:'github','github url':'github',website:'website',city:'city',location:'location',
+ 'current city':'city','zip code':'postalCode','postal code':'postalCode','street address':'addressLine',
+ 'work arrangement':'workArrangement','preferred work arrangement':'workArrangement',
+ 'english proficiency':'englishLevel',language:'language','reading proficiency':'languageRead',
+ 'writing proficiency':'languageWrite','speaking proficiency':'languageSpeak'
+}));
+const normalize=s=>s.trim().toLowerCase().replace(/(?:\s*[*:]|\s*\(required\))+$/g,'').trim();
+const privateField=/password|\b(pin|otp|ssn|pay|age|dob|tax|eeo|sms)\b|confidential|verification|captcha|social security|birth|gender|disab|race\b|ethnic|pronoun|religio|health|medical|sexual|veteran|military|marital|visa|sponsor|citizen|authori[sz]|immigra|salary|compensation|legal|residen|criminal|clearance|consent|attest|agree|acknowledg|privacy|opt.in|signature|certify|marketing|subscribe|newsletter|payment|passport|@|https?:\/\//i;
+export function resolveField(field,profile,custom){
+ const label=normalize(field.label), saved=profile.applicationAnswers||{};
+ const kind=aliases.get(label);
+ const key=category(field.label);
+ let value;
+ if(/consent|signature|agree|attest|certify|privacy|password|captcha|verification/i.test(field.label+' '+field.help))return null;
+ if(custom&&['city','residencyState','postalCode'].includes(key)){
+  value=fieldValue(profile,{kind:key}).value;
+ }else if(custom&&kind){
+  if(kind==='englishLevel'){
+   if((saved.language||'English')==='English'&&saved.languageFluent!==false)value='Fluent';
+  }else if(kind.startsWith('language'))value=saved[kind]??(kind==='language'?'English':'Fluent');
+  else value=fieldValue(profile,{kind}).value;
+ }else if(custom&&key&&Object.hasOwn(saved,key)&&['workAuthorization','workArrangement','sponsorship','age18','citizenship','usPerson','highSchoolDiploma'].includes(key)){
+  value=saved[key];
+ }
+ if(custom&&field.type==='checkbox'&&/^i am fluent in this language[.]?$/.test(label)){
+  return saved.languageFluent===true?[field.options[0]]:null;
+ }
+ if(typeof value==='string'&&value&&value!=='Default'){
+  if(!field.options.length)return [value];
+  const match=field.options.filter(option=>normalize(option)===normalize(value));
+  return match.length===1?match:null;
+ }
+ if(key||kind||['tel','url','email'].includes(field.type)||privateField.test([field.label,field.section,field.placeholder,field.help,...field.options].join(' ')))return null;
+ return 'ask';
+}
+
+// The model returns data only. Bind every action to the original tab, frame and field snapshot.
+export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,request=applicationRequest}){
+ const session=await backendConnection();
+ const frame={tabId,documentIds:[documentId]};
+ const files=['form-controls.js',...(custom?['job-description.js']:[])];
+ await chrome.scripting.executeScript({target:frame,files});
+ let revision=null;
+ const call=async(method,...args)=>{
+  await check();
+  if(!session?.token||(await backendConnection())?.token!==session.token)throw Error('Session changed. Press Apply again.');
+  const [result]=await chrome.scripting.executeScript({target:frame,func:(url,method,args,revision)=>{
+   if(location.href!==url||location.protocol!=='https:')return null;
+   if(revision!==null&&revision!==globalThis.einerControls.revision())return 'stopped';
+   if(method==='job'){
+    try{return globalThis.einerJobDescription.capture().description;}catch{return '';}
+   }
+   return globalThis.einerControls[method](...args);
+  },args:[url,method,args,revision]});
+  if(result?.result==='stopped')throw Error('Filling stopped. Review your application.');
+  if(result?.result==null)throw Error('Open one application form on a secure career page and press Apply again.');
+  return result.result;
+ };
+ revision=await call('revision');
+ const description=(job?.description||(custom?await call('job'):'')).slice(0,20000);
+ const attempted=new Set();
+ let filled=0, failed=false, batches=0;
+ // Run local passes before asking the model. A choice can reveal additional controls.
+ for(let pass=0;pass<8;pass++){
+  const fields=await call('scan',custom);
+  const pending=[],local=[];
+  for(const field of fields){
+   if(attempted.has(field.id))continue;
+   const answer=resolveField(field,profile,custom);
+   if(answer==='ask')pending.push(field);
+   else if(answer)local.push([field,answer]);
+  }
+  if(local.length){
+   for(const [field,values] of local){
+    attempted.add(field.id);
+    if(await call('fill',custom,field,values))filled++;
+   }
+   continue;
+  }
+  if(!pending.length||batches>=4)break;
+  const batch=pending.slice(0,8);
+  batches++;
+  await progress('Checking remaining application questions with AI…');
+  let result;
+  try{
+   result=await request('/applications/form-answers',{profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true}),description,fields:batch});
+  }catch{failed=true;break;}
+  for(const field of batch){
+   attempted.add(field.id);
+   const answers=result.items.filter(item=>item.id===field.id);
+   if(answers.length!==1)continue;
+   let values=answers[0].values;
+   if(values.length===1&&values[0].startsWith('$')){
+    const key=values[0].slice(1);
+    if(!['language','languageSpeak','languageRead','languageWrite','workArrangement'].includes(key))continue;
+    const saved=profile.applicationAnswers?.[key];
+    if(!saved||saved==='Default')continue;
+    values=field.options.length?field.options.filter(o=>normalize(o)===normalize(saved)):[saved];
+    if(values.length!==1)continue;
+   }
+   if(await call('fill',custom,field,values))filled++;
+  }
+ }
+ const remaining=await call('scan',custom);
+ const required=remaining.filter(f=>f.required).map(f=>f.label);
+ return {filled,remaining,failed,message:(failed?'AI unavailable. ':'')+filled+' fields verified by the assistant. '+(required.length?'Check required answers for '+required.slice(0,4).join(', ')+'. ':'')+'Review the form and attachments before submitting.'};
+}

@@ -1,3 +1,4 @@
+import {fillRemaining} from './form-assistant.js';
 import {settledForm} from './form-progress.js';
 // Runs a Workday application from the posting to its Review page. It stops at
 // anything only the applicant can do, and never presses Submit.
@@ -319,6 +320,15 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
    scan=await readStep();
    if(!scan.fields.some(f=>f.section==='work'&&f.value))
     resumeNote+=' Work history is empty. Check My Experience before submitting.';
+  }
+  if(/questions|screening/i.test(step)&&scan.fields.some(f=>!f.section&&!f.value&&!f.unavailable)){
+   const [frame]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
+   await fillRemaining({tabId,documentId:frame.documentId,url:frame.result,profile,job,
+    progress:message=>record(message,true),check:async()=>{
+     if((await page(tabId,'scan')).step!==step||!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))
+      throw Error('Workday changed steps. Check the current page.');
+    }});
+   scan=await readStep();
   }
   const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.section==='work'?`Work Experience ${f.index+1} · ${f.label}`:f.section==='education'?`Education ${f.index+1} · ${f.label}`:f.label);
   if(missing.length)return `${step}: fill in ${list(missing)}. Then press Apply again.`+resumeNote;
