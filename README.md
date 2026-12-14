@@ -79,7 +79,9 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 ## Workday applications
 
-On a hosted `*.myworkdayjobs.com` job posting, choose a profile and click **Apply** in Einer. It then:
+On a hosted `*.myworkdayjobs.com` job posting, choose a profile and click **Apply** in Einer. Chrome opens Einer in a side panel for that tab. The panel shows filling and saving progress and stays open through **Save and Continue**. If the panel is unavailable, reopen the toolbar popup to check progress.
+
+Einer then:
 
 1. Selects **Apply Manually**, **Sign in with Email** and **Create Account**.
 2. Fills your profile email and a generated password, ticks the required agreements and presses **Create Account**.
@@ -95,7 +97,7 @@ It also stops, and names what it needs, when it cannot find the verification ema
 
 The password is stored unencrypted in this Chrome profile, one per employer site and email. **Copy Workday password** copies it. Removing the extension deletes it.
 
-Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture.
+Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
 
 ## Ashby autofill
 
