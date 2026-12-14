@@ -136,6 +136,7 @@ async function fillStep(tabId,profile,job,context,scan,progress){
  }
  // Only a fresh application with no restored answers may replace site defaults.
  const useDefaults=context.fresh&&!scan.fields.some(f=>f.value&&!/^(country|country phone code|phone country code|phone device type)$/i.test(f.label));
+ const information=/^my information$/i.test(scan.step);
  const done=new Set();
  const apply=async fields=>{
   for(const field of fields){
@@ -145,7 +146,7 @@ async function fillStep(tabId,profile,job,context,scan,progress){
    if(field.value)instruction.defaultValue=field.value;
    done.add(field.id);
    await progress();
-   const result=await page(tabId,'fill',field.id,instruction);
+   const result=await page(tabId,'fill',field.id,instruction,information?field:null);
    if(instruction.key==='annualSalary'&&instruction.local&&result==='filled')context.checkCurrency=true;
   }
  };
@@ -154,8 +155,18 @@ async function fillStep(tabId,profile,job,context,scan,progress){
  await sleep(300);
  // "I currently work here" comes before the dates: ticking it removes the To date.
  scan=await page(tabId,'scan');
+ if(information)context.country=scan.fields.find(f=>/^country$/i.test(f.label))?.value;
  await apply(scan.fields);
  scan=await page(tabId,'scan');
+ if(information&&scan.fields.some(f=>f.required&&!f.value)){
+  // Workday can mount a new set of controls after a selection or account creation.
+  const step=scan.step;
+  scan=await settledForm(()=>page(tabId,'scan'));
+  if(scan.step!==step)throw Error('Workday changed steps. Check the current page and press Apply again.');
+  done.clear();
+  await apply(scan.fields.filter(f=>!f.value&&f.required));
+  scan=await page(tabId,'scan');
+ }
  for(const answer of await questionAnswers(scan.fields.filter(f=>!done.has(f.id)),profile,job)){
   await progress();
   await page(tabId,'fill',answer.id,answer.instruction);

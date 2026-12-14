@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://dentsuaegis.wd3.myworkdayjobs.com/*');
 // Legacy popup harness only. The shipped extension uses the side panel.
-if(!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
+if(!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
@@ -65,6 +65,29 @@ function fixture(){
   ['Voluntary Disclosures',()=>dropdown('Gender',['Female','Male','I do not wish to answer'])+check('I have read the Privacy Notice',true)+check('Yes, I have read and consent to the terms and conditions',true)],
   ['Review',()=>'<p>Check everything.</p>']
  ];
+ window.infoTest=()=>{
+  window.screening=true;
+  document.body.innerHTML='<main>'+bar('My Information')+'<h2>My Information</h2>'+
+   search('How Did You Hear About Us?',['LinkedIn Recruiter','LinkedIn'],true)+
+   radios('Have you previously been employed by WEX Inc.? **CURRENT EMPLOYEES: Please apply via your internal Workday account instead.',true)+
+   dropdown('Country',['United States of America'],true,'United States of America')+
+   text('First Name',true)+text('Last Name',true)+text('City',true)+
+   dropdown('State',['Alabama','California','Colorado'],true)+
+   dropdown('Phone Device Type',['Landline','Mobile'],true)+
+   dropdown('Country Phone Code',['United States (+1)'],true,'United States (+1)')+
+   text('Phone Number',true)+footer('Save and Continue')+'</main>';
+  // Workday can replace the remaining controls after a source is selected.
+  document.addEventListener('click',e=>{
+   if(e.target.textContent==='LinkedIn'){
+    for(const box of [...document.querySelectorAll('[data-einer-field]')].slice(1)){
+     const copy=box.cloneNode(true);
+     copy.removeAttribute('data-einer-field');
+     box.replaceWith(copy);
+    }
+   }
+   if(e.target.textContent==='Save and Continue')window.saved=true;
+  });
+ };
  window.render=()=>{
   const step=state('step')||0,[name,body]=steps[step];
   document.body.innerHTML=`<main>${bar(name)}<h2>${name}</h2>${body()}${footer(name==='Review'?'Submit':'Save and Continue')}</main>`;
@@ -177,7 +200,7 @@ async function run(){
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
- await ui.evaluate(async()=>{
+ await ui.evaluate(async infoTest=>{
   const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result);});
   await new Promise(resolve=>{
    const tx=db.transaction('profiles','readwrite');
@@ -186,11 +209,11 @@ async function run(){
     applicationAnswers:{sponsorship:'No',gender:'Man',compensation:'145000'},
     workHistory:[{company:'Example GmbH',title:'Engineer',location:'Berlin',startDate:'March 2022',endDate:'Present',description:'Builds and runs APIs for payments and reporting. '.repeat(4).trim()},
      {company:'Sample AG',title:'Developer',location:'Hamburg',startDate:'01/2019',endDate:'Feb 2022',description:'Built tools.'}],
-    education:[{institution:'Example University',degree:'BSc Computer Science',fieldOfStudy:'Computer Science',gpa:'',startDate:'2015',endDate:'2018',description:''}]});
+    education:[{institution:'Example University',degree:'BSc Computer Science',fieldOfStudy:'Computer Science',gpa:'',startDate:'2015',endDate:'2018',description:''}],...(infoTest?{city:'San Diego',location:'San Diego, CA, United States',phone:'6195550100',phoneCountry:'US',phoneCountryCode:'+1'}:{})});
    tx.oncomplete=resolve;
   });
   db.close();
- });
+ },!!process.env.EINER_INFO_TEST);
  const status=()=>ui.evaluate(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent||'');
  // Headless Chromium can drop window focus between popups.
  const openPopup=()=>worker.evaluate(async()=>{
@@ -224,6 +247,23 @@ async function run(){
  const value=label=>job.evaluate(text=>[...document.querySelectorAll('[data-automation-id^=formField-]')].filter(box=>box.querySelector('label,legend').textContent.replace('*','')===text)
   .map(box=>box.querySelector('[data-automation-id=selectedItem]')?.textContent??box.querySelector('[aria-haspopup]')?.textContent??[...box.querySelectorAll('input:not([type=radio]),textarea')].map(i=>i.type==='checkbox'?String(i.checked):i.value).join('/')),label);
 
+ if(process.env.EINER_INFO_TEST){
+  await job.evaluate(()=>{history.replaceState({},'',location.pathname+'/apply/applyManually');window.infoTest();});
+  await job.bringToFront();
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
+  }),null,{polling:100,timeout:12000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>/Saving My Information|My Information: fill in/.test(v.document.querySelector('#form-status')?.textContent)),null,{timeout:90000,polling:200});
+  for(const [label,expected] of Object.entries({'How Did You Hear About Us?':'LinkedIn','First Name':'Test','Last Name':'Candidate',City:'San Diego',State:'California','Phone Device Type':'Mobile','Phone Number':'6195550100',Country:'United States of America','Country Phone Code':'United States (+1)'}))
+   assert.deepEqual(await value(label),[expected],label);
+  assert.equal(await job.locator('input[type=radio]:checked').inputValue(),'n');
+  await job.waitForFunction(()=>window.saved===true);
+  console.log('PASS: My Information survived a form rebuild and saved all ten required fields.');
+  return;
+ }
  if(process.env.EINER_DIRECT_CREATE){
   await job.evaluate(()=>{
    history.replaceState({},'',location.pathname+'/apply/applyManually');
