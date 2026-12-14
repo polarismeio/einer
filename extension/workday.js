@@ -45,15 +45,16 @@ export function chooseWorkdayAction(expected,phase){
  const clean=text=>(text||'').trim().replace(/\s+/g,' ').toLowerCase();
  // The caller clicks the marked control.
  const mark=(el,result)=>{el.setAttribute('data-einer-tap','');return result;};
- const controls=[...document.querySelectorAll('button,a,[role="button"],[role="menuitem"],[role="link"],[data-automation-id="createAccountLink"],[data-automation-id="autofillWithResume"],[data-automation-id="autofillFromResume"],[data-automation-id="jobPostingApplyButton"]')]
+ const root=globalThis.einerWorkdayForm?.accountArea()||document;
+ const controls=[...root.querySelectorAll('button,a,[role="button"],[role="menuitem"],[role="link"],[data-automation-id="createAccountLink"],[data-automation-id="autofillWithResume"],[data-automation-id="autofillFromResume"],[data-automation-id="jobPostingApplyButton"]')]
   .filter(el=>visible(el)&&!el.matches('button[type="submit"],form button:not([type])')&&
    (!el.href||new URL(el.href,location.href).origin===location.origin));
  const matches=(el,label)=>[el.innerText,el.getAttribute('aria-label'),el.querySelector('h2,h3,h4,strong')?.innerText]
   .some(text=>clean(text)===label);
  // Workday may disable Create Account until the notice is acknowledged.
  // A disabled submit button still identifies the form, but cannot be clicked.
- const passwords=[...document.querySelectorAll('input[type="password"]')].filter(rendered);
- const registration=[...document.querySelectorAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]')].some(rendered);
+ const passwords=[...root.querySelectorAll('input[type="password"]')].filter(rendered);
+ const registration=[...root.querySelectorAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]')].some(rendered);
  const blocked=[...document.querySelectorAll('dialog[open],[role="dialog"][aria-modal="true"]')].some(el=>
   rendered(el)&&!el.querySelector('input[type="password"]')&&/privacy (?:notice|policy)|data protection/i.test(el.innerText)&&
   el.querySelector('input[type="checkbox"],[role="checkbox"]'));
@@ -71,7 +72,8 @@ export function chooseWorkdayAction(expected,phase){
   // a plain submit button without Workday's registration identifiers.
   const createButton=[...area.querySelectorAll('button,[role="button"]')].some(el=>
    rendered(el)&&matches(el,'create account')&&!el.matches('[data-automation-id="createAccountLink"]'));
-  const confirmation=[passwords[1].getAttribute('aria-label'),...[...passwords[1].labels||[]].map(el=>el.textContent)]
+  const refs=(passwords[1].getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent);
+  const confirmation=[passwords[1].getAttribute('aria-label'),...refs,...[...passwords[1].labels||[]].map(el=>el.textContent)]
    .some(text=>/^(verify|confirm|repeat) (new )?password$/.test(clean(text).replace(/\s*\*$/,'')));
   const creating=registration||phase==='creating'||passwords.every(el=>el.autocomplete==='new-password')||
    (createButton&&confirmation);
@@ -98,7 +100,7 @@ export function chooseWorkdayAction(expected,phase){
    return mark(emailOptions[0],'email');
   }
  }
- if(passwords.length||phase==='autofill'||phase==='email'||phase==='opened'){
+ if(passwords.length||root!==document||phase==='autofill'||phase==='email'||phase==='opened'){
   // Never activate a form submit control, even when its text is identical.
   const links=controls.filter(el=>matches(el,'create account')&&
    (el.matches('a,[role="link"],[data-automation-id="createAccountLink"]')||

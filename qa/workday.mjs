@@ -266,6 +266,24 @@ async function run(){
      };
     }
     if(label==='Continue'){
+     if(window.accountAfterImport){
+      document.body.insertAdjacentHTML('beforeend','<div role="dialog"><button id="emailChoice">Sign in with Email</button></div>');
+      document.querySelector('#emailChoice').onclick=()=>{
+       document.querySelector('[role=dialog]').innerHTML='<form><input type="password"><button type="button" id="create">Create Account</button></form>';
+       document.querySelector('#create').onclick=()=>{
+        document.querySelector('[role=dialog]').innerHTML=`<form><h2>Create Account</h2>
+         <span id="addr">Email Address*</span><input type="text" aria-labelledby="addr">
+         <input type="password"><input type="password" aria-label="Verify New Password">
+         <button type="submit">Create Account</button></form>`;
+        document.querySelector('form').onsubmit=event=>{
+         event.preventDefault();
+         const [email,first,second]=event.target.querySelectorAll('input');
+         if(email.value==='candidate@example.test'&&first.value.length>=8&&first.value===second.value)window.created=true;
+        };
+       };
+      };
+      return;
+     }
      document.body.innerHTML='<main><h2>My Experience</h2><div data-automation-id="formField-resume"><label>Resume/CV*</label><input type="file"><span data-automation-id="file-upload-item-name">Test Candidate.pdf</span></div><button data-automation-id="pageFooterNextButton">Save and Continue</button></main>';
      document.querySelector('input').onchange=()=>window.events.push('duplicate');
      document.querySelector('button').onclick=()=>document.body.innerHTML='<main><h2>Review</h2><button data-automation-id="pageFooterNextButton">Submit</button></main>';
@@ -279,6 +297,7 @@ async function run(){
    const d=v.document;
    return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
   }),null,{polling:100,timeout:12000});
+  if(process.env.EINER_AFTER_IMPORT)await job.evaluate(()=>window.accountAfterImport=true);
   await worker.evaluate(()=>{globalThis.failGeneration=true;});
   await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
   await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.querySelector('#form-status')?.textContent.includes('Fixture generation failed')&&!v.document.querySelector('#apply').disabled),null,{timeout:12000,polling:100});
@@ -288,6 +307,13 @@ async function run(){
   await job.waitForFunction(()=>window.events.length>0,null,{timeout:30000});
   assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
   assert.equal(await worker.evaluate(async()=>(await chrome.downloads.search({}))[0]?.state),'complete');
+  if(process.env.EINER_AFTER_IMPORT){
+   await job.waitForFunction(()=>window.created,null,{timeout:75000});
+   assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
+   assert.equal(await job.locator('input[type=file]').evaluate(el=>el.files.length),1);
+   console.log('PASS: account created in a dialog over the completed resume import.');
+   return;
+  }
   await job.waitForFunction(()=>document.querySelector('h2')?.textContent==='Review',null,{timeout:35000});
   assert.deepEqual(await job.evaluate(()=>window.events),['Apply','Autofill with Resume','Test Candidate.pdf','%PDF-1.4 fixture resume','Continue']);
   assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
