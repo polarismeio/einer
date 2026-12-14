@@ -1,5 +1,5 @@
 import {fieldValue} from './field-values.js';
-import {category} from './questions.js';
+import {category,prompt,screeningPreference,usLocation} from './questions.js';
 import {applicationRequest,backendConnection} from './backend.js';
 
 const aliases=new Map(Object.entries({
@@ -15,7 +15,7 @@ const aliases=new Map(Object.entries({
  'english proficiency':'englishLevel',language:'language','reading proficiency':'languageRead',
  'writing proficiency':'languageWrite','speaking proficiency':'languageSpeak'
 }));
-const normalize=s=>s.trim().toLowerCase().replace(/^[\s*:]+|[\s*:.]+$/g,'').replace(/(?:\s*[*:]|\s*\(required\))+$/g,'').trim();
+const normalize=s=>s.replace(/\s*\*+\s*required\s*$/i,'').trim().toLowerCase().replace(/^[\s*:]+|[\s*:.]+$/g,'').replace(/(?:\s*[*:]|\s*\(required\))+$/g,'').trim();
 const privateField=/password|\b(pin|otp|ssn|pay|age|dob|tax|eeo|sms)\b|confidential|verification|captcha|social security|birth|gender|disab|race\b|ethnic|pronoun|religio|health|medical|sexual|veteran|military|marital|visa|sponsor|citizen|authori[sz]|immigra|salary|compensation|legal|residen|criminal|clearance|consent|attest|agree|acknowledg|privacy|opt.in|signature|certify|marketing|subscribe|newsletter|payment|passport|@|https?:\/\//i;
 const contactPattern=/\b(?:e[- ]?mail|phone|mobile|cell|telephone|tel)\b/i;
 const thirdParty=/\b(?:referr?\w*|emergency|manager|supervisor|recruiter|relative|parent|friend|third party|spouse|guardian|employer|alternate|secondary|sign in|login|newsletter|subscribe)\b/i;
@@ -38,10 +38,24 @@ export function resolveField(field,profile,custom){
  const contact=contactKind(label);
  if(contact)return custom?contactValue(field,profile,contact):null;
  const kind=aliases.get(label);
- const key=category(field.label);
+ const key=category(label)||(
+  /^(?:are you |would you be )?(?:willing|open) to relocate\??$/.test(label)?'relocation':
+  /^(?:what is your )?preferred (?:contact method|method of contact)\??$/.test(label)?'contactMethod':
+  /^are you willing to take a drug test(?: if (?:the position )?requires?)?\??$/.test(label)?'drugTest':'');
  let value;
  if(/consent|signature|agree|attest|certify|privacy|password|captcha|verification/i.test(field.label+' '+field.help))return null;
- if(custom&&['city','residencyState','postalCode'].includes(key)){
+ const own=custom&&['text','url','textarea'].includes(field.type)&&!thirdParty.test(label+' '+field.section);
+ if(own&&/^(?:where are you (?:currently )?based|(?:your |current )?location)\??\s*\(?(?:country\s*[/,]\s*city|city\s*[/,]\s*country)?\)?\??$/i.test(label)){
+  value=profile.location||profile.city;
+ }else if(own&&/\b(?:share|provide|link|url)\b/.test(label)&&/\bgithub\b/.test(label)&&/\blinkedin\b/.test(label)&&/\bor\b/.test(label)){
+  value=profile.github||profile.linkedinUrl||profile.website;
+ }else if(custom&&['availability','currency'].includes(key)){
+  value=screeningPreference(label).value;
+ }else if(custom&&key==='location'){
+  value=['Yes','No'].includes(saved.location)?saved.location:usLocation(profile.location);
+ }else if(custom&&key==='authorizedWithoutSponsorship'&&['Yes','No'].includes(saved.workAuthorization)&&['Yes','No'].includes(saved.sponsorship)){
+  value=saved.workAuthorization==='Yes'&&saved.sponsorship==='No'?'Yes':'No';
+ }else if(custom&&['city','residencyState','postalCode'].includes(key)){
   value=fieldValue(profile,{kind:key}).value;
  }else if(custom&&kind){
   if(['institution','degree','discipline','gpa'].includes(kind)&&profile.education?.length!==1)return null;
@@ -49,7 +63,7 @@ export function resolveField(field,profile,custom){
    if((saved.language||'English')==='English'&&saved.languageFluent!==false)value='Fluent';
   }else if(kind.startsWith('language'))value=saved[kind]??(kind==='language'?'English':'Fluent');
   else value=fieldValue(profile,{kind}).value;
- }else if(custom&&key&&Object.hasOwn(saved,key)&&['workAuthorization','workArrangement','sponsorship','age18','citizenship','usPerson','highSchoolDiploma'].includes(key)){
+ }else if(custom&&key&&Object.hasOwn(saved,key)&&['workAuthorization','workArrangement','sponsorship','age18','citizenship','usPerson','highSchoolDiploma','compensation','referral','relocation','contactMethod','drugTest'].includes(key)){
   value=saved[key];
  }
  if(custom&&field.type==='checkbox'&&/^i am fluent in this language[.]?$/.test(label)){
@@ -67,7 +81,7 @@ export function resolveField(field,profile,custom){
 }
 
 // The model returns data only. Bind every action to the original tab, frame and field snapshot.
-export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,request=applicationRequest}){
+export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,prepareResume,request=applicationRequest}){
  const session=await backendConnection();
  const frame={tabId,documentIds:[documentId]};
  const files=['form-controls.js',...(custom?['job-description.js']:[])];
@@ -80,7 +94,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(location.href!==url||location.protocol!=='https:')return null;
    if(revision!==null&&revision!==globalThis.einerControls.revision())return 'stopped';
    if(method==='job'){
-    try{return globalThis.einerJobDescription.capture().description;}catch{return '';}
+    try{return globalThis.einerJobDescription.capture();}catch{return false;}
    }
    return globalThis.einerControls[method](...args);
   },args:[url,method,args,revision]});
@@ -89,7 +103,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   return result.result;
  };
  revision=await call('revision');
- const description=(job?.description||(custom?await call('job'):'')).slice(0,20000);
+ if(custom&&!job)job=await call('job');
+ const description=(job?.description||'').slice(0,20000);
+ const posting=custom&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
+ const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
  const attempted=new Set(),localMisses=new Map();
  const stats={local:0,sent:0,checked:0,returned:0,applied:0};
  let measured=true;
@@ -106,6 +123,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  // batches until there are no new eligible fields, then check delayed updates.
  for(let pass=0;pass<24;pass++){
   const fields=await scan();
+  if(!pass&&posting&&prepareResume)prepareResume(posting,await call('resumeScan'));
   const pending=[],local=[];
   for(const field of fields){
    if(attempted.has(field.id))continue;
@@ -123,6 +141,52 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   }
   settled=false;
   if(pass===23){limited=true;break;}
+  // Collect every batch for this snapshot before changing any controls.
+  const plans=[];
+  const drafts=[],ordinary=[];
+  for(const field of pending){
+   const narrative=field.type==='textarea'||field.type==='text'&&/^(?:why |(?:please )?(?:tell|describe|explain) )/i.test(field.label);
+   const q=posting&&narrative&&prompt({...field,freeText:true,draftOptional:true,maxLength:field.limit});
+   if(q)drafts.push({field,q});
+   else ordinary.push(field);
+  }
+  for(const group of [drafts,ordinary]){
+   for(let offset=0;offset<group.length;offset+=8){
+    await call('revision');
+    const slice=group.slice(offset,offset+8);
+    const batch=group===drafts?slice.map(x=>x.field):slice;
+    await progress('Preparing answers for '+batch.length+' field'+(batch.length===1?'':'s')+' with Astra…');
+    let result;
+    try{
+     if(group===drafts){
+      const {answers}=await request('/applications/questions',{...posting,...owner,questions:slice.map(x=>x.q)});
+      if(!Array.isArray(answers)||answers.length!==batch.length)throw Error('Invalid draft response');
+      const items=[];
+      slice.forEach(({field,q},i)=>{
+       const value=typeof answers[i]==='string'?answers[i].trim():'';
+       const count=value.split(/\s+/).length;
+       if(value&&count>=(q.minimum||0)&&count<=q.limit&&value.length<=q.characters)items.push({id:field.id,values:[value]});
+      });
+      result={items,aiFields:batch.length};
+     }else{
+      result=await request('/applications/form-answers',{...owner,description,fields:batch.map(({dialCode,...info})=>info)});
+     }
+     if(!Array.isArray(result?.items))throw Error('Invalid form response');
+     stats.sent+=batch.length;
+     if(Number.isInteger(result.aiFields)&&result.aiFields>=0&&result.aiFields<=batch.length)stats.checked+=result.aiFields;
+     else measured=false;
+     for(const field of batch)plans.push([field,{items:result.items,checked:result.aiFields===batch.length}]);
+    }catch{
+     failed=true;
+     for(const field of batch)attempted.add(field.id);
+    }
+   }
+  }
+  if(posting){
+   const live=await call('job');
+   if(!live||['company','title','description'].some(key=>live[key]!==posting[key]))throw Error('Job posting changed. Press Apply again.');
+  }
+  await progress('Filling prepared answers…');
   if(local.length){
    for(const [field,values] of local){
     if(await call('fill',custom,field,values)){
@@ -138,23 +202,12 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
      else attempted.add(field.id);
     }
    }
-   continue;
   }
-  const batch=pending.slice(0,8);
-  await progress('Sending '+batch.length+' field'+(batch.length===1?'':'s')+' to Astra for AI review…');
-  let result;
-  try{
-   result=await request('/applications/form-answers',{profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true}),description,fields:batch.map(({dialCode,...info})=>info)});
-   if(!Array.isArray(result?.items))throw Error('Invalid form response');
-   stats.sent+=batch.length;
-   if(Number.isInteger(result.aiFields)&&result.aiFields>=0&&result.aiFields<=batch.length)stats.checked+=result.aiFields;
-   else measured=false;
-  }catch{failed=true;break;}
-  for(const field of batch){
+  for(const [field,result] of plans){
    attempted.add(field.id);
    const answers=result.items.filter(item=>item.id===field.id);
    if(answers.length!==1){
-    if(result.aiFields===batch.length&&['text','textarea'].includes(field.type)&&
+    if(result.checked&&['text','textarea'].includes(field.type)&&
       /\b(projects?|accomplishments?|achievements?)\b/i.test(field.label))missingProjects.add(field.id);
     continue;
    }
@@ -196,6 +249,6 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');
  return {filled,remaining,failed,stats,summary,message:summary+
-  (required.length?' Check required answers for '+required.slice(0,4).join(', ')+'.':'')+
+  (required.length?' '+required.length+' required field'+(required.length===1?' needs':'s need')+' review.':'')+
   ' Review the form and attachments before submitting.'};
 }

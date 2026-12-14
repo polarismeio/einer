@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolveField} from '../extension/form-assistant.js';
+
+const profile={name:'Jane Test',location:'Seattle, WA, United States',linkedinUrl:'https://www.linkedin.com/in/test',
+ applicationAnswers:{sponsorship:'No',workAuthorization:'Yes',compensation:'135000',contactMethod:'Email',relocation:'No',drugTest:'Yes'}};
+const answer=(label,options=[])=>resolveField({label:label+'*Required',type:options.length?'select':'text',
+ options,section:'',placeholder:'',help:''},profile,true);
+
+test('custom screening uses saved choices and matches exact menu items',()=>{
+ for(const [label,value] of [
+  ['Would you require visa sponsorship?','No'],['Preferred Contact Method','Email'],
+  ['Are you willing to relocate?','No'],['Are you legally authorized to work in the United States without sponsorship?','Yes'],
+  ['Are you willing to take a drug test if the position requires?','Yes'],['When can you start?','2 weeks'],['Currency','USD']
+ ])assert.deepEqual(answer(label,['Other',value]),[value]);
+ assert.deepEqual(answer('What is your desired salary?'),['135000']);
+ assert.equal(answer('Preferred Contact Method',['Phone','SMS']),null);
+});
+
+test('accessible required markers preserve applicant identity and privacy choices',()=>{
+ assert.deepEqual(answer('First name'),['Jane']);
+ assert.deepEqual(answer('Where are you based? (Country/City)'),[profile.location]);
+ assert.deepEqual(answer('Please share a link to your Github, Portfolio, LinkedIn or similar'),[profile.linkedinUrl]);
+ assert.equal(answer('I agree to the privacy policy'),null);
+});

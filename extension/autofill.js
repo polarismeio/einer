@@ -1,7 +1,7 @@
 import {fillRemaining} from './form-assistant.js';
 import {workdayEntry,workdayRegistrationRoute} from './workday.js';
 import {listProfiles} from './store.js';
-import {requireAccess} from './backend.js';
+import {requireAccess,tailoringRequest} from './backend.js';
 
 import {profileKind,fieldValue,buildValues} from './field-values.js';
 export {fieldValue};
@@ -163,7 +163,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['ashby-form.js','zoho-form.js','workable-form.js','application-options.js','greenhouse-form.js','verification-form.js']});
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>({...globalThis.einerGreenhouse?.scan(),
         hasPicker:window===window.top&&[...document.querySelectorAll('input[type=file]')].some(el=>
-          /resume|résumé|\bcv\b|curriculum vitae/i.test(el.name+' '+el.labels?.[0]?.textContent))})});
+          /resume|résumé|\bcv\b|curriculum vitae/i.test(el.name+' '+el.labels?.[0]?.textContent+' '+el.getAttribute('aria-label')+' '+el.getAttribute('aria-labelledby')))})});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
       const key=url=>{const parsed=new URL(url);parsed.hash='';return parsed.href;};
@@ -284,7 +284,15 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         };
         onFields([]);
         progress('Scanning application fields…');
-        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields});
+        let preparing;
+        const prepareResume=(posting,scan)=>{
+          if(!downloadAllowed||scan.fields.length!==1||!scan.fields[0].ready)return;
+          const {id}=scan.fields[0];
+          progress('Preparing résumé and application answers…');
+          preparing=tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
+            .then(task=>({task,posting,id}),error=>({error}));
+        };
+        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields,prepareResume});
         await check();
         const [resume]=await chrome.scripting.executeScript({target:{tabId,documentIds:[frame.documentId]},
           func:()=>globalThis.einerControls.resumeScan()});
@@ -303,7 +311,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
             progress('Preparing résumé…');
             try{
               await check();
-              const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',customResume:true,
+              const prepared=await preparing;
+              if(prepared?.error)throw prepared.error;
+              await check();
+              const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',customResume:true,prepared,
                 tabId,url,topUrl:url,frameId:0,documentId:frame.documentId,profileId:profile.id,downloadAllowed,
                 request:{documentKey:resume.result.documentKey,id:field.id}});
               if(!result?.ok)throw Error(result?.error||'Check the résumé upload.');

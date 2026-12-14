@@ -18,6 +18,12 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/resume/tailor'){globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
+  if(path==='/applications/questions'){
+   const {questions,description}=JSON.parse(file);
+   if(!description||questions.some(q=>q.label.includes('*Required')))throw Error('Invalid questions');
+   await new Promise(resolve=>setTimeout(resolve,350));
+   return {answers:questions.map(q=>q.label.includes('project')?'I built translation checks.':'Draft for '+q.label)};
+  }
   if(path==='/applications/form-answers'){
    const project=JSON.parse(file).fields.find(f=>f.label==="Tell us about a project you're proud of");
    if(project)return {aiFields:1,items:[{id:project.id,values:['I built translation checks.']}]};
@@ -97,7 +103,7 @@ try{
  assert.equal(await job.inputValue('textarea[name=message]'),'I built translation checks.');
  assert.equal(await job.evaluate(()=>document.querySelector('[name=cv]').files[0]?.name),'Jane Test.pdf');
  assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),1);
- const captured=await worker.evaluate(()=>globalThis.jobCapture);
+ const captured=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
  assert.equal(captured.company,'Better I18N');
  assert.equal(captured.source,'page:section[aria-labelledby="role-title"]');
  await apply();
@@ -121,4 +127,40 @@ try{
  await until('Check the résumé upload manually');
  assert.equal(await job.evaluate(()=>window.changes),1);
  console.log('Side panel and hidden CV upload passed');
+ // Reusable form pattern: accessible label suffixes and a replaced picker with a delayed preview.
+ const labels=['Where are you based? (Country/City)','Please share a link to your Github, Portfolio, LinkedIn or similar',
+   'Why would you like to work at Example?', 'Please tell us about your experience in modern backend technologies and Node.js specifically',
+   'Tell us about a technical challenge you faced and how you overcame it','First name','Last name','Email'];
+ const sample=process.env.EINER_FORM_HTML?await readFile(process.env.EINER_FORM_HTML,'utf8'):`
+ <script type="application/ld+json">{"@type":"JobPosting","title":"Developer","hiringOrganization":{"name":"Example"},"description":"${'Build APIs. '.repeat(15)}"}</script>
+ <form id=application>${labels.map((text,i)=>'<label>'+text+'<sup>*</sup><span>Required</span>'+(i>=2&&i<5?'<textarea></textarea>':i===7?'<input type=email>':'<input>')+'</label>').join('')}
+ <div id=upload_resume_field><label>Upload CV</label><div class=dz-message>Drop your file</div></div>
+ <label>I agree to the privacy policy<input type=checkbox required></label></form>`;
+ await job.unrouteAll();
+ await job.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',
+  headers:{'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'"},body:sample}):r.abort());
+ await job.goto('https://careers.example.test/jobs/developer');
+ await job.evaluate(()=>{
+  const box=document.querySelector('#upload_resume_field');
+  const picker=document.createElement('input');
+  picker.type='file';picker.setAttribute('aria-label','Drop your file or upload, Upload CV');
+  box.querySelector('.dz-message').append(picker);
+  picker.onchange=()=>{
+   const name=picker.files[0].name;
+   picker.remove();
+   setTimeout(()=>{box.insertAdjacentHTML('beforeend','<div class="dz-success"><span data-dz-name>'+name+'</span></div>');},700);
+  };
+  window.values=()=>[...box.closest('form').querySelectorAll('input[type=text]:enabled,input:not([type]),textarea,input[type=email]')].map(x=>x.value);
+ });
+ await until('On a company application form');
+ await apply();
+ await until('Preparing answers');
+ assert((await job.evaluate(()=>window.values())).every(v=>!v));
+ await until('Resume attached');
+ const values=await job.evaluate(()=>window.values());
+ assert.deepEqual(values.slice(0,2),['Seattle, WA, United States','https://www.linkedin.com/in/einer-test-example/']);
+ assert.equal(values.slice(2,5).filter(v=>v.startsWith('Draft for')).length,3);
+ assert.deepEqual(values.slice(5,8),['Jane','Test','jane@example.test']);
+ assert.equal(await job.locator('form input[type=checkbox]:checked').count(),0);
+ console.log('Plan before fill, saved fields, written answers and delayed upload preview passed');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
