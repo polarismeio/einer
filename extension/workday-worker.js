@@ -323,11 +323,12 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
   }
   if(/questions|screening/i.test(step)&&scan.fields.some(f=>!f.section&&!f.value&&!f.unavailable)){
    const [frame]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
-   await fillRemaining({tabId,documentId:frame.documentId,url:frame.result,profile,job,
+   const report=await fillRemaining({tabId,documentId:frame.documentId,url:frame.result,profile,job,
     progress:message=>record(message,true),check:async()=>{
      if((await page(tabId,'scan')).step!==step||!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))
       throw Error('Workday changed steps. Check the current page.');
     }});
+   if(report.summary)resumeNote+=' '+report.summary;
    scan=await readStep();
   }
   const missing=scan.fields.filter(f=>f.required&&(!f.value||f.invalid)).map(f=>f.section==='work'?`Work Experience ${f.index+1} · ${f.label}`:f.section==='education'?`Education ${f.index+1} · ${f.label}`:f.label);

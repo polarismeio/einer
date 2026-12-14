@@ -17,7 +17,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/form-answers'){
    const {fields}=JSON.parse(file);
    if(fields.length!==1||fields[0].label!=='Primary tool')throw Error('Unexpected question');
-   return {items:[{id:fields[0].id,values:['Python']}]};
+   return {aiFields:1,items:[{id:fields[0].id,values:['Python']}]};
   }
   throw Error('Unexpected fixture API '+path);
  }
@@ -40,7 +40,7 @@ try{
  assert(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#submit-application').hidden));
  await ui.evaluate(()=>{const p=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));p.chrome.permissions.request=async()=>true;p.document.querySelector('#apply').click()});
 
- await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent.includes('3 fields verified'));
+ await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent.includes('AI checked 1 · 1 answered · 1 applied'));
  assert.equal(await job.inputValue('#tool'),'Python');
  console.log(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent));
  assert.equal(await job.inputValue('#phone'),'5125550100');
