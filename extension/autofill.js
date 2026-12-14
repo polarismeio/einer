@@ -1,4 +1,4 @@
-import {workdayPosting} from './workday.js';
+import {workdayEntry} from './workday.js';
 import {listProfiles} from './store.js';
 import {requireAccess} from './backend.js';
 
@@ -61,7 +61,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function updateButton(){
     $('apply').disabled=filling||scanning||submitting||!hasAccess();
-    $('submit-application').hidden=!!workdayPosting(currentUrl)||!!snapshots[0]?.result.ashby;
+    $('submit-application').hidden=!!workdayEntry(currentUrl)||!!snapshots[0]?.result.ashby;
     $('submit-application').disabled=$('submit-application').hidden||filling||submitting||!hasAccess()||snapshots.length!==1;
   }
   async function scan({reloadProfiles=false}={}) {
@@ -84,9 +84,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       if(version!==generation||!hasAccess())return;
       if(currentUrl!==tab.url){currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
-      if(workdayPosting(currentUrl)){
+      if(workdayEntry(currentUrl)){
         $('enable-form').hidden=true;
-        $('form-status').textContent=workdayStatus||'Apply selects Apply Manually and opens Workday registration.';
+        $('form-status').textContent=workdayStatus||'Apply selects Apply Manually, then Sign in with Email and Create Account.';
         $('submit-status').textContent='';
         onScan([]);render();return;
       }
@@ -139,7 +139,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   };
   $('apply').onclick=async()=>{
     if(filling||scanning||!hasAccess())return;
-    if(workdayPosting(currentUrl)){
+    if(workdayEntry(currentUrl)){
       const version=generation;
       onApply();filling=true;updateButton();
       $('form-status').textContent='Opening Workday…';

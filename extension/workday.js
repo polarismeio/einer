@@ -8,6 +8,14 @@ export function workdayPosting(url){
  return page.origin+path;
 }
 
+// Allow Apply to resume on a job-specific manual application page.
+export function workdayEntry(url){
+ if(!url)return '';
+ const page=new URL(url);
+ page.pathname=page.pathname.replace(/\/apply\/applyManually\/?$/i,'');
+ return workdayPosting(page.href);
+}
+
 // Only follow registration routes on the same posting or the same career site.
 export function workdayRegistrationRoute(posting,url){
  if(!posting||!url)return false;
@@ -15,7 +23,7 @@ export function workdayRegistrationRoute(posting,url){
  if(page.origin!==job.origin)return false;
  const path=page.pathname.replace(/\/+$/,'');
  const site=job.pathname.split('/job/')[0];
- return workdayPosting(url)===posting||path===job.pathname+'/apply/applyManually'||
+ return workdayEntry(url)===posting||
   [site+'/login',site+'/createAccount'].includes(path);
 }
 
@@ -32,7 +40,7 @@ export function chooseWorkdayAction(expected,phase,email){
  const matches=(el,label)=>[el.innerText,el.getAttribute('aria-label'),el.querySelector('h2,h3,h4,strong')?.innerText]
   .some(text=>clean(text)===label);
  const passwords=[...document.querySelectorAll('input[type="password"]')].filter(visible);
- const registration=passwords.length>=2||document.querySelector('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]');
+ const registration=passwords.length>=2||[...document.querySelectorAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="verifyPassword"]')].some(visible);
  if(registration){
   const area=passwords[0]?.closest('form,[role="dialog"]')||document;
   const inputs=[...area.querySelectorAll('input[type="email"],input[autocomplete="email"],input[data-automation-id="email"],input[data-automation-id="emailAddress"]')]
@@ -45,7 +53,16 @@ export function chooseWorkdayAction(expected,phase,email){
   return 'register';
  }
  if(phase==='creating')return 'waiting';
- if(passwords.length||phase==='manual'){
+ if(!passwords.length){
+  const emailOptions=controls.filter(el=>matches(el,'sign in with email')||matches(el,'sign in with e-mail'));
+  if(emailOptions.length){
+   // The chooser can stay visible while the email sign-in panel mounts.
+   if(phase==='email'||emailOptions.length!==1)return 'waiting';
+   emailOptions[0].click();
+   return 'email';
+  }
+ }
+ if(passwords.length||phase==='manual'||phase==='email'){
   // Never activate a form submit control, even when its text is identical.
   const links=controls.filter(el=>matches(el,'create account')&&
    (el.matches('a,[role="link"],[data-automation-id="createAccountLink"]')||
