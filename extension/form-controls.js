@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===7)return;
+ if(globalThis.einerControls?.version===8)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -36,6 +36,18 @@
   }
   return '';
  }
+ // Hosted questionnaires often have an opaque URL and a bare form.
+ // Require independent role and applicant signals before using saved data.
+ function applicantStep(form,scope,usable){
+  const heading=[...scope.querySelectorAll('h1,[role=heading][aria-level="1"]')].filter(visible);
+  if(heading.length!==1||!/\b(engineer|developer|designer|analyst|architect|manager|specialist|consultant|scientist|researcher|intern|director|lead)\b/i.test(text(heading[0])))return false;
+  if(![...form.querySelectorAll('button,input[type=submit]')].some(el=>visible(el)&&/^(next|continue|apply|submit application)$/i.test(clean(el.innerText||el.value))))return false;
+  const inputs=[...form.querySelectorAll('input')].filter(usable);
+  const named=el=>clean(contextLabel(el)||el.placeholder).replace(/\s*\*+$/,'').trim();
+  return inputs.some(el=>el.type==='email'&&/^(your )?e-?mail( address)?$/i.test(named(el)))&&
+   inputs.some(el=>el.type==='text'&&/^(your )?(full |first )?name$/i.test(named(el)))&&
+   inputs.some(el=>['url','text'].includes(el.type)&&/^(your )?(linkedin|github|portfolio)( profile)?( url| link)?$/i.test(named(el)));
+ }
  function region(custom,scope=document){
   if(!custom)return document;
   const route=location.pathname+location.hash.split('?')[0];
@@ -51,7 +63,7 @@
     /resume|résumé|\bcv\b|curriculum vitae/i.test(form.innerText||'');
    return (count>0||upload)&&!/newsletter|subscribe|sign.?in|log.?in|job.alert|search/i.test(hint)&&
     (/appl(?:y|ication)|candidate|careers?|resume|résumé/i.test(hint)||
-     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2||upload);
+     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2||upload||applicantStep(form,scope,usable));
   });
   if(forms.length)return forms.length===1?forms[0]:null;
   if(!application)return null;
@@ -173,5 +185,5 @@
  const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
   region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
  });
- globalThis.einerControls={version:7,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:8,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

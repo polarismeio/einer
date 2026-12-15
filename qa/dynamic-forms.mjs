@@ -78,7 +78,7 @@ try{
   const {fillRemaining}=await import('/form-assistant.js');
   const batches=[];
   const result=await fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,check:async()=>{},progress:()=>{},
-   profile:{id:'test',browserScoped:true,phoneCountryCode:'+1',phone:'5125550100',email:'candidate@example.test'},
+   profile:{id:'test',name:'Jane Test',location:'Seattle, WA, USA',linkedinUrl:'https://www.linkedin.com/in/example',github:'https://github.com/example',browserScoped:true,phoneCountryCode:'+1',phone:'5125550100',email:'candidate@example.test'},
    request:async(path,payload)=>{
     batches.push(payload);
     return {aiFields:payload.fields.length,items:payload.fields.map(f=>({id:f.id,values:[f.type==='email'?'$email':f.type==='tel'?'$phone':'Python']}))};
@@ -144,4 +144,28 @@ try{
  await page.evaluate(()=>{document.body.innerHTML='<form><input type=password><input type=email><button>Continue</button></form>';});
  await assert.rejects(runContact(),/Open one application form/);
  console.log('Hash routes, detached labels, local contact references and excluded fields passed.');
+ await page.goto('https://forms.example.test/r/opaque');
+ await page.evaluate(()=>{document.body.innerHTML=`
+  <form><h1>AI Engineer</h1>
+   <span id="fullname">Full name *</span><input required aria-labelledby="fullname">
+   <label>Email *<input required type=email></label>
+   <label>WhatsApp number (with country code) *<input type=tel required role=combobox autocomplete=tel></label>
+   <label>Country *<input required></label>
+   <label>Timezone *<input required placeholder="e.g. GMT+1"></label>
+   <label>LinkedIn<input type=url></label><label>GitHub<input type=url></label>
+   <button type=submit>Next</button></form>`;});
+ const hosted=await runContact();
+ assert.equal(hosted.continued,false);
+ assert.equal(hosted.batches.length,0);
+ const entries=await page.evaluate(()=>window.einerControls.scan(true,true));
+ assert.equal(entries.length,7);
+ assert.equal(entries.filter(f=>f.required).length,5);
+ assert.deepEqual(await page.locator('form input').evaluateAll(inputs=>inputs.map(el=>el.value)),[
+  'Jane Test','candidate@example.test','','United States','','https://www.linkedin.com/in/example','https://github.com/example'
+ ]);
+ await page.evaluate(()=>document.querySelector('h1').textContent='Newsletter');
+ assert.equal(await page.evaluate(()=>window.einerControls.scan(true,true)),null);
+ await page.evaluate(()=>{document.querySelector('h1').textContent='AI Engineer';document.body.append(document.querySelector('form').cloneNode(true));});
+ assert.equal(await page.evaluate(()=>window.einerControls.scan(true,true)),null);
+ console.log('Opaque application route, required fields, unrelated and ambiguous forms passed.');
 }finally{await browser.close();}
