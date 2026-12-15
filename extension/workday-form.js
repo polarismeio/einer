@@ -88,6 +88,14 @@
   if(token){try{await input('key',{key:name});return;}catch{token=null;}}
   for(const type of ['keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{key:name,code:name,keyCode:code,which:code,bubbles:true}));
  }
+ // Typing goes in short stretches so focus is checked between them; slips are
+ // only made in plain text boxes, never in masked or searching ones.
+ function typingChunks(value){
+  const rest=[...value],chunks=[];
+  while(rest.length){let size=Math.min(rest.length,12);const space=rest.slice(0,size).lastIndexOf(' ');if(rest.length>size&&space>4)size=space+1;chunks.push(rest.splice(0,size).join(''));}
+  return chunks;
+ }
+ const canSlip=el=>(el.tagName==='TEXTAREA'||el.matches('input:not([type]),input[type="text"],input[type="email"],input[type="url"],input[type="search"],input[type="password"]'))&&!el.getAttribute('aria-autocomplete')&&el.getAttribute('role')!=='combobox'&&!/^(numeric|tel|decimal)$/.test(el.inputMode);
  async function write(el,value){
   if(token){
    try{
@@ -95,9 +103,9 @@
     if(token&&document.activeElement===el){
      if(el.value){await input('key',{key:'SelectAll'});await input('key',{key:'Backspace'});}
      if(value.length>120||/[\r\n]/.test(value))await input('insert',{text:value});
-     else for(const text of value){
+     else for(const text of typingChunks(value)){
       if(document.activeElement!==el)throw Error('Focus moved.');
-      await input('character',{text});
+      await input('type',{text,slips:canSlip(el)});
      }
      if(el.value===value)return;
     }

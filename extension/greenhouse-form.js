@@ -269,7 +269,15 @@
     }
     return false;
   }
-  async function typeBrowser(el,value,request,version,paste=false) {
+  // Slips are only made in plain text boxes, never in masked or searching ones.
+  const canSlip=el=>(el.tagName==='TEXTAREA'||el.matches('input:not([type]),input[type="text"],input[type="email"],input[type="url"],input[type="search"],input[type="password"]'))&&!el.getAttribute('aria-autocomplete')&&el.getAttribute('role')!=='combobox'&&!/^(numeric|tel|decimal)$/.test(el.inputMode);
+  // Typing goes in short stretches, so focus and the retained value are checked between them.
+  function typingChunks(value) {
+   const rest=[...value],chunks=[];
+   while(rest.length){let size=Math.min(rest.length,12);const space=rest.slice(0,size).lastIndexOf(' ');if(rest.length>size&&space>4)size=space+1;chunks.push(rest.splice(0,size).join(''));}
+   return chunks;
+  }
+  async function typeBrowser(el,value,request,version,paste=false,slips=false) {
     const comparable=text=>el.type==='tel'?(/^[+0-9\s().-]*$/.test(text)?text.replace(/[^0-9+]/g,''):text):el.type==='number'?text.replace(/\.$/,''):text;
     const retained=expected=>comparable(el.value)===comparable(expected);
     if(document.activeElement!==el)return false;
@@ -278,9 +286,9 @@
     if(el.value!=='')return false;
     if(paste){await browserInput(request,version,'pasteLinkedIn',{text:value});await pause(100);return document.activeElement===el&&el.value===value;}
     let expected='';
-    for(const text of value) {
+    for(const text of typingChunks(value)) {
       if(document.activeElement!==el||!retained(expected)){operation++;return false;}
-      await browserInput(request,version,'character',{text});expected+=text;
+      await browserInput(request,version,'type',{text,slips:slips&&canSlip(el)});expected+=text;
       if(!retained(expected))return false;
     }
     return document.activeElement===el&&retained(value);
@@ -462,7 +470,7 @@
         if(el.maxLength>=0&&item.value.length>el.maxLength)continue;
         if(request.inputToken) {
           try {
-            if(!await clickControl(el,request,version)||!await typeBrowser(el,item.value,request,version,key==='linkedinUrl'))error='The page did not retain the typed value.';
+            if(!await clickControl(el,request,version)||!await typeBrowser(el,item.value,request,version,key==='linkedinUrl',true))error='The page did not retain the typed value.';
             else await browserInput(request,version,'key',{key:'Tab'});
           } catch(error) {
             // Only complete a prefix left by this exact attempt in an initially empty input.
