@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.version===2)return;
+ if(globalThis.einerJobDescription?.version===3)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -17,6 +17,58 @@
   if(location.protocol!=='https:'&&location.protocol!=='http:')throw Error('Open a job page first.');
   if(linked&&linked.url===location.href&&linked.path===parentPosting()&&matchesHeading(linked.job.title))return linked.job;
   return extract(document);
+ }
+ // Read a single rendered job column, never the surrounding account or form.
+ const ignored='form,[role=form],aside,nav,footer,[hidden],[inert],[aria-hidden=true],[contenteditable=true]';
+ const visible=node=>!node.closest(ignored)&&node.getClientRects().length&&getComputedStyle(node).visibility==='visible';
+ const ownCareers=()=>/^(?:www\.)?landoffer\.ai$/i.test(location.hostname)&&/^\/careers\/[^/]+\/?$/.test(location.pathname);
+ const clean=value=>(value||'').replace(/\s+/g,' ').trim();
+ function jobColumn(){
+  const scope=document.querySelector('main,[role=main]')||document.body;
+  const headings=[...scope.querySelectorAll('h2,h3,h4,[role=heading],strong,b,p,div,span')]
+   .filter(node=>!node.querySelector('h2,h3,h4,[role=heading],strong,b,p,div,span')&&
+    node.textContent.length<90&&visible(node));
+  const title=node=>clean(node.innerText).replace(/[’‘]/g,"'").replace(/[:.]+$/,'');
+  const duties=headings.filter(node=>/^(?:what you(?:'ll| will) do|(?:your |key |job )?responsibilities|the role)$/i.test(title(node)));
+  const requirements=headings.filter(node=>/^(?:what we(?:'re| are) looking for|(?:minimum |preferred |basic |job )?(?:requirements|qualifications)|what you(?:'ll| will) bring|who you are)$/i.test(title(node)));
+  if(duties.length!==1||!requirements.length)return '';
+  for(let box=duties[0].parentElement;box&&box!==document.body;box=box.parentElement){
+   if(!requirements.every(node=>box.contains(node)))continue;
+   if(box===scope||box.querySelector('form,input,textarea,select,[role=form],[contenteditable=true]'))break;
+   if(box.querySelectorAll('p,li').length<2)continue;
+   const copy=box.cloneNode(true);
+   const originals=box.querySelectorAll('*');
+   copy.querySelectorAll('*').forEach((node,i)=>{
+    if(!visible(originals[i])||node.matches('button,script,style,iframe,svg'))node.remove();
+   });
+   const content=text(copy);
+   if(content.length>=100&&!/applying as|signed in as|submit application|log out/i.test(content))return content;
+  }
+  return '';
+ }
+ function visibleMetadata(){
+  const scope=document.querySelector('main,[role=main]')||document.body;
+  const unique=selector=>{
+   const values=new Set([...scope.querySelectorAll(selector)].filter(visible).map(node=>clean(node.innerText)).filter(Boolean));
+   return values.size===1?[...values][0]:'';
+  };
+  let heading=unique('h1,[role=heading][aria-level="1"]');
+  if(ownCareers()&&(!heading||/^(?:careers|careers at landoffer|landoffer)$/i.test(heading))){
+   const slug=location.pathname.split('/')[2].replace(/-/g,' ');
+   const matches=[...scope.querySelectorAll('h2,h3,[role=heading]')].filter(el=>visible(el)&&clean(el.innerText).toLowerCase()===slug.toLowerCase());
+   if(matches.length===1)heading=clean(matches[0].innerText);
+   else if(clean(document.title).toLowerCase().startsWith(slug.toLowerCase()+' '))heading=clean(document.title).slice(0,slug.length);
+   else heading='';
+  }
+  const headingParts=heading.match(/^(.+?)\s+at\s+(.+)$/i);
+  const title=(headingParts?.[1]||heading).replace(/^apply (?:for|to)\s*:?\s*/i,'');
+  const tab=clean(document.title).replace(/^Job Application for /i,'');
+  let company=headingParts?.[2]||unique('[itemprop=hiringOrganization],[data-testid=company-name],.company-name');
+  if(!company&&title&&tab.toLowerCase().startsWith(title.toLowerCase()+' at '))
+   company=tab.slice(title.length+4).split(/\s+[|–—]\s+/)[0];
+  // Only LandOffer's own careers section. The /jobs board lists other employers.
+  if(!company&&ownCareers())company='LandOffer';
+  return {title,company};
  }
  function extract(root,path){
   const postings=[];
@@ -58,11 +110,16 @@
    if(salary?.currency==='USD'&&range?.unitText==='YEAR'&&Number.isFinite(range.minValue)&&Number.isFinite(range.maxValue)&&range.minValue>0&&range.minValue<=range.maxValue)
     description+='\nAnnual base salary: $'+range.minValue+' - $'+range.maxValue+' USD';
   }
+  if(description.length<100&&!path){
+   const column=jobColumn();
+   if(column){description=column;source='page:role-sections';}
+  }
   if(description.length<100)throw Error('Could not find a complete job description. Open the job details page and try again.');
   if(description.length>LIMIT)throw Error('The job description is too large to process safely. Nothing was sent.');
+  const fallback=!path&&(!posting?.title||!posting?.hiringOrganization)?visibleMetadata():{};
   const organization=posting?.hiringOrganization;
-  const company=(typeof organization==='string'?organization:typeof organization?.name==='string'?organization.name:greenhouse?document.title.match(/\bat\s+(.+?)\s*$/i)?.[1]||'':'').trim();
-  const title=(typeof posting?.title==='string'?posting.title:root.querySelector('h1')?.textContent||'').trim();
+  const company=(typeof organization==='string'?organization:typeof organization?.name==='string'?organization.name:greenhouse?document.title.match(/\bat\s+(.+?)\s*$/i)?.[1]||'':'').trim()||fallback.company;
+  const title=(typeof posting?.title==='string'?posting.title:fallback.title||(!path&&source==='page:role-sections'?'':root.querySelector('h1')?.textContent)||'').trim();
   if(!title||!company)throw Error('The job title or company could not be identified. Nothing was sent.');
   if(title.length>300||company.length>200)throw Error('Job metadata is unexpectedly long. Nothing was sent.');
   return {url:location.href,title,company,description,source};
@@ -100,5 +157,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={version:2,capture,loadApplication};
+ globalThis.einerJobDescription={version:3,capture,loadApplication};
 })();

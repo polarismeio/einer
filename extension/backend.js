@@ -1,3 +1,4 @@
+import { jobLink } from './job.js';
 import { connection, browserIdentity } from "./connection.js";
 
 export async function backendConnection(value) {
@@ -129,7 +130,7 @@ export async function removeRemoteProfile(profile) {
 export async function saveJob(url) {
   const config = await backendConnection();
   if (!config) throw new Error("Sign in to Astra in Settings to save jobs.");
-  const result = await request(config, "/jobs", JSON.stringify({ url }), "application/json");
+  const result = await request(config, "/jobs", JSON.stringify({ url:jobLink(url) }), "application/json");
   return result.message;
 }
 
@@ -137,7 +138,7 @@ export async function searchApplications(context, refresh = false) {
   const config = await backendConnection();
   if (!config) throw new Error("Sign in to Astra to see application history.");
   const result = await request(config, "/applications/search", JSON.stringify({
-    url: context.url, company: context.company || "", companyUrl: context.companyUrl || "", refresh,
+    url: jobLink(context.url), company: context.company || "", companyUrl: jobLink(context.companyUrl) || "", refresh,
   }), "application/json");
   if ((await backendConnection())?.token !== config.token) throw new Error("Your session changed. Sign in again.");
   return result;
@@ -191,7 +192,7 @@ export async function workdayLink(payload) {
 export async function notionJob(action,url) {
  if(!['status','add','remove'].includes(action))throw Error('Invalid job action.');
  const config=await backendConnection();if(!config)throw Error('Sign in to Astra in Settings.');
- const result=await request(config,action==='add'?'/jobs':'/jobs/'+action,JSON.stringify({url}),'application/json');
+ const result=await request(config,action==='add'?'/jobs':'/jobs/'+action,JSON.stringify({url:jobLink(url)}),'application/json');
  if((await backendConnection())?.token!==config.token)throw Error('Your session changed. Retry after signing in.');
  return result;
 }

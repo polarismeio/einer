@@ -1,3 +1,4 @@
+import {jobLink} from './job.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
 import {settledForm} from './form-progress.js';
@@ -274,7 +275,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     const confirmed=attached.result.status==='attached';
 
     // The local download is complete. An optional cache failure must not block attachment.
-    await localResume(identity.email,file.id,{...file,...download,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
+    await localResume(identity.email,file.id,{...file,...download,taskId:task.id,savedAt:Date.now(),jobUrl:jobLink(url)}).catch(()=>{});
     return (attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.');
    }
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
