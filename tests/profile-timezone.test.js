@@ -43,3 +43,13 @@ test('country uses explicit location or a unique offline match, independent of p
  assert.equal(answer({city:'San Francisco'}),null);
  assert.equal(answer({}),null);
 });
+
+test('work location timezone wording is answered locally and schedule questions stay separate',()=>{
+ const profile={location:'San Francisco Bay Area',city:'San Mateo'};
+ const geo=profileGeography(profile,rows);
+ for(const label of ['Which time zone do you work from?', 'What is your current timezone?', 'What time zone are you based in?', 'Time zone']){
+  assert.match(resolveField({label,type:'text',options:[]},profile,true,geo)[0],/^GMT-[78]$/);
+ }
+ assert.deepEqual(resolveField({label:'Which time zone do you work from?',type:'select',options:['America/Los_Angeles','Asia/Tokyo']},profile,false,geo),['America/Los_Angeles']);
+ assert.equal(resolveField({label:'Which time zone do you work from?',type:'text',options:[]},{},true),null);
+});

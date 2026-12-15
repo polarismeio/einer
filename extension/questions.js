@@ -1,3 +1,5 @@
+import {zoneLabel} from './profile-timezone.js';
+import {letterField,letterPrompt} from './letter.js';
 // Classification uses question labels only. Resolve saved answers locally.
 const byCode=new Map(Object.entries({
   AL:'alabama', AK:'alaska', AZ:'arizona', AR:'arkansas', CA:'california',
@@ -141,7 +143,8 @@ function privateDraft(label){
 }
 export function prompt(field){
  const label=field.label;
- if(field.coverLetter&&field.required&&/^cover letter$/i.test(label))return {label:'Write a short cover letter for this position based only on my saved work experience.',limit:200,characters:Math.min(4000,field.maxLength>0?field.maxLength:4000)};
+ if(zoneLabel.test(label.trim()))return null;
+ if(letterField(field))return letterPrompt(field);
  if(personTerm.test(personLabel(label))||label.length>500)return null;
  if((!field.required&&!field.draftOptional)||!field.freeText||label.length<5||privateDraft(label)||!(/\b(why|what|which|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
  if(/^(do|did|are|is|can|will|would|have|has|must) you\b/i.test(label)&&!/\b(explain|describe|elaborate)\b/i.test(label))return null;

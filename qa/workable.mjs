@@ -18,7 +18,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/drive/resume/choose-folder')return {url:'https://accounts.google.com/o/oauth2/v2/auth?allow_folder_selection=true'};
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
   if(path==='/applications/preferences')return {gender:'Man',orientation:'Decline',race:'East Asian',veteran:'No',disability:'No',sponsorship:'No',residencyState:'CA',hispanic:'No',gender:'Man',race:'East Asian'};
-  if(path==='/applications/questions'){globalThis.asked=JSON.parse(file).questions;return {answers:globalThis.asked.map((_,i)=>'Fixture answer '+i)};}
+  if(path==='/applications/questions'){globalThis.asked=JSON.parse(file).questions;return {answers:globalThis.asked.map((q,i)=>q.label.includes('cover letter')?'Letter '.repeat(110).trim():'Fixture answer '+i)};}
   if(path==='/applications/map-questions')return {keys:JSON.parse(file).labels.map(()=> 'manual')};
   if(path==='/applications/compensation')return {midpoint:250000};
   if(path==='/resume/tailor'){globalThis.posting=JSON.parse(file);globalThis.starts=(globalThis.starts||0)+1;return {id:'task',state:'complete'};}
@@ -183,7 +183,7 @@ try{
   assert.equal(await job.locator('input[type=file][data-ui^=CA_]').evaluate(el=>el.files.length),0);
  }else{
  assert.equal(await job.locator('fieldset input[type=radio]').first().isChecked(),true);
- assert.deepEqual(await job.locator('textarea[required]').evaluateAll(nodes=>nodes.map(n=>n.value)),['Fixture answer 0','Fixture answer 1','Fixture answer 2']);
+ assert.deepEqual(await job.locator('textarea[required]').evaluateAll(nodes=>nodes.map(n=>n.value)),['Letter '.repeat(110).trim(),'Fixture answer 1','Fixture answer 2']);
  }
  const historyRows=async()=>await job.locator('[data-ui=education] [data-ui=group],[data-ui=experience] [data-ui=group]').allTextContents();
  const expectedRows=rendered?[]:[replay?'Parsed University':'Example University|BS|CS','Engineer|Example Corp|Built services.','Developer|Earlier Corp|'];

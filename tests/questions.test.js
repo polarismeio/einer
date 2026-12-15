@@ -256,10 +256,16 @@ test('working in the US without sponsorship combines both profile answers',async
  }
 });
 
-test('cover letter drafting only applies to the designated required field',()=>{
+test('written cover letters use 100–150 words even for optional questions',()=>{
  const field={label:'Cover letter',required:true,freeText:true,maxLength:900};
- assert.equal(prompt(field),null);
- assert.equal(prompt({...field,coverLetter:true}).characters,900);
+ for(const label of ['Cover letter','Cover letter (optional)','Please enter your cover letter','Your cover letter *']){
+  const q=prompt({...field,label,required:false});
+  assert.equal(q.characters,900);
+  assert.equal(q.minimum,100);
+  assert.equal(q.limit,150);
+ }
+ assert.equal(prompt({...field,freeText:false,type:'file'}),null);
+ assert.equal(prompt({...field,label:'Cover letter URL'}),null);
 });
 
 test('technical email metrics can be drafted while contact requests remain private',()=>{
@@ -268,4 +274,8 @@ test('technical email metrics can be drafted while contact requests remain priva
   assert.ok(draft(label),label);
  for(const label of ['Where should we email you?', 'Share your email list and describe your approach.', 'How do you build an email list? Include your email address.'])
   assert.equal(draft(label),null,label);
+});
+
+test('timezone questions stay local even when required and free text',()=>{
+ assert.equal(prompt({label:'Which time zone do you work from?',required:true,freeText:true}),null);
 });

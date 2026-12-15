@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v33') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v34') return;
   const workable=globalThis.einerWorkable;
   const groups=workable||globalThis.einerAshby;
   const zoho=globalThis.einerZoho;
@@ -143,7 +143,7 @@
         !!el.closest('fieldset[aria-required=true],[role=group][aria-required=true]').querySelector('input[type=checkbox]:checked'):!!current.token.trim();
     const missing=required&&!el.disabled&&(!answered||!valid);
     const draftOptional=jazz&&el.tagName==='TEXTAREA'&&el.id.startsWith('resumator-questionnaire-');
-    return {coverLetter:!!workable&&el.name==="cover_letter"&&el.tagName==="TEXTAREA",required,missing,occupied,freeText,draftOptional,combobox:isCombo(el),choiceControl:choice||['radio','checkbox'].includes(el.type),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
+    return {placeholder:freeText?clean(el.placeholder).slice(0,180):"",required,missing,occupied,freeText,draftOptional,combobox:isCombo(el),choiceControl:choice||['radio','checkbox'].includes(el.type),maxLength:el.maxLength,question:!!own?.question,id,label:title.replace(/\*+\s*$/,''),kind:key,educationIndex:educationKinds.has(key)?indexOfEducation(el,key):0,
       automatic:automatic&&!unavailable,
       status:success?'filled':unavailable?'unavailable':!automatic&&occupied?'existing':!automatic?'manual':own?.error||(own?.token===current.token&&!valid)?'failed':occupied?'existing':'empty',
       owner:success?own.owner:'',filledValue:success?own.value:'',
@@ -837,5 +837,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v33'};
+  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v34'};
 })();

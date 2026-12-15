@@ -19,7 +19,11 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/resume/tailor'){globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
-   const {questions,description}=JSON.parse(file);
+   const {questions,description,resumeTaskId}=JSON.parse(file);
+   if(questions.some(q=>q.label.includes('cover letter'))){
+    if(!questions[0].label.includes('what you would build first')||resumeTaskId!=='task'||!description.includes('browser SDK')||questions[0].minimum!==100||questions[0].limit!==150)throw Error('Incorrect cover letter context');
+    return {answers:['SDK '.repeat(120).trim()]};
+   }
    if(!description||questions.some(q=>q.label.includes('*Required')))throw Error('Invalid questions');
    await new Promise(resolve=>setTimeout(resolve,350));
    return {answers:questions.map(q=>q.label.includes('project')?'I built translation checks.':'Draft for '+q.label)};
@@ -211,7 +215,8 @@ try{
  <form><label>First name<input></label><label>Last name<input></label>
  <div><span>Resume</span><div><button type="button" aria-label="Resume: Choose a file">Choose a file</button>
  <span>or drop it here</span><input hidden type="file" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true"></div></div>
- <label>Cover letter (optional)<textarea></textarea></label></form>`;
+ <label>Cover letter (optional)<textarea placeholder="Why this role, and what you would build first"></textarea></label>
+ <label>Which time zone do you work from?<input id=zone required type=text></label></form>`;
  const posting={'@type':'JobPosting',url:roleURL,title:'SDK Engineer',hiringOrganization:{name:'Example SDK'},description:'Develop a browser SDK. '.repeat(12)};
  await job.route('**/*',r=>{
   const url=r.request().url();
@@ -228,6 +233,7 @@ try{
  await until('Resume attached');
  assert.equal(await job.locator('input[type=file]').evaluate(el=>el.files[0].name),'Jane Test.pdf');
  assert.equal(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture.title),'SDK Engineer');
- assert.equal(await job.locator('textarea').inputValue(),'');
+ assert.equal(await job.locator('textarea').inputValue(),'SDK '.repeat(120).trim());
+ assert.match(await job.locator('#zone').inputValue(),/^GMT-[78]$/);
  console.log('Linked SDK posting, plain Apply for heading and labelled upload button passed.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

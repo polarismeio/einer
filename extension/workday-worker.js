@@ -109,7 +109,7 @@ async function tailoredFile(generation,profile,job,progress,owner,cacheKey){
   await localResume(owner,file.id,{...file,...metadata});
   await chrome.storage.local.set({[cacheKey]:file.id});
  }catch{/* A full local cache should not block this application. */}
- return file;
+ return {...file,...metadata};
 }
 
 async function loaded(tabId){
@@ -320,7 +320,7 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
   }
   if(/questions|screening/i.test(step)&&scan.fields.some(f=>!f.section&&!f.value&&!f.unavailable)){
    const [frame]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
-   const report=await fillRemaining({tabId,documentId:frame.documentId,url:frame.result,profile,job,
+   const report=await fillRemaining({tabId,documentId:frame.documentId,url:frame.result,profile,job,getResumeTask:async()=>(await prepare()).taskId,
     progress:message=>record(message,true),check:async()=>{
      if((await page(tabId,'scan')).step!==step||!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))
       throw Error('Workday changed steps. Check the current page.');

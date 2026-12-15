@@ -1,3 +1,4 @@
+export const zoneLabel=/^(?:(?:(?:what|which)(?: is|'s)? )?(?:your |the )?(?:current |primary |local |working )?time[ -]?zone(?: (?:do you (?:work|operate) (?:from|in)|are you (?:based |located |working )?in|you work (?:from|in)))?|(?:what|which) time[ -]?zone (?:do you live in|are you in))\??(?: \((?:required|optional|utc|gmt)\))?$/i;
 const key=s=>(s||'').normalize('NFD').replace(/\p{M}|\./gu,'').trim().toLowerCase();
 const regions=new Intl.DisplayNames(['en'],{type:'region'});
 let index;
@@ -51,8 +52,18 @@ export function zoneAnswer(zone,field,now=new Date()){
  }catch{return null;}
  const utc=offset.replace('GMT','UTC');
  if(field.options.length){
-  const exact=field.options.filter(o=>[zone,offset,utc].includes(o));
-  return exact.length===1?exact:null;
+  const named=style=>new Intl.DateTimeFormat('en-US',{timeZone:zone,timeZoneName:style}).formatToParts(now).find(p=>p.type==='timeZoneName')?.value;
+  const normalize=s=>s.toLowerCase().replace(/_/g,' ').trim();
+  const generic=named('longGeneric');
+  const abbr=named('shortGeneric');
+  const exact=[zone,generic,abbr,named('short'),named('long'),offset,utc].filter(Boolean).map(normalize);
+  const hits=field.options.filter(o=>exact.includes(normalize(o)));
+  if(hits.length)return hits.length===1?hits:null;
+  const choices=field.options.filter(option=>{
+   const label=normalize(option).replace(/^\(?(?:utc|gmt)[+-]\d{1,2}(?::\d\d)?\)?\s*/,'').replace(/\s*\([a-z]{2,5}\)$/,'');
+   return label===normalize(zone)||label===normalize(generic);
+  });
+  return choices.length===1?choices:null;
  }
  if(field.type!=='text')return null;
  return [/iana|continent\/city/i.test(field.placeholder)?zone:/utc/i.test(field.placeholder)?utc:offset];
