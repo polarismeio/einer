@@ -7,8 +7,8 @@ import {cachedProfiles} from './store.js';
 import {applicationRequest,requireAccess,resumeRequest,tailoringRequest,workdayLink} from './backend.js';
 import {screeningFallback,screeningKey} from './workday-screening.js';
 import {answersFor,category,mapQuestions} from './questions.js';
-import {localResume,waitForDownload,workdayResumeKey} from './local-resume.js';
-import {safeName,checkTailoredFile} from './tailored-file.js';
+import {localResume,downloadResume,workdayResumeKey} from './local-resume.js';
+import {checkTailoredFile} from './tailored-file.js';
 import {sameWorkdayJob,workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
 import {languageKey,languageRow,disabilityChoice,educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
@@ -102,10 +102,7 @@ async function tailoredFile(generation,profile,job,progress,owner,cacheKey){
  // A local copy is a convenience; attaching does not depend on it.
  try{
   if(await chrome.permissions.contains({permissions:['downloads']})){
-   const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+task.id.slice(0,12);
-   const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+file.name,saveAs:false,conflictAction:'uniquify'});
-   const downloaded=await waitForDownload(downloadId);
-   Object.assign(metadata,{downloadId,downloadPath:downloaded.filename});
+   Object.assign(metadata,await downloadResume(profile,file));
   }
  }catch{/* The extension can still save the PDF when Downloads is unavailable. */}
  try{

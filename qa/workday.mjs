@@ -1,6 +1,6 @@
 // Offline end-to-end run of the Workday flow against a fixture. No account or network requests.
 const {chromium}=await import(process.env.EINER_PLAYWRIGHT_MODULE||'playwright');
-import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
@@ -214,10 +214,16 @@ function fixture(){
  if(location.pathname.endsWith('/login'))document.body.innerHTML='<div data-automation-id="progressBar"></div><button>Sign in with Google</button><button id="email">Sign in with Email</button>';
 }
 
+// Use Chrome's native filename handling rather than Playwright's random download IDs.
+await mkdir(temp+'/browser/Default',{recursive:true});
+await mkdir(temp+'/downloads',{recursive:true});
+await writeFile(temp+'/browser/Default/Preferences',JSON.stringify({download:{default_directory:temp+'/downloads',prompt_for_download:false}}));
 const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:!process.env.EINER_HEADED,downloadsPath:temp+'/downloads',args:['--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
 async function run(){
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
+ const protocol=await c.newCDPSession(job);
+ await protocol.send('Browser.setDownloadBehavior',{behavior:'default'});
  const origin='https://dentsuaegis.wd3.myworkdayjobs.com';
  const url=origin+'/en-US/dan_global/job/Barcelona/Software-Developer_R1138518-1?q=software';
  const posting=JSON.stringify({'@type':'JobPosting',title:'Software Developer',hiringOrganization:{name:'Dentsu'},description:'Build and maintain web services for our clients. '.repeat(5)});
@@ -420,6 +426,7 @@ async function run(){
   await job.waitForFunction(()=>window.events.length>0,null,{timeout:30000});
   assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
   assert.equal(await worker.evaluate(async()=>(await chrome.downloads.search({}))[0]?.state),'complete');
+  assert.match((await worker.evaluate(async()=>(await chrome.downloads.search({}))[0].filename)).replaceAll('\\','/'),/\/Einer\/Test Candidate\/Test Candidate(?: \(\d+\))?\.pdf$/);
   if(process.env.EINER_AFTER_IMPORT){
    await job.waitForFunction(()=>window.created,null,{timeout:75000});
    assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);

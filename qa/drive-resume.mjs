@@ -1,6 +1,6 @@
 // Template selection and failed tailoring must never attach a baseline/incorrect resume.
 const {chromium}=await import(process.env.EINER_PLAYWRIGHT_MODULE||'playwright');
-import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
@@ -14,6 +14,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
+  if(path==='/drive/resume/download')return {id:'baseline',name:'Resume.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/drive/resume/choose-folder')return {url:'https://accounts.google.com/o/oauth2/v2/auth?allow_folder_selection=true'};
   if(path==='/drive/resume')return {connected:true,file:{id:'template',name:'template.docs',mimeType:'application/vnd.google-apps.document'}};
   if(path==='/resume/tailor'){if(!JSON.parse(file).legacyProfile)throw Error('Expected original profile');globalThis.starts=(globalThis.starts||0)+1;if(globalThis.mode==='hold')await new Promise(resolve=>globalThis.releaseResume=resolve);if(globalThis.mode==='delay')await new Promise(r=>setTimeout(r,2000));return {id:globalThis.second?'task2':'task',state:['invalid','success'].includes(globalThis.mode)?'complete':'failed',message:'Fixture generation failure'};}
@@ -23,11 +24,18 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   throw Error('Unexpected fixture API '+path);
  }
  let response;`));
+// Use Chrome's native filename handling rather than Playwright's random download IDs.
+await mkdir(temp+'/browser/Default',{recursive:true});
+await mkdir(temp+'/downloads',{recursive:true});
+await writeFile(temp+'/browser/Default/Preferences',JSON.stringify({download:{default_directory:temp+'/downloads',prompt_for_download:false}}));
 const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Engineer at Example</title><h1>Engineer at Example</h1><div class="job__description">Build Python APIs with FastAPI and MongoDB. Work with a team of engineers on reliable services and maintain production infrastructure on AWS.</div><form id="application-form"><label>First name<input id="first_name"></label><label for="resume">Resume/CV</label><input id="resume" type="file"><label for="cover">Cover letter</label><input id="cover" type="file"><button>Submit</button></form>'}));
- const job=await c.newPage();await job.goto('https://job-boards.greenhouse.io/example/jobs/1');
+ const job=await c.newPage();
+ const protocol=await c.newCDPSession(job);
+ await protocol.send('Browser.setDownloadBehavior',{behavior:'default'});
+ await job.goto('https://job-boards.greenhouse.io/example/jobs/1');
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.locator('#settings-tab').click();await ui.waitForFunction(()=>document.querySelector('#resume-file').textContent==='template.docs');
@@ -106,6 +114,7 @@ try{
  assert.deepEqual(await job.locator('#resume').evaluate(async el=>[el.files[0].name,await el.files[0].text()]),['Jane.pdf','%PDF-second!']);
  const downloads=await worker.evaluate(()=>chrome.downloads.search({}));
  assert.equal(downloads.length,2);
+ for(const item of downloads)assert.match(item.filename.replaceAll('\\','/'),/\/Einer\/Jane\/Jane(?: \(\d+\))?\.pdf$/);
  assert.equal(new Set(downloads.map(item=>item.filename)).size,2);
  assert.deepEqual((await Promise.all(downloads.map(async item=>(await readFile(item.filename)).toString()))).sort(),['%PDF-fixture','%PDF-second!']);
  await job.locator('#resume').setInputFiles([]);
@@ -116,6 +125,11 @@ try{
  await worker.evaluate(()=>globalThis.resumeDownload());
  assert.match((await changing).error,/Job posting changed/);
  assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);
+ const direct=await ui.evaluate(()=>chrome.runtime.sendMessage({type:'einer-resume-save',profileId:'jane',fileId:'baseline'}));
+ assert(direct.ok,direct.error);
+ const baseline=await worker.evaluate(async()=>(await chrome.downloads.search({})).find(item=>item.filename.endsWith('Resume.pdf')));
+ assert.match(baseline.filename.replaceAll('\\','/'),/\/Einer\/Jane\/Resume\.pdf$/);
+ console.log('PASS: direct Drive save uses the same profile folder.');
  console.log('PASS: posting edits at the same URL stop attachment.');
  console.log('PASS: separate same-name downloads, correct attached bytes for each job, wrong profile blocked.');
  console.log('PASS: generated PDF downloaded and confirmed by the Greenhouse widget.');
