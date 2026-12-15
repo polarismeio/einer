@@ -47,8 +47,18 @@ function chronologicalHistory(profile,limit){
  ].filter(Boolean).join('\n')).join('\n\n');
  return value.length<=limit?value:null;
 }
+// Apply can accept a standalone applicant privacy notice. Never infer
+// permission for unrelated uses of the application or a bundled agreement.
+function applicationPrivacy(field,label){
+ if(field.type!=='checkbox'||field.options.length!==1||normalize(field.options[0])!==label)return false;
+ const context=[label,field.section,field.help].join(' ');
+ if(/marketing|newsletter|subscribe|advertis|promot|alerts?|talent (?:pool|community)|future|other (?:roles?|positions?)|third.part|share (?:my|your)|terms|cookies?|sms|certify|optional|\bnot\b|opt.out/i.test(context))return false;
+ if(/^(?:i )?(?:agree to|accept|acknowledge) (?:the |your |our )?(?:(?:candidate|applicant|recruitment) )?privacy (?:policy|notice|statement)$/.test(label))return true;
+ return /^i agree that [\p{L}\p{N} .’'-]{1,65} (?:stores?|processes?|uses?) my application for (?:its |the )?(?:hiring|recruitment) (?:in the way that the privacy notice describes|as described in (?:the |its )?privacy (?:policy|notice))$/u.test(label);
+}
 export function resolveField(field,profile,custom,geography={}){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
+ if(applicationPrivacy(field,label))return field.options;
  if(zoneLabel.test(label))return zoneAnswer(geography.zone,field);
  if(/\bwhatsapp\b/i.test(label)){
   if(!custom||!['tel','text'].includes(field.type)||field.options.length||

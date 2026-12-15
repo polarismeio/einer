@@ -165,7 +165,7 @@ try{
  assert.deepEqual(values.slice(0,2),['Seattle, WA, United States','https://www.linkedin.com/in/einer-test-example/']);
  assert.equal(values.slice(2,5).filter(v=>v.startsWith('Draft for')).length,3);
  assert.deepEqual(values.slice(5,8),['Jane','Test','jane@example.test']);
- assert.equal(await job.locator('form input[type=checkbox]:checked').count(),0);
+ if(!process.env.EINER_FORM_HTML)assert.equal(await job.locator('form input[type=checkbox]:checked').count(),1);
  console.log('Plan before fill, saved fields, written answers and delayed upload preview passed');
  // Separate job page, anonymous picker and a standalone label with a sibling button.
  const replay=process.env.EINER_LINKED_HTML;
@@ -213,10 +213,12 @@ try{
  const roleURL='https://careers.example.test/careers/sdk-engineer';
  const form=`<a href="/careers/sdk-engineer">SDK Engineer</a><h1>Apply for SDK Engineer</h1>
  <form><label>First name<input></label><label>Last name<input></label>
- <div><span>Resume</span><div><button type="button" aria-label="Resume: Choose a file">Choose a file</button>
+ <div><span id="application-resume-label">Resume</span><div><button type="button" aria-label="Resume: Choose a file">Choose a file</button>
  <span>or drop it here</span><input hidden type="file" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true"></div></div>
  <label>Cover letter (optional)<textarea placeholder="Why this role, and what you would build first"></textarea></label>
- <label>Which time zone do you work from?<input id=zone required type=text></label></form>`;
+ <label>Which time zone do you work from?<input id=zone required type=text></label>
+ <label><input id=consent type=checkbox style="opacity:0"><span>I agree that Example SDK stores my application for its hiring in the way that the <a href="/privacy">privacy notice</a> describes.</span></label>
+ <label><input id=marketing type=checkbox>I agree to the privacy policy and marketing emails</label></form>`;
  const posting={'@type':'JobPosting',url:roleURL,title:'SDK Engineer',hiringOrganization:{name:'Example SDK'},description:'Develop a browser SDK. '.repeat(12)};
  await job.route('**/*',r=>{
   const url=r.request().url();
@@ -226,14 +228,28 @@ try{
  await job.goto(roleURL+'/apply');
  await job.evaluate(()=>{
   const file=document.querySelector('input[type=file]');
-  file.onchange=()=>{file.previousElementSibling.textContent=file.files[0].name;};
+  file.onchange=()=>{
+   const name=file.files[0].name,box=file.parentElement;
+   file.value='';
+   box.replaceChildren(file);
+   box.insertAdjacentHTML('afterbegin','<p role=status>Uploading '+name+'</p>');
+   setTimeout(()=>box.firstChild.outerHTML='<div><p>'+name+' <span>42 KB</span></p><button type=button>Replace</button><button type=button>Remove</button></div>',900);
+  };
  });
  await until('On a company application form');
  await apply();
  await until('Resume attached');
- assert.equal(await job.locator('input[type=file]').evaluate(el=>el.files[0].name),'Jane Test.pdf');
+ assert(await job.locator('#consent').isChecked());
+ assert(!await job.locator('#marketing').isChecked());
+ assert.equal(await job.locator('form p').innerText(),'Jane Test.pdf 42 KB');
+ const checks=await ui.evaluate(()=>[...chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelectorAll('#form-fields .field-state')].map(el=>el.textContent));
+ assert.deepEqual(checks,['✓','✓','✓','✓','✓','Needs review','✓']);
  assert.equal(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture.title),'SDK Engineer');
  assert.equal(await job.locator('textarea').inputValue(),'SDK '.repeat(120).trim());
  assert.match(await job.locator('#zone').inputValue(),/^GMT-[78]$/);
+ const rescan=await worker.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},
+  func:()=>globalThis.einerControls.resumeScan()}))[0].result,tabId);
+ assert.equal(rescan.fields.length,1);
+ assert(rescan.attached&&!rescan.fields[0].ready);
  console.log('Linked SDK posting, plain Apply for heading and labelled upload button passed.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

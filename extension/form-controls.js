@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===10)return;
+ if(globalThis.einerControls?.version===11)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -20,7 +20,7 @@
   if(visible(el))return true;
   if(!el.matches('input[type=checkbox],input[type=radio]')||el.closest('[hidden],[inert],[aria-hidden=true]'))return false;
   const group=el.closest('fieldset,[role=group],[role=radiogroup]');
-  return !!group&&visible(group)&&[...el.labels].some(item=>group.contains(item)&&visible(item)&&text(item));
+  return [...el.labels].some(item=>(group?group.contains(item):el.type==='checkbox')&&visible(item)&&text(item));
  }
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const placeholder=s=>/^(?:[-–— ]*|(?:please )?(?:select|choose)(?: (?:one|an? option))?[. …-]*)$/i.test(clean(s));
@@ -144,9 +144,10 @@
     clean(el.name||el.id||(['tel','email'].includes(type)?type:'')).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ');
    const title=rawTitle.replace(/(?:\s*\*+\s*(?:required)?|\s*\(required\))\s*$/i,'').trim();
    if(!title||title.length>500)continue;
+   if(!custom&&type==='checkbox'&&/privacy/i.test(title)&&!region(true)?.contains(el))continue;
    const choices=check?members:el.tagName==='SELECT'?[...el.options].filter(o=>!o.matches(':disabled')&&o.value&&!placeholder(o.text)):
     el.list?[...el.list.options]:[];
-   const options=choices.map(o=>check?label(o):clean(o.text||o.value));
+   const options=choices.map(o=>check?(label(o)||(members.length===1?title:'')):clean(o.text||o.value));
    if(options.length>100||options.some(o=>!o||o.length>180)||new Set(options).size!==options.length)continue;
    if(!ids.has(el))ids.set(el,'f'+ ++serial);
    const phone=el.closest('.iti,.intl-tel-input,[data-phone-input]');
@@ -176,7 +177,8 @@
   let verify;
   if(check){
    for(const node of selected){
-    if(!node||!visibleControl(node)||node.checked||node.disabled||label(node)!==info.options[choices.indexOf(node)])return false;
+    if(!node||!visibleControl(node)||node.checked||node.disabled||
+       (label(node)||(choices.length===1?info.label:''))!==info.options[choices.indexOf(node)])return false;
     node.click();
    }
    verify=()=>selected.every(node=>node.checked&&node.isConnected);
@@ -218,5 +220,5 @@
  const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
   region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
  });
- globalThis.einerControls={version:10,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:11,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

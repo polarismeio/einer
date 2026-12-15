@@ -23,3 +23,15 @@ test('accessible required markers preserve applicant identity and privacy choice
  assert.deepEqual(answer('Please share a link to your Github, Portfolio, LinkedIn or similar'),[profile.linkedinUrl]);
  assert.equal(answer('I agree to the privacy policy'),null);
 });
+
+test('only standalone application privacy checkboxes are selected',()=>{
+ const checkbox=(label,help='',options=[label])=>resolveField({label,help,section:'',type:'checkbox',options},profile,true);
+ for(const label of ['I agree to the privacy policy','I accept the candidate privacy notice.',
+  'I agree that Example Co. stores my application for its hiring in the way that the privacy notice describes.']){
+  assert.deepEqual(checkbox(label),[label]);
+  assert.equal(checkbox(label,'Receive future job alerts'),null);
+  assert.equal(checkbox(label,'',[label,'Subscribe']),null);
+ }
+ for(const label of ['I agree to the privacy policy and terms','I agree to marketing under the privacy policy',
+  'I do not accept the privacy notice','I certify that I have read the privacy policy'])assert.equal(checkbox(label),null);
+});
