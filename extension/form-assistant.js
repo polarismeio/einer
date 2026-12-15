@@ -9,7 +9,7 @@ const aliases=new Map(Object.entries({
  'linkedin url':'linkedinUrl',github:'github','github url':'github',website:'website',city:'city',location:'location',
  'current city':'city','zip code':'postalCode','postal code':'postalCode','street address':'addressLine',
  'school or university':'institution','university':'institution','school':'institution','degree':'degree',
- 'field of study':'discipline','major':'discipline','gpa':'gpa','country of residence':'countryName',
+ 'field of study':'discipline','major':'discipline','gpa':'gpa','country':'countryName','country of residence':'countryName',
  'state / province':'stateProvince','state or province':'stateProvince','address line 1':'addressLine',
  'work arrangement':'workArrangement','preferred work arrangement':'workArrangement',
  'english proficiency':'englishLevel',language:'language','reading proficiency':'languageRead',
@@ -35,6 +35,8 @@ function contactValue(field,profile,key){
 }
 export function resolveField(field,profile,custom){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
+ // These require explicit personal details. Do not ask a model to guess them.
+ if(/\bwhatsapp\b|^(?:your )?time ?zone$/i.test(label))return null;
  const contact=contactKind(label);
  if(contact)return custom?contactValue(field,profile,contact):null;
  const kind=aliases.get(label);
