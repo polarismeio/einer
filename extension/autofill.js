@@ -1,3 +1,4 @@
+import {chooseApplication,checkEmbedding,readParent} from './embedded.js';
 import {generateResume} from './manual-resume.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
@@ -25,7 +26,7 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let hasPicker=false,customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
+  let childForm=null,hasPicker=false,customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
@@ -38,17 +39,21 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if(filling||submitting||workdayBusy||scanning||!selected()||!hasAccess())return;
     const key=answerKey(field),tabId=getTabId(),version=generation,profile=selected(),top=currentUrl;
     const documentId=field.snapshot?.documentId||field.documentId||customDocument;
-    const url=field.snapshot?.result.url||top;
+    const child=custom&&childForm?.documentId===documentId?childForm:null;
+    const url=field.snapshot?.result.url||child?.url||top;
+    let job;
     const current=()=>version===generation&&hasAccess()&&getTabId()===tabId&&currentUrl===top&&selected()?.id===profile.id;
     const check=async()=>{
       const tab=await chrome.tabs.get(tabId);
+      if(child)await checkEmbedding(tabId,child,job);
       if(!current()||!tab.active||tab.url!==top)throw Error('Application changed. Scan again.');
     };
     answering=true;filling=true;$('fill-profile').disabled=true;
     answers.set(key,{busy:true});render(true);
     try{
       await requireAccess();
-      const result=await fillRemaining({tabId,url,documentId,profile,custom,single:field.retry,check,progress:()=>{},
+      if(child)job=await readParent(tabId,child);
+      const result=await fillRemaining({tabId,url,documentId,profile,custom,job,parentJob:!!child,single:field.retry,check,progress:()=>{},
         getResumeTask:()=>custom?resumeTaskId:undefined});
       await check();
       const error=result.confirmed?'':result.draft?'The page did not accept this answer. Review it below.':
@@ -72,7 +77,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function reset() {
     $('resume-status').textContent='';$('generate-resume').disabled=true;
-    clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
+    childForm=null;clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -198,7 +203,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(choice!==prior||previous!==JSON.stringify(selected())){signature='';$('resume-status').textContent='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){childForm=null;$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -211,6 +216,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         workdayBusy=!!live?.running;
       }
       if(workday){
+        childForm=null;
         $('enable-form').hidden=true;
         $('form-status').textContent=state?.busy&&!workdayBusy?'Interrupted. Press Apply to check the page and continue.':state?.status||workdayStatus||'Apply prepares your résumé, selects Autofill with Resume and stops at Review.';
         $('submit-status').textContent='';
@@ -236,14 +242,23 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
             if(!f.occupied)f.retry=targets.get(form.elementFor(f.id));
           }
         }
-        const checked=watching.length&&window===window.top?globalThis.einerControls.scan(true,true)
+        const checked=watching.length?globalThis.einerControls.scan(true,true)
           ?.filter(f=>watching.includes(f.id)).map(({id,occupied,valid,matches})=>({id,occupied,valid,matches})):undefined;
-        return {...result,checked,hasPicker:window===window.top&&!!globalThis.einerControls?.resumeScan().fields.length};
+        const directChild=window!==top&&parent===top;
+        const controls=globalThis.einerControls;
+        const applicationFrames=window===top&&!result?.supported?controls.applicationFrames():[];
+        const inspect=directChild||applicationFrames.length;
+        const inventory=inspect?controls.scan(true,true):null;
+        const hasPicker=(window===top||directChild)&&!!controls.resumeScan().fields.length;
+        return {...result,checked,hasPicker,directChild,applicationFrames,
+          applicationControls:!!inventory&&(hasPicker||inventory.some(f=>/^(?:first name|last name|full name|e-?mail|phone)$/i.test(f.label)))};
       }});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
       const key=url=>{const parsed=new URL(url);parsed.hash='';return parsed.href;};
-      if(customDocument&&customDocument!==results.find(s=>s.frameId===0)?.documentId){
+      const topResult=results.find(s=>s.frameId===0);
+      const candidate=topResult?.result?.applicationControls?null:chooseApplication(results);
+      if(customDocument&&customDocument!==(candidate?.documentId||topResult?.documentId)){
         clearAnswers();customFields=[];customStatus='';customDocument='';
       }
       const checked=results.find(s=>s.documentId===customDocument)?.result.checked;
@@ -255,7 +270,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(live?.occupied)delete field.retry;
         customStatus='The page changed. Review your answers.';
       }
-      hasPicker=results.some(s=>s.result?.hasPicker);
+      hasPicker=topResult?.result?.hasPicker;
       const reachable=new Set(results.filter(s=>s.frameId===0));
       let changed=true;
       while(changed){changed=false;for(const parent of reachable)for(const child of results){
@@ -264,10 +279,18 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       snapshots=[...reachable].filter(s=>s.result?.supported&&(s.result.fields.length||s.frameId===0&&s.result.applicationUrl));
       const embedded=[...reachable].flatMap(s=>s.result?.frames||[]);
       permissions=[...new Set(embedded.map(url=>new URL(url).origin+'/*'))];
+      childForm=!snapshots.length&&!permissions.length?candidate:null;
+      if(childForm?.documentId)hasPicker=childForm.hasPicker;
+      if(childForm?.origin&&!childForm.documentId)permissions=[childForm.origin+'/*'];
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
+      $('enable-form').textContent=childForm?.origin?'Allow '+new URL(childForm.origin).hostname:'Enable embedded Greenhouse form';
       $('form-status').textContent=snapshots[0]?.result.applicationUrl?'Apply opens the application and fills it for review.':rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':customStatus||'On a company application form, Apply fills saved answers and checks remaining professional questions with AI. Review and submit on the site.';
+      if(childForm){
+        $('form-status').textContent=childForm.error||(!permitted?'Allow access to the embedded application to fill it.':
+          !childForm.documentId?'Waiting for the application to load…':customStatus||'Apply fills the embedded form on '+new URL(childForm.url).hostname+'.');
+      }
       const lastInput=(await chrome.storage.session.get('input-result:'+tab.id))['input-result:'+tab.id];
       if(version===generation&&hasAccess()&&lastInput&&snapshots.some(snapshot=>snapshot.documentId===lastInput.documentId))$('form-status').textContent=lastInput.status==='complete'||lastInput.message?.startsWith('Filled available fields.')?'':lastInput.message;
       const tailored=(await chrome.storage.session.get('tailor-result:'+tab.id))['tailor-result:'+tab.id];
@@ -340,6 +363,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   };
   $('apply').onclick=async()=>{
     if(filling||scanning||!hasAccess())return;
+    if(childForm&&!childForm.documentId){
+      if(!$('enable-form').hidden)await $('enable-form').onclick();
+      return;
+    }
     if(workday){
       const version=generation;
       await chrome.permissions.request({permissions:['downloads']}).catch(()=>false);
@@ -358,25 +385,35 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       return;
     }
+    const expectedChild=childForm;
     const permission=snapshots.length||hasPicker?chrome.permissions.request({permissions:['downloads']}):Promise.resolve(false);
     onApply();
     const downloadAllowed=await permission.catch(()=>false)||await chrome.permissions.contains({permissions:['downloads']});
     await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
+    if(expectedChild?.documentId!==childForm?.documentId||expectedChild?.parentId!==childForm?.parentId||
+       expectedChild?.url!==childForm?.url||childForm&&!childForm.documentId){
+      $('form-status').textContent='Application changed. Check the page and press Apply again.';return;
+    }
     if(!snapshots.length&&!permissions.length&&currentUrl.startsWith('https://')){
-      const tabId=getTabId(),url=currentUrl,profile=selected(),version=generation;
+      const child=childForm,topUrl=currentUrl;
+      const tabId=getTabId(),url=child?.url||topUrl,profile=selected(),version=generation;
+      let job;
       filling=true;updateButton();$('fill-profile').disabled=true;
       const progress=message=>{$('form-status').textContent=message;};
       try{
         await requireAccess();
         const check=async()=>{
           const tab=await chrome.tabs.get(tabId);
-          if(version!==generation||!hasAccess()||!tab.active||tab.url!==url||getTabId()!==tabId||selected()?.id!==profile.id)
+          if(version!==generation||!hasAccess()||!tab.active||tab.url!==topUrl||getTabId()!==tabId||selected()?.id!==profile.id)
             throw Error('Application or profile changed. Press Apply again.');
+          if(child)await checkEmbedding(tabId,child,job);
         };
         await check();
-        const [frame]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
+        if(child)job=await readParent(tabId,child,progress);
+        const target=child?{tabId,documentIds:[child.documentId]}:{tabId,frameIds:[0]};
+        const [frame]=await chrome.scripting.executeScript({target,func:()=>location.href});
         if(frame.result!==url)throw Error('Reopen the application.');
         let resumeRows=[];
         const onFields=fields=>{
@@ -396,7 +433,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
           preparing=tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
             .then(task=>({task,posting,id}),error=>({error}));
         };
-        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields,prepareResume,
+        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,job,parentJob:!!child,profile,check,progress,onFields,prepareResume,
           getResumeTask:async()=>{
             const id=await letterTask(preparing,tailoringRequest,check,progress);
             await check();resumeTaskId=id;return id;
@@ -426,7 +463,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
               if(prepared?.error)throw prepared.error;
               await check();
               const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',customResume:true,prepared,
-                tabId,url,topUrl:url,frameId:0,documentId:frame.documentId,profileId:profile.id,downloadAllowed,
+                tabId,url,topUrl,frameId:frame.frameId,parentId:child?.parentId,documentId:frame.documentId,profileId:profile.id,downloadAllowed,
                 request:{documentKey:resume.result.documentKey,id:field.id}});
               if(!result?.ok)throw Error(result?.error||'Check the résumé upload.');
               await check();
