@@ -78,3 +78,52 @@ test('a Workday session allows Enter and pasted text, survives a route change an
  tab.url='https://example.com/';
  await assert.rejects(()=>context.api.startWorkday(2));
 });
+
+test('browser input types overlapping keys, releases them on failure, and clicks with a small press drift',async()=>{
+ let listener;
+ const events=()=>({addListener(){}}),commands=[];
+ const tab={id:3,active:true,url:'https://example.wd3.myworkdayjobs.com/en-US/site/login'};
+ const chrome={runtime:{getURL:path=>'chrome-extension://test/'+path,onMessage:{addListener(fn){listener=fn}}},
+ tabs:{get:async()=>tab,onRemoved:events(),onUpdated:events(),onActivated:events()},
+ scripting:{executeScript:async()=>[{documentId:'doc',result:tab.url}]},
+ debugger:{attach:async()=>{},detach:async()=>{},sendCommand:async(_,method,params)=>commands.push({method,params}),onDetach:events()}};
+ const source=(await readFile('extension/browser-input.js','utf8')).replace("import {requireAccess} from './backend.js';",'const requireAccess=async()=>{};').replace("import {InputRhythm,keyDescriptor} from './input-rhythm.js';",'').replace('export function','function').replace(/^export \{.*\};$/gm,'')+';globalThis.api={startWorkday};';
+ const context={InputRhythm,keyDescriptor,performance,chrome,URL,crypto:webcrypto,setTimeout,clearTimeout};
+ vm.runInNewContext(source,context);
+ const {token}=await context.api.startWorkday(3);
+ const page={url:tab.url,tab:{id:3},frameId:0,documentId:'doc'};
+ const call=message=>new Promise(resolve=>listener({type:'einer-input',token,...message},page,resolve));
+ try {
+ assert.equal((await call({action:'type',text:''})).ok,false);assert.equal((await call({action:'type',text:'a\nb'})).ok,false);assert.equal((await call({action:'type',text:'x'.repeat(81)})).ok,false);
+ assert.equal(commands.length,0);
+ // Typing: keys go down in text order and every key that went down comes up.
+ assert((await call({action:'type',text:'Ada Lovelace',slips:false})).ok);
+ const keys=commands.filter(c=>c.method==='Input.dispatchKeyEvent').map(c=>c.params);
+ assert.equal(keys.filter(k=>k.text).map(k=>k.text).join(''),'Ada Lovelace');
+ const down=new Set();for(const k of keys){if(k.type==='keyUp')assert(down.delete(k.code),'released a key that was not down');else down.add(k.code);}
+ assert.equal(down.size,0);
+ // A failure in the middle of typing still releases everything that is held.
+ commands.length=0;
+ const failing=call({action:'type',text:'hello there world'});setTimeout(()=>{tab.active=false},400);
+ assert.equal((await failing).ok,false);tab.active=true;
+ const held=new Set();for(const {params} of commands){if(params.type==='keyUp')held.delete(params.code);else held.add(params.code);}
+ assert.equal(held.size,0);assert(commands.length>0);
+ // Click: moves in whole pixels, shifts a pixel or two while the button is down, releases where the pointer is.
+ commands.length=0;
+ assert((await call({action:'click',x:400,y:300,width:40,viewport:{width:1200,height:800}})).ok);
+ const mouse=commands.filter(c=>c.method==='Input.dispatchMouseEvent').map(c=>c.params);
+ assert(mouse.every(m=>Number.isInteger(m.x)&&Number.isInteger(m.y)));
+ const pressed=mouse.findIndex(m=>m.type==='mousePressed'),released=mouse.findIndex(m=>m.type==='mouseReleased');
+ assert(pressed>0&&released>pressed&&released===mouse.length-1);
+ assert.equal(mouse[pressed].x,400);assert.equal(mouse[pressed].y,300);
+ const drift=mouse.slice(pressed+1,released);
+ assert(drift.every(m=>m.type==='mouseMoved'&&m.buttons===1&&Math.abs(m.x-400)<=3&&Math.abs(m.y-300)<=3));
+ assert.equal(mouse[released].x,mouse[released-1].x);assert.equal(mouse[released].y,mouse[released-1].y);
+ // The pointer first settles on a tiny control; nothing moves while the button is down.
+ commands.length=0;
+ assert((await call({action:'click',x:400,y:300,width:3,viewport:{width:1200,height:800}})).ok);
+ const small=commands.map(c=>c.params),at=small.findIndex(m=>m.type==='mousePressed');
+ assert.deepEqual(small.slice(at).map(m=>m.type),['mousePressed','mouseReleased']);
+ assert.deepEqual([small[at].x,small[at].y],[400,300]);
+ } finally {await new Promise(resolve=>listener({type:'einer-input-stop',token},page,resolve));}
+});

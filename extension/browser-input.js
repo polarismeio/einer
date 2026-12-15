@@ -37,6 +37,7 @@ async function stop(tabId) {
  const session=sessions.get(tabId);if(!session)return;
  sessions.delete(tabId);clearTimeout(session.timer);
  if(session.key)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',...session.key}).catch(()=>{});
+ for(const params of session.held?.values()||[])await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',...params,modifiers:0}).catch(()=>{});
  if(session.shift)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',key:'Shift',code:'ShiftLeft',windowsVirtualKeyCode:16,modifiers:0}).catch(()=>{});
  if(session.control)await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',key:'Control',code:'ControlLeft',windowsVirtualKeyCode:17,modifiers:0}).catch(()=>{});
  if(session.mouse)await chrome.debugger.sendCommand({tabId},'Input.dispatchMouseEvent',{type:'mouseReleased',...session.mouse}).catch(()=>{});
@@ -58,7 +59,7 @@ async function open(tab,documentId,epoch,workday=false) {
  watchDetach();
  await chrome.debugger.attach({tabId:tab.id},'1.3');
  if(epoch!==authEpoch){await chrome.debugger.detach({tabId:tab.id}).catch(()=>{});throw Error('Your session changed.');}
- const session={windowId:tab.windowId,token:crypto.randomUUID(),url:tab.url,documentId,workday,busy:false,x:0,y:0,rhythm:new InputRhythm(),mode:null,lastKeyAt:0,lastKeyUp:0};
+ const session={windowId:tab.windowId,token:crypto.randomUUID(),url:tab.url,documentId,workday,busy:false,x:0,y:0,rhythm:new InputRhythm(),mode:null,lastKeyAt:0,lastKeyUp:0,held:new Map(),placed:false,step:[0,1]};
  sessions.set(tab.id,session);session.timer=setTimeout(()=>void stop(tab.id),180000);
  return {token:session.token};
 }
@@ -119,27 +120,82 @@ async function input(message,sender) {
    const obstacles=Array.isArray(message.obstacles)?message.obstacles.slice(0,40).filter(r=>['left','right','top','bottom'].every(k=>Number.isFinite(r[k]))):[];
    if(session.mode==='keyboard')await delay(session.rhythm.lognormal(550,0.45,150,1200));
    session.mode='mouse';
-   const distance=Math.hypot(x-session.x,y-session.y);
-   const correction=action==='move'&&width>=12&&distance>20?session.rhythm.uniform(0.5,Math.min(3,width/14)):0;
-   const landing=correction?{x:Math.max(0,Math.min(bounds.width-1,x-(x-session.x)/distance*correction)),y:Math.max(0,Math.min(bounds.height-1,y-(y-session.y)/distance*correction))}:{x,y};
-   const began=performance.now();
-   for(const point of session.rhythm.path(session,landing,width,bounds,obstacles)) {
-    await delay(Math.max(0,began+point.at-performance.now()));
-    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y});
+   const rhythm=session.rhythm,target={x:Math.round(x),y:Math.round(y)};
+   // One report: the pointer moves to a whole pixel and its last step is remembered.
+   const report=async(point,buttons=0)=>{
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y,buttons});
+    if(point.x!==session.x||point.y!==session.y)session.step=[Math.sign(point.x-session.x),Math.sign(point.y-session.y)];
     session.x=point.x;session.y=point.y;
+   };
+   const stroke=async(to,size)=>{
+    const began=performance.now();
+    for(const point of rhythm.path({x:session.x,y:session.y},to,size,bounds,obstacles)){await delay(Math.max(0,began+point.at-performance.now()));await report(point);}
+   };
+   // The hand rests somewhere before the first movement: the pointer enters from
+   // the toolbar side and drifts a little before the first deliberate move.
+   if(!session.placed) {
+    session.placed=true;
+    const entry={x:Math.round(Math.max(0,Math.min(bounds.width,1600)-rhythm.uniform(30,150))),y:Math.round(rhythm.uniform(0,8))};
+    session.x=entry.x;session.y=entry.y;await report({...entry});
+    if(rhythm.random()>=0.3) {
+     const angle=rhythm.uniform(0,2*Math.PI),reach=rhythm.uniform(15,70);
+     await stroke({x:Math.round(Math.max(0,Math.min(bounds.width-1,entry.x+reach*Math.cos(angle)))),y:Math.round(Math.max(0,Math.min(bounds.height-1,entry.y+reach*Math.sin(angle))))},30);
+     await delay(rhythm.lognormal(250,0.4,100,700));
+    }
    }
-   if(correction){await delay(session.rhythm.lognormal(170,0.3,120,300));await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});}
-   session.x=x;session.y=y;
-   if(action==='move')await delay(session.rhythm.lognormal(90,0.45,30,400));
+   const distance=Math.hypot(target.x-session.x,target.y-session.y);
+   if(distance>=0.5&&action==='wheel')await stroke(target,width);
+   else if(distance>=0.5) {
+    // A long movement often ends past or short of the target and then corrects.
+    const plan=rhythm.random();
+    if(distance>120&&plan<0.7) {
+     const reach=Math.min(40,rhythm.uniform(0.03,0.08)*distance)*(plan<0.35?1:-1),ux=(target.x-session.x)/distance,uy=(target.y-session.y)/distance;
+     await stroke({x:Math.round(Math.max(4,Math.min(bounds.width-5,target.x+ux*reach))),y:Math.round(Math.max(4,Math.min(bounds.height-5,target.y+uy*reach)))},width);
+     await delay(rhythm.lognormal(60,0.4,20,200));
+    }
+    const left=Math.hypot(target.x-session.x,target.y-session.y);
+    if(left<=12)await stroke(target,width);
+    else {
+     // Aimed movements mostly stop a little short, then finish in a straight line after a feedback delay.
+     const spread=Math.max(0.6,Math.min(3,width/14)),ux=(target.x-session.x)/left,uy=(target.y-session.y)/left;
+     const short=rhythm.uniform(0.5,2.5*spread)*(rhythm.random()<0.8?1:-0.6),side=rhythm.normal()*0.5*spread;
+     const miss={x:Math.round(Math.max(0,Math.min(bounds.width-1,target.x-ux*short-uy*side))),y:Math.round(Math.max(0,Math.min(bounds.height-1,target.y-uy*short+ux*side)))};
+     await stroke(miss,width);
+     if(miss.x!==target.x||miss.y!==target.y) {
+      await delay(rhythm.lognormal(170,0.3,120,300));
+      const steps=Math.max(Math.abs(target.x-session.x),Math.abs(target.y-session.y)),from={x:session.x,y:session.y};
+      for(let i=1;i<=steps;i++){await report({x:Math.round(from.x+(target.x-from.x)*i/steps),y:Math.round(from.y+(target.y-from.y)*i/steps)});await delay(rhythm.uniform(4,12));}
+     }
+    }
+   }
+   if(action==='move')await delay(rhythm.lognormal(90,0.45,30,400));
    if(action==='wheel') {
     if(!Number.isFinite(message.deltaY)||Math.abs(message.deltaY)>480)throw Error('Invalid scroll step.');
-    for(const tick of session.rhythm.wheel(message.deltaY)){await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:tick.delta});await delay(tick.gap);}
-    await delay(session.rhythm.delay(180));
+    for(const tick of rhythm.wheel(message.deltaY)){await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:session.x,y:session.y,deltaX:0,deltaY:tick.delta});await delay(tick.gap);}
+    await delay(rhythm.delay(180));
    }
    if(action==='click') {
-    session.mouse={x,y,button:'left',clickCount:1};
-    await send('Input.dispatchMouseEvent',{type:'mousePressed',...session.mouse});
-    try {await delay(session.rhythm.lognormal(85,0.3,50,200));} finally {await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});session.mouse=null;}
+    // A click that follows a movement rests on the control first, as after a hover.
+    if(distance>=0.5)await delay(rhythm.lognormal(90,0.45,30,400));
+    session.mouse={x:session.x,y:session.y,button:'left',clickCount:1};
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...session.mouse,buttons:1});
+    try {
+     let release=performance.now()+rhythm.lognormal(85,0.3,50,200);
+     // A pressing finger shifts the mouse a pixel or two the way the hand was moving,
+     // kept well inside the control; the button comes up a moment after the last shift.
+     const room=Math.min(3,Math.floor(width/2)-1);
+     if(room>=1&&rhythm.random()<0.97) {
+      const [dx,dy]=session.step[0]||session.step[1]?session.step:[0,1],origin={x:session.x,y:session.y};
+      for(let step=1,count=Math.min(room,1+Math.floor(rhythm.random()*3));step<=count;step++) {
+       if(step>1&&performance.now()+30>=release)break;
+       await delay(rhythm.uniform(6,12));
+       await report({x:origin.x+step*dx,y:origin.y+step*dy},1);
+       session.mouse={...session.mouse,x:session.x,y:session.y};
+      }
+      release=Math.max(release,performance.now()+rhythm.uniform(25,45));
+     }
+     await delay(Math.max(0,release-performance.now()));
+    } finally {await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:session.mouse.x,y:session.mouse.y,button:'left',clickCount:1});session.mouse=null;}
    }
   } else if(action==='aim') {
    if(!['x','y','width','height'].every(k=>Number.isFinite(message[k]))||message.width<2||message.height<2||message.width>20000||message.height>20000)throw Error('Invalid target bounds.');
@@ -166,6 +222,32 @@ async function input(message,sender) {
    if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
    session.mode='keyboard';await send('Input.insertText',{text:message.text});
    await delay(session.rhythm.delay(250));
+  } else if(action==='type') {
+   // A stretch of text typed as a person does: overlapping key presses, uneven
+   // gaps by finger and hand, and now and then a slip that is erased.
+   if(typeof message.text!=='string'||!message.text||[...message.text].length>80||/[\x00-\x1f\x7f]/.test(message.text))throw Error('Invalid text.');
+   if(session.mode==='mouse')await delay(session.rhythm.lognormal(1300,0.5,500,4000));
+   session.mode='keyboard';
+   await delay(Math.max(0,session.lastKeyAt+session.rhythm.lognormal(115,0.45,40,600)-performance.now(),session.lastKeyUp+15-performance.now()));
+   const began=performance.now();
+   try {
+    for(const event of session.rhythm.keySchedule(message.text,message.slips===true)) {
+     await delay(Math.max(0,began+event.at-performance.now()));
+     if(event.down) {
+      session.held.set(event.id,event.params);
+      await send('Input.dispatchKeyEvent',{type:event.raw?'rawKeyDown':event.character?'keyDown':'rawKeyDown',...event.params});
+      if(event.character)session.lastKeyAt=performance.now();
+     } else {
+      await send('Input.dispatchKeyEvent',{type:'keyUp',...event.params});
+      session.held.delete(event.id);session.lastKeyUp=performance.now();
+     }
+    }
+   } finally {
+    if(sessions.get(tabId)===session) {
+     for(const params of [...session.held.values()].reverse())await chrome.debugger.sendCommand({tabId},'Input.dispatchKeyEvent',{type:'keyUp',...params,modifiers:0});
+     session.held.clear();
+    }
+   }
   } else if(action==='character') {
    if(typeof message.text!=='string'||[...message.text].length!==1||/[\x00-\x1f\x7f]/.test(message.text))throw Error('Invalid character.');
    const key=message.text,timing=session.rhythm.keyTiming(),descriptor=keyDescriptor(key),capital=descriptor.shift;
