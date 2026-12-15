@@ -1,3 +1,24 @@
+import {safeName} from './tailored-file.js';
+
+// Chrome accepts paths relative to its configured downloads directory.
+function component(value,limit){
+ const part=safeName(value,limit).replace(/[ .]+$/,'');
+ return /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part)?'_'+part:part;
+}
+export function resumePath(profile,name){
+ if(!profile?.name?.trim())throw Error('Select a named profile before downloading a résumé.');
+ return 'Einer/'+component(profile.name,100)+'/'+component(name,150);
+}
+
+export async function downloadResume(profile,file){
+ const id=await chrome.downloads.download({
+  url:'data:'+file.mimeType+';base64,'+file.base64,
+  filename:resumePath(profile,file.name||'Resume.pdf'),saveAs:false,conflictAction:'uniquify'
+ });
+ const item=await waitForDownload(id);
+ return {downloadId:id,downloadPath:item.filename};
+}
+
 // Resume bytes stay in this Chrome profile's extension-origin IndexedDB.
 const open = () => new Promise((resolve,reject)=>{
  const request=indexedDB.open('einer-local-resumes',1);

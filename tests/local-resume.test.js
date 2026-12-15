@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {waitForDownload,workdayResumeKey} from '../extension/local-resume.js';
+import {resumePath,waitForDownload,workdayResumeKey} from '../extension/local-resume.js';
 function fixture(state){
  const listeners=new Set();
  const api={onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>state?[{id:7,state,filename:'Resume.pdf'}]:[]};
@@ -23,4 +23,14 @@ test('Workday PDF reuse is limited to the same owner, profile, posting and templ
   key(undefined,{},{},{id:'different'}),key(undefined,{},{},{modifiedTime:'2026-02-01'})]){
   assert.notEqual(saved,await other);
  }
+});
+
+test('résumés go directly into the selected profile folder',()=>{
+ for(const name of ['Jane Doe','Sam Lee','김민준']){
+  assert.equal(resumePath({name},'Resume.pdf'),'Einer/'+name+'/Resume.pdf');
+ }
+ assert.throws(()=>resumePath(null,'Resume.pdf'),/profile/);
+ assert.equal(resumePath({name:'CON'},'nul.pdf'),'Einer/_CON/_nul.pdf');
+ assert.equal(resumePath({name:'Jane: Doe. '},'Jane Doe.pdf'),'Einer/Jane_ Doe/Jane Doe.pdf');
+ assert.equal(resumePath({name:'../Jane\\Doe'},'../cv.pdf'),'Einer/_Jane_Doe/_cv.pdf');
 });

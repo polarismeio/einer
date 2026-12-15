@@ -1,4 +1,5 @@
-import {localResume,waitForDownload} from './local-resume.js';
+import {cachedProfiles} from './store.js';
+import {localResume,downloadResume} from './local-resume.js';
 import {requireAccess,resumeRequest,backendConnection} from './backend.js';
 const busy=new Set();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
@@ -10,16 +11,15 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const existing=await localResume(identity.email,message.fileId);
    if(message.type==='einer-resume-local')return {saved:Boolean(existing),name:existing?.name};
    if(!await chrome.permissions.contains({permissions:['downloads']}))throw Error('Allow resume downloads, then try again.');
+   const profile=(await cachedProfiles()).find(p=>p.id===message.profileId);
+   if(!profile)throw Error('Select a profile before downloading a résumé.');
    const file=await resumeRequest('/download',{id:message.fileId});
    if((await backendConnection())?.token!==session?.token)throw Error('Your session changed. Retry after signing in.');
    if(!file||file.id!==message.fileId||!['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.mimeType)||typeof file.base64!=='string'||file.base64.length>7*1024*1024)throw Error('Invalid resume download.');
    if(!Number.isInteger(file.size)||file.size<1||file.size>5*1024*1024||atob(file.base64).length!==file.size)throw Error('Invalid resume size.');
-   const name=(file.name||'Resume.pdf').replace(/[\\/\x00-\x1f]/g,'_').replace(/^\.+/,'').slice(0,150);
-   if(!name)throw Error('Invalid resume filename.');
-   const id=await chrome.downloads.download({url:'data:'+file.mimeType+';base64,'+file.base64,filename:'Einer/'+name,saveAs:false,conflictAction:'uniquify'});
-   const downloaded=await waitForDownload(id);
+   const download=await downloadResume(profile,file);
    if((await backendConnection())?.token!==session?.token)throw Error('Your session changed. The downloaded file remains in Downloads/Einer.');
-   await localResume(identity.email,file.id,{...file,downloadId:id,downloadPath:downloaded.filename,savedAt:Date.now()});
+   await localResume(identity.email,file.id,{...file,...download,savedAt:Date.now()});
    return {saved:true,name:file.name};
   }
   local().then(result=>reply({ok:true,result}),error=>reply({ok:false,error:error.message||'Could not save the resume locally.'}));

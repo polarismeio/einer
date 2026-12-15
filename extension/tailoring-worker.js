@@ -6,9 +6,9 @@ import {openHostedApplication} from './hosted-navigation.js';
 import {answersFor,category,directContractCompany,prompt,mapQuestions} from './questions.js';
 import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
-import {waitForDownload,localResume} from './local-resume.js';
+import {downloadResume,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
-import {safeName,checkTailoredFile} from './tailored-file.js';
+import {checkTailoredFile} from './tailored-file.js';
 export const running=new Set();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-tailored-apply')return;
@@ -244,12 +244,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     await requireAccess();await check();
     await record({status:'running',message:'Downloading tailored PDF…'});
     const file=await tailoringRequest('/download',{id:task.id});
-    const {name}=checkTailoredFile(file,selected);
-    // Keep the employer-facing name unchanged. Never look up a file by basename.
-    const folder='Job - '+safeName(job.company,26)+' - '+safeName(job.title,30)+' - '+runId.slice(0,12);
+    checkTailoredFile(file,selected);
+    // Attach the original bytes even if Chrome uniquifies the local filename.
     await check();
-    const downloadId=await chrome.downloads.download({url:'data:application/pdf;base64,'+file.base64,filename:'Einer/'+folder+'/'+name,saveAs:false,conflictAction:'uniquify'});
-    const downloaded=await waitForDownload(downloadId);await requireAccess();
+    const download=await downloadResume(selected,file);
+    await requireAccess();
     const current=await check();
     const field=current.fields[0],original=initial.fields[0];
     const sameWidget=field?.resumeWidget&&original.resumeWidget&&field.accept===original.accept;
@@ -269,7 +268,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     const confirmed=attached.result.status==='attached';
 
     // The local download is complete. An optional cache failure must not block attachment.
-    await localResume(identity.email,file.id,{...file,downloadId,downloadPath:downloaded.filename,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
+    await localResume(identity.email,file.id,{...file,...download,taskId:task.id,savedAt:Date.now(),jobUrl:url}).catch(()=>{});
     return (attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.');
    }
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
