@@ -63,6 +63,7 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
   let box=el.parentElement;
   for(let node=box;node&&node!==root&&!node.matches('form,body,html');node=node.parentElement){
    if(node.querySelectorAll('input:not([type=hidden]),textarea,select').length>1)break;
+   if(node.firstElementChild?.matches('span')&&resume(text(node.firstElementChild))&&visible(node.firstElementChild))return node;
    if(node.matches('[data-slot=field],[role=group],fieldset,.form-group')||
       [...node.querySelectorAll(captions)].some(c=>visible(c)&&resume(text(c))))return node;
   }
@@ -85,13 +86,15 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
    if(!root.contains(el)&&!links.has(el))continue;
    if(el.closest(excluded)||el.form&&el.form!==root&&!root.contains(el.form))continue;
    const linked=links.get(el)||[...el.labels].find(visible);
-   const zone=el.closest(drop+',label,[role=button]');
+   const area=el.closest('[role=presentation][tabindex]');
+   const zone=el.closest(drop+',label,[role=button]')||
+    (area&&/upload|drag and drop/i.test(area.innerText)?area:null);
    const box=groupFor(root.contains(el)?el:linked,root)||root.host;
    if(!box?.isConnected)continue;
    const buttons=controls.filter(b=>box.contains(b)&&pickerButton(b));
    const button=buttons.length===1?buttons[0]:null;
    const single=box.querySelectorAll('input:not([type=hidden]),textarea,select').length<=1;
-   const context=single?[...box.querySelectorAll(captions)].filter(n=>visible(n)&&(!n.htmlFor||n.control===el)).map(text):[];
+   const context=single?[...box.querySelectorAll(captions+',:scope > span:first-child')].filter(n=>visible(n)&&(!n.htmlFor||n.control===el)).map(text):[];
    const described=clean(el.getAttribute('aria-describedby')).split(' ').filter(Boolean).map(id=>text(el.getRootNode().getElementById(id)));
    const own=[label(el),linked&&action(linked),...described,hint(el)];
    const nearby=[...context,zone&&action(zone),single&&button&&action(button),single&&hint(box)];

@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.version===4)return;
+ if(globalThis.einerJobDescription?.version===5)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -14,7 +14,7 @@
  let recovered;
  function snapshot(){
   const root=document.querySelector('main,[role=main]')||document.body;
-  const skip=ignored+',label,fieldset,button,[role=dialog],[role=navigation],[role=textbox],[contenteditable],[data-account],[role=banner],[autocomplete],.account-panel,.user-menu';
+  const skip=ignored+(location.hostname==='jobs.gem.com'?', [class*="formContainer-"]':'')+',label,fieldset,button,[role=dialog],[role=navigation],[role=textbox],[contenteditable],[data-account],[role=banner],[autocomplete],.account-panel,.user-menu';
   const lines=[];
   const redact=s=>clean(s).replace(/https?:\/\/\S+|\S+@\S+|\b(?:code|state|token)=[^\s]+/gi,'').trim();
   const nodes='h1,h2,h3,h4,[role=heading],p,li,div,section,article,blockquote';
@@ -102,7 +102,31 @@
   if(!company&&ownCareers())company='LandOffer';
   return {title,company};
  }
+ // Gem separates pay and description into adjacent blocks above a form-less application.
+ function gemPosting(){
+  if(location.hostname!=='jobs.gem.com')return null;
+  const headers=[...document.querySelectorAll('[class*="jobPostingHeader-"]')].filter(node=>visible(node)&&!node.querySelector("a,button"));
+  if(headers.length!==1)return null;
+  const title=clean(headers[0].innerText);
+  const parts=[];
+  for(let node=headers[0].nextElementSibling;node;node=node.nextElementSibling){
+   if(node.matches('[class*="formContainer-"]')||node.querySelector('input,textarea,select,form'))break;
+   if(visible(node)&&node.matches('[class*="typography-"],[class*="attributesContainer-"]'))parts.push(node);
+  }
+  const about=parts.flatMap(node=>[...node.querySelectorAll('h2,h3')]).filter(visible)
+   .map(node=>clean(node.innerText).match(/^About (.+)$/i)?.[1]).filter(Boolean);
+  const slug=location.pathname.split('/')[1].replace(/-(com|ai|org|io)$/i,'');
+  const key=value=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const company=about.find(value=>key(slug)&&key(value)===key(slug));
+  const description=parts.map(node=>node.innerText.trim()).join('\n');
+  if(!company||!title||title.length>300||company.length>200||description.length<100||description.length>LIMIT)return null;
+  return {title,company,description,url:location.href,source:'page:gem'};
+ }
  function extract(root,path){
+  if(!path){
+   const gem=gemPosting();
+   if(gem)return gem;
+  }
   const postings=[];
   function visit(value,depth=0){
    if(!value||typeof value!=='object'||depth>12)return;
@@ -189,5 +213,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={version:4,snapshot,accept,capture,loadApplication};
+ globalThis.einerJobDescription={version:5,snapshot,accept,capture,loadApplication};
 })();

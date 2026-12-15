@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===12)return;
+ if(globalThis.einerControls?.version===13)return;
  const ids=new WeakMap(),checks=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -15,12 +15,26 @@
  const refs=(el,name)=>clean(el.getAttribute(name)).split(' ').map(id=>text(el.getRootNode().getElementById(id))).join(' ').trim();
  const label=el=>refs(el,'aria-labelledby')||clean(el.getAttribute('aria-label'))||text(el.labels?.[0]);
  const visible=el=>(!el.checkVisibility||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden=true]')&&getComputedStyle(el).visibility==='visible';
- // Styled checkboxes can hide the native control while its linked label is visible.
+ // Some layouts pair unnamed radio buttons under a detached question.
+ function unnamedGroup(el){
+  if(el.type!=='radio'||el.name||!label(el)||el.closest('fieldset,[role=radiogroup]'))return null;
+  for(let row=el.parentElement;row&&!row.matches('form,body');row=row.parentElement){
+   const inputs=[...row.querySelectorAll('input:not([type=hidden]),textarea,select')];
+   if(inputs.some(x=>x.type!=='radio'||x.name))break;
+   if(inputs.length<2)continue;
+   const first=row.firstElementChild;
+   if(!first||first.querySelector('input,label,button')||!visible(first))continue;
+   const title=text(first);
+   if(title.length<=500&&/[?*]/.test(title)&&inputs.every(x=>label(x)))return {row,title};
+  }
+  return null;
+ }
+ // Styled controls may hide the input and display only its linked label.
  function visibleControl(el){
   if(visible(el))return true;
   if(!el.matches('input[type=checkbox],input[type=radio]')||el.closest('[hidden],[inert],[aria-hidden=true]'))return false;
   const group=el.closest('fieldset,[role=group],[role=radiogroup]');
-  return [...el.labels].some(item=>(group?group.contains(item):el.type==='checkbox')&&visible(item)&&text(item));
+  return [...el.labels].some(item=>(group?group.contains(item):el.type==='checkbox'||unnamedGroup(el))&&visible(item)&&text(item));
  }
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const placeholder=s=>/^(?:[-–— ]*|(?:please )?(?:select|choose)(?: (?:one|an? option))?[. …-]*)$/i.test(clean(s));
@@ -38,7 +52,7 @@
    const first=row.firstElementChild;
    if(first&&!first.contains(el)&&first.matches('td,span,div')&&!first.querySelector('input,button,a,select')){
     const value=text(first);
-    if(value&&value.length<=100&&/[:*]/.test(value))return value;
+    if(value&&value.length<=500&&(/[:*?]/.test(value)||/^(linkedin( profile)?( url)?|location|first name|last name|e-?mail|phone)$/i.test(value)))return value;
    }
   }
   return '';
@@ -93,17 +107,19 @@
      form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2||upload||applicantStep(form,scope,usable)||professionalStep(form,usable));
   });
   if(forms.length)return forms.length===1?forms[0]:null;
-  if(!application)return null;
+  const saveChoice=/^apply (?:and save|without saving)$/i;
+  if(!application&&![...scope.querySelectorAll('button[type=submit]')].some(el=>visible(el)&&saveChoice.test(clean(el.innerText))))return null;
   // For a form-less application step require a unique bounded container with
   // an application action. Never scan the whole document as the custom form.
   const candidates=new Set();
   for(const action of scope.querySelectorAll('button,a,[role=button],input[type=submit],input[type=button]')){
    if(!visible(action)||action.closest(structural+','+excluded)||
-      !/^(continue|next(?: step)?|save and continue|apply(?: now)?|submit(?: application)?)$/i.test(clean(action.innerText||action.value)))continue;
+      !/^(continue|next(?: step)?|save and continue|apply(?: now| and save| without saving)?|submit(?: application)?)$/i.test(clean(action.innerText||action.value)))continue;
    for(let node=action.parentElement;node&&node!==document.body;node=node.parentElement){
     if(node.querySelector(unsafe+','+structural))break;
     const inputs=[...node.querySelectorAll('input,textarea,select')].filter(usable);
     if(!inputs.length)continue;
+    if(!application&&(!node.querySelector('input[type=file]')||!/(?:resume|résumé|\bcv\b)/i.test(node.innerText)))continue;
     if(inputs.length>=2||node.matches('main,section,[role=main]')||node.querySelector('h1,h2,h3,h4')){
      candidates.add(node);break;
     }
@@ -129,11 +145,12 @@
    const type=el.tagName==='SELECT'?el.multiple?'multiple':'select':
     el.tagName==='TEXTAREA'?'textarea':el.type==='tel'&&/\bwhatsapp\b/i.test(contextLabel(el))?'tel':el.getAttribute('role')==='combobox'||el.list?'combobox':el.type;
    if(!['text','email','tel','textarea','number','date','select','multiple','radio','checkbox','combobox','url'].includes(type))continue;
-   const group=el.closest('fieldset,[role=group],[role=radiogroup]');
-   const legend=text(group?.querySelector(':scope > legend'))||group&&label(group)||'';
+   const implicit=unnamedGroup(el);
+   const group=implicit?.row||el.closest('fieldset,[role=group],[role=radiogroup]');
+   const legend=implicit?.title||text(group?.querySelector(':scope > legend'))||group&&label(group)||'';
    const check=type==='checkbox'||type==='radio';
    const members=check?controls.filter(x=>x.type===el.type&&x.form===el.form&&
-    (el.name&&el.name===x.name||x===el||type==='checkbox'&&legend&&x.closest('fieldset,[role=group]')===group)):[el];
+    (el.name&&el.name===x.name||implicit&&group.contains(x)||x===el||type==='checkbox'&&legend&&x.closest('fieldset,[role=group]')===group)):[el];
    members.forEach(x=>seen.add(x));
    const occupied=Boolean(check?members.some(x=>x.checked||x.indeterminate):el.tagName==='SELECT'?
     [...el.selectedOptions].some(o=>o.value&&!placeholder(o.text)):clean(el.value))||
@@ -223,7 +240,7 @@
  const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
   region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
  });
- globalThis.einerControls={version:12,
+ globalThis.einerControls={version:13,
   // Bind platform rows to the exact control, even for repeated question text.
   targets:()=>new Map(fields(false).map(({el,info})=>[el,{id:info.id,label:info.label,type:info.type}])),
   resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
