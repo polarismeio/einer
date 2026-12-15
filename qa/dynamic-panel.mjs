@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');
 manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');
-manifest.host_permissions.push('https://careers.example.test/*','https://job-boards.greenhouse.io/*');
+manifest.host_permissions.push('https://www.taskade.com/*','https://careers.example.test/*','https://job-boards.greenhouse.io/*');
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
@@ -90,6 +90,60 @@ try{
  },tabId);
  assert.equal(rejected,false);
  assert.equal(await job.inputValue('#tool'),'');
+ // Manual generation requires neither an application form nor a mail client.
+ await job.unrouteAll();
+ const emailPage=process.env.EINER_EMAIL_LAYOUT?await readFile(process.env.EINER_EMAIL_LAYOUT,'utf8'):`
+  <script type="application/ld+json">{"@graph":[{"@type":"Organization","@id":"#org","name":"Taskade"},{"@type":"JobPosting","title":"AI Forward Deployed Engineer","hiringOrganization":{"@id":"#org"},"description":"${'Build and maintain customer workflows. '.repeat(5)}"}]}</script>
+  <h1>AI Forward Deployed Engineer</h1><a href="mailto:jobs@example.test">Apply by email</a>`;
+ await job.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html; charset=utf-8',body:emailPage}):r.abort());
+ await job.goto('https://www.taskade.com/jobs/ai-forward-deployed-engineer');
+ await job.evaluate(()=>{document.addEventListener('click',e=>{window.clicked=true;e.preventDefault()})});
+ const manualReady=()=>ui.waitForFunction(()=>{
+  const doc=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'))?.document;
+  return doc?.querySelector('#form-status').textContent.includes('On a company application form')&&
+   !!doc.querySelector('#generate-resume:enabled')&&doc.querySelector('#fill-profile').value==='jane';
+ });
+ await manualReady();
+ await ui.evaluate(()=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  panel.chrome.permissions.request=async()=>false;
+  panel.document.querySelector('#generate-resume').click();
+ });
+ const manualStatus=async text=>ui.waitForFunction(text=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#resume-status').textContent.includes(text),text).catch(async()=>{
+  throw Error(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#resume-status').textContent));
+ });
+ await manualStatus('Allow downloads');
+ await manualReady();
+ await ui.evaluate(()=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  panel.chrome.permissions.request=async()=>true;
+  // Playwright saves downloads under UUIDs. Check the requested path and actual bytes separately.
+  const download=panel.chrome.downloads.download.bind(panel.chrome.downloads);
+  panel.chrome.downloads.download=async options=>{
+   panel.requestedName=options.filename;
+   panel.chrome.downloads.download=download;
+   return download(options);
+  };
+  const button=panel.document.querySelector('#generate-resume');
+  button.click();
+  if(!button.disabled||!panel.document.querySelector('#apply').disabled)throw Error('Concurrent generation allowed');
+ });
+ await manualStatus('Downloaded ');
+ const saved=await ui.evaluate(()=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').textContent.slice('Downloaded '.length)};
+ });
+ assert.equal(saved.requested,'Einer/Jane Test/Jane Test.pdf');
+ assert.match(saved.actual,/^[a-z0-9-]+$/i);
+ const manual=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
+ assert.equal(manual.title,'AI Forward Deployed Engineer');
+ assert.equal(manual.company,'Taskade');
+ assert.equal(manual.url,job.url());
+ assert.equal(manual.profileId,'jane');
+ assert(manual.description.length>(process.env.EINER_EMAIL_LAYOUT?2000:100));
+ assert.equal(await job.evaluate(()=>window.clicked),undefined);
+ assert.equal(await readFile(temp+'/downloads/'+saved.actual,'utf8'),'%PDF-fixture');
+ console.log('Email-only posting, download permission, profile PDF and no mail or form actions passed.');
  // A custom careers page like Better I18N, with a hidden CV picker behind a drop zone.
  const html=process.env.EINER_CV_HTML?await readFile(process.env.EINER_CV_HTML,'utf8'):`
   <script type="application/ld+json">{"@type":"JobPosting","title":"Senior Full-Stack Engineer","hiringOrganization":{"name":"Better I18N"}}</script>

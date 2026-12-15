@@ -1,3 +1,4 @@
+import {generateResume} from './manual-resume.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
 import {workdayEntry,workdayRegistrationRoute} from './workday.js';
@@ -70,6 +71,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     }
   }
   function reset() {
+    $('resume-status').textContent='';$('generate-resume').disabled=true;
     clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
@@ -156,6 +158,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function updateButton(){
     for(const button of $('form-fields').querySelectorAll('.remove-duplicate,.answer-one'))button.disabled=workdayBusy||filling||submitting||scanning||!hasAccess();
+    $('generate-resume').disabled=workdayBusy||filling||scanning||submitting||!hasAccess()||!selected()||!currentUrl.startsWith('https://');
     $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
     // Workday offers Submit only on its Review step.
     $('submit-application').hidden=workday?!workdayReady:!snapshots.length||!!(snapshots[0]?.result.ashby||snapshots[0]?.result.jazz||snapshots[0]?.result.zoho||snapshots[0]?.result.workable);
@@ -192,10 +195,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         const saved=(await chrome.storage.session.get('fill-profile:'+getTabId()))['fill-profile:'+getTabId()];
         const choice=[prior,saved,getAttachedProfile(),profiles.length===1?profiles[0].id:''].find(id=>profiles.some(p=>p.id===id));
         $('fill-profile').value=choice||'';
-        if(choice!==prior||previous!==JSON.stringify(selected())){signature='';}
+        if(choice!==prior||previous!==JSON.stringify(selected())){signature='';$('resume-status').textContent='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -277,7 +280,23 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     } catch(error){if(version===generation){snapshots=[];render();$('form-status').textContent=error.message||'Could not read this form. Reload the page and scan again.';}}
     finally{scanning=false;updateButton();}
   }
+  $('generate-resume').onclick=async()=>{
+    if($('generate-resume').disabled||!selected())return;
+    const profile=selected(),tabId=getTabId(),url=currentUrl,version=generation;
+    const current=()=>version===generation&&hasAccess()&&getTabId()===tabId&&selected()?.id===profile.id&&currentUrl===url;
+    const progress=message=>{if(current())$('resume-status').textContent=message;};
+    filling=true;updateButton();$('fill-profile').disabled=true;
+    try{
+      const allowed=await chrome.permissions.request({permissions:['downloads']});
+      if(!allowed)throw Error('Allow downloads to save your résumé.');
+      progress('Reading job description…');
+      const filename=await generateResume({tabId,url,profile,current,progress});
+      progress('Downloaded '+filename);
+    }catch(error){progress(error.message||'Could not generate the résumé. Try again.');}
+    finally{filling=false;$('fill-profile').disabled=false;updateButton();}
+  };
   $('fill-profile').onchange=()=>{
+    $('resume-status').textContent='';
     clearAnswers();customFields=[];customStatus='';
     generation++;
     signature='';

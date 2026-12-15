@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.version===5)return;
+ if(globalThis.einerJobDescription?.version===6)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -127,12 +127,13 @@
    const gem=gemPosting();
    if(gem)return gem;
   }
-  const postings=[];
+  const postings=[],organizations=[];
   function visit(value,depth=0){
    if(!value||typeof value!=='object'||depth>12)return;
    if(Array.isArray(value)){value.slice(0,100).forEach(item=>visit(item,depth+1));return;}
    const types=Array.isArray(value['@type'])?value['@type']:[value['@type']];
    if(types.includes('JobPosting'))postings.push(value);
+   if(types.includes('Organization')&&typeof value['@id']==='string'&&typeof value.name==='string')organizations.push(value);
    if(value['@graph'])visit(value['@graph'],depth+1);
   }
   for(const node of [...root.querySelectorAll('script[type="application/ld+json"]')].slice(0,20)){
@@ -172,8 +173,13 @@
   }
   if(description.length<100)throw Error('Could not find a complete job description. Open the job details page and try again.');
   if(description.length>LIMIT)throw Error('The job description is too large to process safely. Nothing was sent.');
-  const fallback=!path&&(!posting?.title||!posting?.hiringOrganization)?visibleMetadata():{};
-  const organization=posting?.hiringOrganization;
+  // A JobPosting can reference its employer by @id elsewhere in the same JSON-LD graph.
+  let organization=posting?.hiringOrganization;
+  if(organization?.['@id']&&!organization.name){
+   const names=new Set(organizations.filter(item=>item['@id']===organization['@id']).map(item=>item.name.trim()).filter(Boolean));
+   if(names.size===1)organization=[...names][0];
+  }
+  const fallback=!path&&(!posting?.title||!(typeof organization==='string'||organization?.name))?visibleMetadata():{};
   const company=(typeof organization==='string'?organization:typeof organization?.name==='string'?organization.name:greenhouse?document.title.match(/\bat\s+(.+?)\s*$/i)?.[1]||'':'').trim()||fallback.company;
   const title=(typeof posting?.title==='string'?posting.title:fallback.title||(!path&&source==='page:role-sections'?'':root.querySelector('h1')?.textContent)||'').trim();
   if(!title||!company)throw Error('The job title or company could not be identified. Nothing was sent.');
@@ -213,5 +219,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={version:5,snapshot,accept,capture,loadApplication};
+ globalThis.einerJobDescription={version:6,snapshot,accept,capture,loadApplication};
 })();

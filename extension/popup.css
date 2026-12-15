@@ -113,7 +113,11 @@ input[type="text"]:disabled { background: #eef2e9; color: var(--muted); cursor: 
 #application { overflow-y: auto; padding: 17px 20px; }
 .application-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .application-heading h2 { margin: 0; font-size: 17px; }
-#refresh-applications { border: 1px solid var(--line); background: white; color: var(--green); border-radius: 6px; padding: 5px 7px; font-size: 11px; }
+#generate-resume { flex: none; font-weight: 600; }
+#generate-resume:hover:enabled { background: #e6f5d0; }
+#resume-status { color: var(--green); font-size: 13px; overflow-wrap: anywhere; margin: 0 0 8px; }
+#resume-status:empty { display: none; }
+#refresh-applications, #generate-resume { border: 1px solid var(--line); background: white; color: var(--green); border-radius: 6px; padding: 5px 7px; font-size: 11px; }
 #application-results { margin-top: 12px; }
 .application-card { border: 1px solid var(--line); border-radius: 8px; background: white; padding: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .application-card a { color: var(--green); font-weight: 650; }
