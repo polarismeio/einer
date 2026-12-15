@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===8)return;
+ if(globalThis.einerControls?.version===9)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -94,7 +94,7 @@
   for(const el of controls){
    if(seen.has(el))continue;
    const type=el.tagName==='SELECT'?el.multiple?'multiple':'select':
-    el.tagName==='TEXTAREA'?'textarea':el.getAttribute('role')==='combobox'||el.list?'combobox':el.type;
+    el.tagName==='TEXTAREA'?'textarea':el.type==='tel'&&/\bwhatsapp\b/i.test(contextLabel(el))?'tel':el.getAttribute('role')==='combobox'||el.list?'combobox':el.type;
    if(!['text','email','tel','textarea','number','date','select','multiple','radio','checkbox','combobox','url'].includes(type))continue;
    const group=el.closest('fieldset,[role=group],[role=radiogroup]');
    const legend=text(group?.querySelector(':scope > legend'))||group&&label(group)||'';
@@ -177,7 +177,7 @@
     match.click();
    }
    el.blur();
-   verify=()=>info.dialCode!==undefined?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===value;
+   verify=()=>info.dialCode!==undefined||info.type==='tel'&&/\bwhatsapp\b/i.test(info.label)?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===value;
   }
   await wait(180);
   return el.isConnected&&verify()&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true';
@@ -185,5 +185,5 @@
  const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
   region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
  });
- globalThis.einerControls={version:8,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:9,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

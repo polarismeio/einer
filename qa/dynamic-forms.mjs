@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.EINER_PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({executablePath:process.env.EINER_CHROME,channel:'chromium',headless:true,args:['--no-sandbox']});
 try{
- const page=await browser.newPage();
+ const page=await browser.newPage({timezoneId:'Asia/Tokyo'});
  await page.route('**/*',async route=>{
   const path=new URL(route.request().url()).pathname;
-  if(/^\/[a-z-]+\.js$/.test(path))return route.fulfill({contentType:'application/javascript',body:await readFile('extension'+path)});
+  if(/^\/[a-z-]+\.js$/.test(path))return route.fulfill({contentType:'application/javascript',body:await readFile((path==='/cities.js'?'dist':'extension')+path)});
   await route.fulfill({contentType:'text/html',body:`
    <form id="application" onsubmit="event.preventDefault();window.submitted=true">
     <label>First name<input id="first"></label>
@@ -161,7 +161,8 @@ try{
  assert.equal(entries.length,7);
  assert.equal(entries.filter(f=>f.required).length,5);
  assert.deepEqual(await page.locator('form input').evaluateAll(inputs=>inputs.map(el=>el.value)),[
-  'Jane Test','candidate@example.test','','United States','','https://www.linkedin.com/in/example','https://github.com/example'
+  'Jane Test','candidate@example.test','+15125550100','United States',
+  new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',timeZoneName:'shortOffset'}).formatToParts().find(p=>p.type==='timeZoneName').value,'https://www.linkedin.com/in/example','https://github.com/example'
  ]);
  await page.evaluate(()=>document.querySelector('h1').textContent='Newsletter');
  assert.equal(await page.evaluate(()=>window.einerControls.scan(true,true)),null);
