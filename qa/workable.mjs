@@ -31,7 +31,10 @@ try{
  const job=await c.newPage();
 
 
- const start='https://apply.workable.com/skylight-frame/j/67A8458023/',destination=start+'apply/';
+ const rendered=process.env.EINER_WORKABLE_DIRECT_HTML;
+ const direct=!!(rendered||process.env.EINER_WORKABLE_DIRECT);
+ const start=rendered?'https://apply.workable.com/awesomemotive/j/EAE33061D1/':'https://apply.workable.com/skylight-frame/j/67A8458023/';
+ const destination=start+'apply/'+(direct?'?autofill':'');
  const heading='<title>Engineer - Skylight</title><h1 data-ui="job-title">Engineer</h1>';
  const postingData={'@type':'JobPosting',title:'Engineer',description:'Build great applications. '.repeat(10),hiringOrganization:{name:'Skylight'}};
  const detail=heading+'<script type="application/ld+json">'+JSON.stringify(postingData)+'</script><a data-ui="application-form-tab" href="'+destination+'">Application</a>';
@@ -50,7 +53,12 @@ try{
  <button type="submit" data-ui="apply-button">Submit application</button></form>`;
  const replay=process.env.EINER_WORKABLE_REPLAY;
  const pages=new Map([[start,replay?await readFile('/tmp/work-posting.html','utf8'):detail],[destination,replay?await readFile('/tmp/work-form.html','utf8'):form]]);
- await job.route('**/*',r=>pages.has(r.request().url())&&r.request().method()==='GET'?r.fulfill({contentType:'text/html; charset=utf-8',headers:{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'none'"},body:pages.get(r.request().url())}):r.abort());
+ if(rendered)pages.set(destination,await readFile(rendered,'utf8'));
+ const api=rendered?'https://apply.workable.com/api/v2/accounts/awesomemotive/jobs/EAE33061D1':'https://apply.workable.com/api/v2/accounts/skylight-frame/jobs/67A8458023';
+ const response=rendered?JSON.parse(await readFile(process.env.EINER_WORKABLE_ROLE,'utf8')):
+  {...postingData,shortcode:'67A8458023',requirements:'Build APIs.',benefits:'Remote work.'};
+ if(process.env.EINER_WORKABLE_MISMATCH)response.shortcode='another';
+ await job.route('**/*',r=>direct&&r.request().url()===api?r.fulfill({json:response}):pages.has(r.request().url())&&r.request().method()==='GET'?r.fulfill({contentType:'text/html; charset=utf-8',headers:{'Content-Security-Policy':"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'none'"},body:pages.get(r.request().url())}):r.abort());
  await job.addInitScript(()=>document.addEventListener('submit',e=>{window.sent=true;e.preventDefault();}));
  const reject=!!process.env.EINER_WORKABLE_ERROR;
  await job.addInitScript(({fail,replace})=>{
@@ -108,7 +116,7 @@ try{
    };
   });
  },{fail:reject,replace:!!replay});
- await job.goto(start);
+ await job.goto(direct?destination:start);
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
@@ -116,7 +124,7 @@ try{
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://apply.workable.com/*'}))[0].id);
  await job.bringToFront();await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
  await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'))?.document.querySelector('#fill-profile')?.value==='jane'&&!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').disabled);
- assert.equal(job.url(),start);
+ assert.equal(job.url(),direct?destination:start);
  assert(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#submit-application').hidden));
  await ui.evaluate(()=>{const p=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));p.chrome.permissions.request=async()=>true;p.document.querySelector('#apply').click()});
  async function waitForApply(){
@@ -127,13 +135,18 @@ try{
    if(result&&result.status!=='running')break;
   }
   assert(result,'Apply did not start');
-  assert.equal(result.status,reject?'error':'complete',result.message);
+  assert.equal(result.status,reject||process.env.EINER_WORKABLE_MISMATCH?'error':'complete',result.message);
   return result;
  }
  const result=await waitForApply();
 
  assert.equal(result.url,destination);
- if(reject){
+ if(process.env.EINER_WORKABLE_MISMATCH){
+  assert.match(result.message,/different job/);
+  assert.deepEqual(await job.evaluate(()=>window.events),[]);
+  assert.equal(await worker.evaluate(()=>globalThis.starts),undefined);
+  console.log('Rejected mismatched Workable posting');
+ }else if(reject){
   assert.match(result.message,/rejected/);
   assert.deepEqual(await job.evaluate(()=>window.events),['Jane Test.pdf']);
   console.log('Workable stopped after a failed import');
@@ -144,7 +157,11 @@ try{
  assert.equal(fields.find(f=>f.kind==='firstName').status,'filled');
  assert.equal(fields.find(f=>f.kind==='lastName').status,'failed');
  const posting=await worker.evaluate(()=>globalThis.posting);
- assert.equal(posting.company,'Skylight');
+ assert.equal(posting.company,rendered?'Awesome Motive':'Skylight');
+ if(direct){
+  assert.equal(posting.source,'workable:posting');
+  if(!rendered)assert(posting.description.includes('Remote work.'));
+ }
  assert(posting.description.length>100);
  for(const [key,value] of Object.entries({firstname:'Jane',lastname:'Parsed',email:'jane@example.test'}))
   assert.equal(await job.locator('input[name='+key+']').inputValue(),value,key);
@@ -152,10 +169,18 @@ try{
  if(replay)assert.equal(await job.getByText('Jane Test.pdf',{exact:true}).count(),1);
  else assert.equal(await job.locator('input[data-ui=resume]').evaluate(el=>el.files[0]?.name),'Jane Test.pdf');
  assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),replay?0:1);
+ if(rendered){
+  assert.equal(await job.locator('input[type=radio]:checked').count(),1);
+  assert.match(await job.locator('label:has(input[type=radio]:checked)').innerText(),/15 days or less/);
+  assert.equal(await job.locator('input[name^=CA_]').inputValue(),'https://www.linkedin.com/in/einer-test-example/');
+  assert.equal(await job.locator('input[name=QA_12053217]').inputValue(),'Seattle, WA, United States');
+  assert.equal(await job.locator('input[type=file][data-ui^=CA_]').evaluate(el=>el.files.length),0);
+ }else{
  assert.equal(await job.locator('fieldset input[type=radio]').first().isChecked(),true);
  assert.deepEqual(await job.locator('textarea[required]').evaluateAll(nodes=>nodes.map(n=>n.value)),['Fixture answer 0','Fixture answer 1','Fixture answer 2']);
+ }
  const historyRows=async()=>await job.locator('[data-ui=education] [data-ui=group],[data-ui=experience] [data-ui=group]').allTextContents();
- const expectedRows=[replay?'Parsed University':'Example University|BS|CS','Engineer|Example Corp|Built services.','Developer|Earlier Corp|'];
+ const expectedRows=rendered?[]:[replay?'Parsed University':'Example University|BS|CS','Engineer|Example Corp|Built services.','Developer|Earlier Corp|'];
  assert.deepEqual(await historyRows(),expectedRows);
  await job.locator('input[name=firstname]').fill('Edited');
  await worker.evaluate(id=>chrome.storage.session.remove('tailor-result:'+id),tabId);
@@ -168,6 +193,6 @@ try{
  assert.equal(await job.evaluate(()=>window.sent),undefined);
 
 
- console.log('Workable passed',replay?'rendered posting':'fixture');
+ console.log('Workable passed',rendered?'direct rendered form':direct?'direct link':replay?'rendered posting':'fixture');
  }
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

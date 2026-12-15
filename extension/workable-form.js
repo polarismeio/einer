@@ -5,7 +5,7 @@
  const applying=()=>/^\/[\w-]+\/j\/[\w-]+\/apply\/?$/.test(location.pathname);
  const roots=()=>applying()?[...document.querySelectorAll('form[data-ui="application-form"]')]:[];
  const title=()=>document.querySelector('[data-ui="job-title"]')?.textContent.trim();
- const company=()=>document.querySelector('[data-ui="company-logo"] img')?.alt.trim()||document.title.split(' - ').at(-1).trim();
+ const company=()=>document.querySelector('[data-ui="company-logo"] img')?.alt.trim()||document.title.replace(/ - (?:Application|Overview)$/i,'').split(' - ').at(-1).trim();
  function applicationUrl(){
   if(!path.test(location.pathname))return '';
   const link=document.querySelector('a[data-ui="application-form-tab"][href],a[data-ui="apply-button"][href]');
@@ -26,8 +26,53 @@
    throw Error('Open the Workable Overview and press Apply to load the full job description.');
   return saved;
  }
+ // Direct application links and reloads do not have the Overview snapshot.
+ // Use the same public posting as the application, without referral parameters.
+ async function loadApplication(){
+  if(!applying())return;
+  if(document.querySelector('[data-ui="cookie-consent"][aria-modal=true]')?.getClientRects().length)
+   throw Error('Choose your cookie settings on Workable, then press Apply again.');
+  if(saved&&saved.url===location.href&&saved.title===title()&&saved.company===company())return;
+  const link=location.href,role=title(),employer=company();
+  const [,account,,code]=location.pathname.split('/');
+  const overview=document.querySelector('a[data-ui="role-overview-tab"][href]');
+  const expected='/'+account+'/j/'+code;
+  if(!role||!employer||roots().length!==1||overview&&(overview.origin!==location.origin||overview.pathname.replace(/\/$/,'')!==expected))
+   throw Error('Check the Workable job title and application before retrying.');
+  let data;
+  try{
+   const response=await fetch('/api/v2/accounts/'+account+'/jobs/'+code,{
+    credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)
+   });
+   if(!response.ok)throw Error();
+   data=await response.json();
+  }catch{
+   throw Error('Could not load the job description. Open Workable Overview and press Apply.');
+  }
+  if(data?.shortcode!==code||data.title?.trim()!==role||location.href!==link||company()!==employer||title()!==role)
+   throw Error('Workable returned a different job. No résumé was uploaded.');
+  const sections=[data.description,data.requirements,data.benefits].filter(part=>typeof part==='string');
+  const description=sections.map(part=>{
+   const template=document.createElement('template');
+   template.innerHTML=part;
+   template.content.querySelectorAll('script,style,form,iframe,noscript').forEach(node=>node.remove());
+   template.content.querySelectorAll('br,p,li,div,h1,h2,h3,h4').forEach(node=>node.after('\n'));
+   return template.content.textContent.replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+  }).filter(Boolean).join('\n\n');
+  if(description.length<100||description.length>150000)
+   throw Error('Open Workable Overview to load the complete job description.');
+  capture({title:role,company:employer,description,source:'workable:posting',link});
+ }
  const names={firstname:'firstName',lastname:'lastName',email:'email',phone:'phone',address:'addressLine',linkedin:'linkedinUrl',website:'website'};
- const kind=el=>Object.hasOwn(names,el.name)?names[el.name]:'';
+ function kind(el){
+  if(Object.hasOwn(names,el.name))return names[el.name];
+  if(!/^(?:CA|QA)_/.test(el.name)||!['text','url'].includes(el.type))return '';
+  const question=label(el).replace(/\s*\(optional\)$/i,'').trim();
+  if(/^linkedin(?: profile)?(?: url| link)?$/i.test(question))return 'linkedinUrl';
+  if(/^location\s*\(city,\s*country\)$/i.test(question))return 'location';
+  if(/^where can we see your work\?.*github/i.test(question))return 'workSample';
+  return '';
+ }
  const isGroup=el=>el.type==='radio'&&!!el.closest('fieldset');
  function controls(){
   return roots().flatMap(form=>[...form.querySelectorAll('input,textarea,select')]).filter(el=>{
@@ -197,5 +242,5 @@
    return false;
   }finally{input.blur();}
  }
- globalThis.einerWorkable={fillHistory,resumeTargets,uploadState,importResume,roots,applicationUrl,capture,kind,controls,label,selected,isGroup,prefix};
+ globalThis.einerWorkable={loadApplication,fillHistory,resumeTargets,uploadState,importResume,roots,applicationUrl,capture,kind,controls,label,selected,isGroup,prefix};
 })();

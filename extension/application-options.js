@@ -4,6 +4,7 @@
   if(text==='2 weeks')return 0;
   if(/^(?:in |within |after )?(?:2|two)(?:\s*\(2\))?[ -]*weeks?(?:['’]? notice| from now)?$/.test(text)||
      /^(?:in |within )?(?:14|fourteen) days$/.test(text))return 1;
+  if(/^(?:14|15) days or less$/.test(text))return text.startsWith('14')?2:5;
   const range=text.replace(/\bone\b/g,'1').replace(/\btwo\b/g,'2')
    .match(/^(?:in |within )?(\d+)\s*(?:weeks?\s*)?(?:[-–—]|to)\s*(\d+)\s*weeks?$/);
   if(!range)return Infinity;

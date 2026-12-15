@@ -69,7 +69,8 @@ const preferences={availability:'2 weeks',currency:'USD'};
 export function screeningPreference(label){
  const question=normalized(label).replace(/[? :]+$/,'');
  const topic=question.replace(/^(?:what is your |what's your |your |please (?:provide|enter|select|choose) (?:your |the )?)/,'');
- if(/^(?:availability to start(?: work| employment| (?:the|this) (?:role|position))?|(?:earliest )?start availability|(?:current )?notice period)$/.test(topic)||
+ if(/^how soon can you join us\??(?: \(notice period\))?$/.test(question)||
+    /^(?:availability to start(?: work| employment| (?:the|this) (?:role|position))?|(?:earliest )?start availability|(?:current )?notice period)$/.test(topic)||
     /^(?:when (?:can|could|would) you (?:be available to )?start|when are you available to start|how soon (?:can|could) you start)(?: work| employment| (?:the|this) (?:role|position))?$/.test(question))
   return {value:preferences.availability,key:'availability'};
 
