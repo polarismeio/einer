@@ -206,10 +206,26 @@ export async function tailoringRequest(action,payload) {
 }
 
 export async function applicationRequest(path,payload){
-  if(!['/applications/form-answers','/applications/workday-screening','/applications/disability-options','/applications/map-questions','/applications/compensation','/applications/contract-question','/openai/usage','/applications/preferences','/applications/questions'].includes(path))throw Error('Invalid application operation.');
+  if(!['/applications/extract-posting','/applications/form-answers','/applications/workday-screening','/applications/disability-options','/applications/map-questions','/applications/compensation','/applications/contract-question','/openai/usage','/applications/preferences','/applications/questions'].includes(path))throw Error('Invalid application operation.');
   const config=await backendConnection();
   if(!config?.token)throw Error('Sign in to Astra.');
   const response=await request(config,path,payload&&JSON.stringify(payload),'application/json');
   if((await backendConnection())?.token!==config.token)throw Error('Your session changed.');
   return response;
+}
+
+// The signed-in tab supplies the text. Astra never needs the site's cookies.
+export async function recoverPostingText(target,url,progress){
+  const [page]=await chrome.scripting.executeScript({target,func:expected=>
+    location.href===expected?globalThis.einerJobDescription?.snapshot():null,args:[url]});
+  if(!page?.result)return null;
+  await progress?.('Extracting the job description with Astra…');
+  const posting=await applicationRequest('/applications/extract-posting',page.result);
+  const [verified]=await chrome.scripting.executeScript({
+    target:{tabId:target.tabId,documentIds:[page.documentId]},
+    func:(expected,data,posting)=>location.href===expected?globalThis.einerJobDescription?.accept(data,posting):null,
+    args:[url,page.result,posting]
+  });
+  if(!verified?.result)throw Error('Job posting changed. Press Apply again.');
+  return verified.result;
 }

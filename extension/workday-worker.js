@@ -4,7 +4,7 @@ import {settledForm} from './form-progress.js';
 // anything only the applicant can do, and never presses Submit.
 import './vendor/phone.js';
 import {cachedProfiles} from './store.js';
-import {applicationRequest,requireAccess,resumeRequest,tailoringRequest,workdayLink} from './backend.js';
+import {recoverPostingText,applicationRequest,requireAccess,resumeRequest,tailoringRequest,workdayLink} from './backend.js';
 import {screeningFallback,screeningKey} from './workday-screening.js';
 import {answersFor,category,mapQuestions} from './questions.js';
 import {localResume,downloadResume,workdayResumeKey} from './local-resume.js';
@@ -46,8 +46,9 @@ async function jobFor(tabId,posting,url){
   const target={tabId,frameIds:[0]};
   await chrome.scripting.executeScript({target,files:['job-description.js']});
   const [response]=await chrome.scripting.executeScript({target,func:()=>{try{return globalThis.einerJobDescription.capture();}catch{return null;}}});
-  if(response?.result){
-   const job={...response.result,url:posting};
+  const captured=response?.result||await recoverPostingText(target,url).catch(()=>null);
+  if(captured){
+   const job={...captured,url:posting};
    await chrome.storage.local.set({[name]:job});
    return job;
   }
@@ -143,7 +144,7 @@ async function verifyByEmail({tabId,posting,email,since,record}){
 }
 
 // Choice questions and written answers use the same saved answers as other sites.
-async function questionAnswers(fields,profile,job){
+async function questionAnswers(fields,profile,job,prepare){
  const open=fields.filter(f=>!screeningKey(f.label)&&!(f.selfIdentify&&/^(?:employee id\b|(?:full )?name$|date$)/i.test(f.label))&&!f.section&&!f.value&&!f.unavailable&&!['file','date','checkbox','disabilityChoice'].includes(f.type)).map(f=>({
   id:f.id,label:f.label,type:f.type,multiline:f.multiline,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
   freeText:f.type==='text',choiceControl:f.type!=='text'
@@ -152,7 +153,14 @@ async function questionAnswers(fields,profile,job){
  const fallback=await screeningFallback(open.filter(f=>!category(f.label)),profile,job,applicationRequest);
  const remaining=open.filter(f=>!fallback.some(a=>a.id===f.id));
  const mapping=await mapQuestions(remaining.filter(f=>!category(f.label)),applicationRequest);
- const {answers}=await answersFor(remaining,profile,job,applicationRequest,mapping);
+ const request=async(path,payload)=>{
+  if(path==='/applications/questions'&&prepare){
+   const resumeTaskId=(await prepare()).taskId;
+   if(resumeTaskId)payload={...payload,resumeTaskId};
+  }
+  return applicationRequest(path,payload);
+ };
+ const {answers}=await answersFor(remaining,profile,job,request,mapping);
  return answers.map(answer=>({id:answer.id,instruction:{value:answer.value,key:mapping.get(answer.label)||category(answer.label)}})).concat(fallback);
 }
 
@@ -195,7 +203,7 @@ async function fillLanguage(tabId,profile,scan,progress){
  return scan;
 }
 
-async function fillStep(tabId,profile,job,context,scan,progress){
+async function fillStep(tabId,profile,job,context,scan,progress,prepare){
  const savedCount=profile.education?.length||0;
  const educationRows=()=>scan.fields.filter(f=>f.section==='education');
  const rowCount=()=>new Set(educationRows().map(f=>f.index)).size;
@@ -251,7 +259,7 @@ async function fillStep(tabId,profile,job,context,scan,progress){
   await apply(scan.fields.filter(f=>(information||f.section==='education')&&!f.value&&f.required));
   scan=await page(tabId,'scan');
  }
- for(const answer of await questionAnswers(scan.fields.filter(f=>!done.has(f.id)),profile,job)){
+ for(const answer of await questionAnswers(scan.fields.filter(f=>!done.has(f.id)),profile,job,prepare)){
   await progress();
   await page(tabId,'fill',answer.id,answer.instruction);
  }
@@ -297,7 +305,7 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
    if(scan.step!==step)continue;
   }
   await record(`Filling ${step}…`,true);
-  await fillStep(tabId,profile,job,context,scan,()=>record(`Filling ${step}…`,true));
+  await fillStep(tabId,profile,job,context,scan,()=>record(`Filling ${step}…`,true),prepare);
   scan=await page(tabId,'scan');
   if(scan.fields.some(f=>f.section==='work')||scan.sections.work){
    // Re-match after every edit because Workday can rebuild or reorder rows.

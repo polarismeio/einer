@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.version===3)return;
+ if(globalThis.einerJobDescription?.version===4)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -10,7 +10,39 @@
   return (copy.textContent||'').replace(/[\t ]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim();
  }
  function htmlText(html){const template=document.createElement('template');template.innerHTML=html;return text(template.content);}
+ // Only send visible posting prose. Never send HTML, URLs, controls or account panels.
+ let recovered;
+ function snapshot(){
+  const root=document.querySelector('main,[role=main]')||document.body;
+  const skip=ignored+',label,fieldset,button,[role=dialog],[role=navigation],[role=textbox],[contenteditable],[data-account],[role=banner],[autocomplete],.account-panel,.user-menu';
+  const lines=[];
+  const redact=s=>clean(s).replace(/https?:\/\/\S+|\S+@\S+|\b(?:code|state|token)=[^\s]+/gi,'').trim();
+  const nodes='h1,h2,h3,h4,[role=heading],p,li,div,section,article,blockquote';
+  for(const node of root.querySelectorAll(nodes)){
+   if(node.closest(skip)||node.querySelector(nodes+','+skip+',input,textarea,select')||!visible(node))continue;
+   if(/@|(?:\d[ .()-]*){10,}/.test(node.innerText))continue;
+   const line=redact(node.innerText);
+   if(!line||/applying as|signed in as|logged in as|sign out|log out|submit application|my account/i.test(line))continue;
+   if(line.length>6000||lines.length>=500)return null;
+   lines.push(line);
+  }
+  const text=lines.join('\n');
+  if(text.length<100||text.length>50000||!/(?:responsibilit|experience|qualifications?|requirements?|you.ll|you will|the role|we.re hiring|we are looking|candidate|what you|about the job)/i.test(text))return null;
+  return {heading:redact(document.title).slice(0,500),employer:redact(visibleMetadata().company).slice(0,200),lines};
+ }
+ const snapshotKey=data=>data&&JSON.stringify([data.heading,data.employer,data.lines]);
+ function accept(snapshotData,posting){
+  if(!snapshotData||snapshotKey(snapshot())!==snapshotKey(snapshotData))return null;
+  if(posting?.source!=='page:astra'||!posting.title||!posting.company||!posting.description||
+   !snapshotData.lines.join('\n').includes(posting.description))return null;
+  recovered={url:location.href,data:snapshotKey(snapshotData),job:{...posting,url:location.href}};
+  return recovered.job;
+ }
  function capture(){
+  if(recovered){
+   if(recovered.url===location.href&&recovered.data===snapshotKey(snapshot()))return recovered.job;
+   recovered=null;
+  }
   const workable=globalThis.einerWorkable?.capture();
   if(workable)return workable;
   if(globalThis.einerZoho)return globalThis.einerZoho.capture();
@@ -157,5 +189,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={version:3,capture,loadApplication};
+ globalThis.einerJobDescription={version:4,snapshot,accept,capture,loadApplication};
 })();
