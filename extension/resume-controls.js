@@ -12,12 +12,14 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
  const unrelated=s=>/cover|portfolio|photo|supporting|additional|other document|transcript|certificat|passport|reference letter|avatar|headshot/i.test(words(s));
  const trigger='button[type=button],[role=button]';
  const drop='[data-dropzone],.dropzone,.dz-clickable,[data-testid*="dropzone" i]';
- const captions='label,legend,[data-slot=field-label],.control-label,h3,h4,[role=heading]';
+ const captions='label,legend,span[id$="-label"],[data-slot=field-label],.control-label,h3,h4,[role=heading]';
  const hint=el=>[el.id,el.getAttribute('name'),el.getAttribute('data-testid'),el.getAttribute('data-field'),el.title].filter(Boolean).join(' ');
  const action=el=>clean(label(el)||text(el)||el.title);
  const pickerButton=el=>visible(el)&&/\b(upload|attach|choose|select|browse|replace|remove)\b/i.test(action(el));
  const acceptsPDF=el=>!el.accept||el.accept.split(',').some(t=>/^(?:\.pdf|application\/(?:pdf|\*)|\*\/\*)$/i.test(t.trim()));
- const busy=box=>!!box.closest?.('[aria-busy=true]')||!!box.querySelector('.dz-processing:not(.dz-complete)')||
+ const uploading=box=>[...box.querySelectorAll('[role=status],[aria-live]')].some(node=>
+  visible(node)&&/^(?:uploading|processing|scanning|sending)\b/i.test(clean(node.innerText)));
+ const busy=box=>uploading(box)||!!box.closest?.('[aria-busy=true]')||!!box.querySelector('.dz-processing:not(.dz-complete)')||
   [...box.querySelectorAll('[role=progressbar],[aria-busy=true]')].some(visible);
  const failed=box=>[...box.querySelectorAll('.dz-error,[data-upload-error=true],[aria-invalid=true]')].some(visible);
  const existing=box=>!!box.querySelector('.dz-success,[data-upload-complete=true]')||
@@ -98,7 +100,10 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
    if(!linked&&!zone&&!single&&inputs.size===1&&button)nearby.push(action(button));
    const title=[...own,...nearby].find(v=>v&&resume(v));
    if(!title||unrelated([...own,...nearby].join(' ')))continue;
-   if(!visible(el)&&!linked&&!(zone&&visible(zone))&&!(button&&(single||inputs.size===1)))continue;
+   // After selection some forms replace the only chooser with a progress
+   // message, then both Replace and Remove. Keep tracking that same field.
+   const preview=single&&context.some(resume)&&(busy(box)||existing(box));
+   if(!visible(el)&&!linked&&!preview&&!(zone&&visible(zone))&&!(button&&(single||inputs.size===1)))continue;
    for(const node of controls)if(node===linked||node===button||single&&box.contains(node)||node.contains(el))used.add(node);
    const reason=!acceptsPDF(el)?'This résumé field does not accept PDF.':
     el.matches(':disabled,[aria-disabled=true]')||button?.matches(':disabled,[aria-disabled=true]')?'The résumé picker is disabled.':'';
@@ -125,7 +130,7 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
   return rows;
  }
  function make(el,box,title,kind,reason){
-  const stored=!!el.files?.length||existing(box);
+  const stored=!busy(box)&&(!!el.files?.length||existing(box));
   if(!reason&&busy(box))reason='Résumé upload in progress. Check the page before retrying.';
   const info={id:identify(el),label:clean(title).replace(/\s*\*\s*required$/i,''),required:!!el.required||title.includes('*')||el.getAttribute('aria-required')==='true',
    accept:el.accept||'',existing:stored,max:limit(box),ready:!stored&&!reason,reason};
@@ -163,7 +168,7 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
   const transfer=new DataTransfer();
   const upload=new File([Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0))],file.name,{type:'application/pdf'});
   transfer.items.add(upload);
-  const managed=!!row.box.querySelector('.dz-message,[data-upload-preview]');
+  let managed=!!row.box.querySelector('.dz-message,[data-upload-preview]');
   if(row.kind==='drop'){
    for(const name of ['dragenter','dragover','drop']){
     if(!row.el.isConnected||location.href!==url||String(revision())!==documentKey)throw Error('The résumé drop zone changed.');
@@ -173,14 +178,22 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
    row.el.files=transfer.files;
    for(const name of ['input','change'])row.el.dispatchEvent(new Event(name,{bubbles:true,composed:true}));
   }
-  for(let poll=0;poll<60;poll++){
+  for(let poll=0;poll<(managed?180:60);poll++){
    await wait(250);
    if(url!==location.href||documentKey!==String(revision())||!row.box.isConnected)break;
    if(row.el.getAttribute('aria-invalid')==='true'||failed(row.box))break;
-   const progress=row.box.querySelector('.dz-processing:not(.dz-complete),[aria-busy=true],[role=progressbar]');
-   if(progress&&visible(progress))continue;
+   if(row.box.matches('[data-invalid]:not([data-invalid=false])')||row.box.querySelector('[data-invalid]:not([data-invalid=false])'))
+    throw Error('The page rejected the résumé. Check its upload message and retry.');
+   if(busy(row.box)){managed=true;continue;}
    const preview=[...row.box.querySelectorAll('[data-dz-name],[data-upload-preview],.file-name,[data-filename],span,p,a')]
-    .some(node=>visible(node)&&clean(node.innerText)===file.name);
+    .some(node=>{
+     if(!visible(node))return false;
+     const name=clean(node.innerText);
+     if(name===file.name)return true;
+     // Some widgets append the file size to the filename once upload completes.
+     return name.startsWith(file.name)&&/^\s*(?:[·—-]\s*)?\(?[\d.,]+\s*(?:bytes|[km]i?b)\)?$/i.test(name.slice(file.name.length))&&
+      [...row.box.querySelectorAll(trigger)].some(b=>visible(b)&&/^(remove|replace)\b/i.test(action(b)));
+    });
    const completed=row.box.querySelector('.dz-success,[data-upload-complete=true]')||
     [...row.box.querySelectorAll('input[name*=url]:enabled')].some(input=>input.value);
    if(preview&&(completed||!row.box.querySelector('.dz-message')))return {status:'attached'};
