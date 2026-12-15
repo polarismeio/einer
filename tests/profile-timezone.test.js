@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {profileZone,zoneAnswer} from '../extension/profile-timezone.js';
+import {profileGeography,zoneAnswer} from '../extension/profile-timezone.js';
 import {resolveField} from '../extension/form-assistant.js';
 
 const rows=JSON.parse(readFileSync(new URL('../node_modules/city-timezones/data/cityMap.json',import.meta.url))).map(
  ({city,city_ascii,province,state_ansi,iso2,iso3,country,timezone})=>[city,city_ascii,province,state_ansi,iso2,iso3,country,timezone]);
+const profileZone=profile=>profileGeography(profile,rows).zone;
 test('profile city and region disambiguate locations without browser defaults',()=>{
  for(const [location,zone] of [['San Francisco Bay Area','America/Los_Angeles'],['Seattle, WA, USA','America/Los_Angeles'],
   ['San Francisco, CA','America/Los_Angeles'],['London, UK','Europe/London'],['Springfield',''],['United States',''],['','']])
-  assert.equal(profileZone({location},rows),zone,location);
- assert.equal(profileZone({city:'Seattle',location:'United States'},rows),'America/Los_Angeles');
- assert.equal(profileZone({city:'Seattle',location:'France'},rows),'');
+  assert.equal(profileZone({location}),zone,location);
+ assert.equal(profileZone({city:'Seattle',location:'United States'}),'America/Los_Angeles');
+ assert.equal(profileZone({city:'Seattle',location:'France'}),'');
 });
 test('timezone offsets use the application date and support half hours',()=>{
  const field={type:'text',options:[],placeholder:'e.g. GMT+1'};
@@ -27,4 +28,18 @@ test('WhatsApp uses the applicant international number only',()=>{
  assert.equal(resolveField(field,{phone:profile.phone},true),null);
  assert.equal(resolveField({...field,section:'Emergency Contact'},profile,true),null);
  assert.equal(resolveField({...field,label:'WhatsApp verification code'},profile,true),null);
+});
+
+test('country uses explicit location or a unique offline match, independent of phone and timezone',()=>{
+ const answer=(profile,options=[])=>resolveField({label:'Country *',type:options.length?'select':'text',options},
+  {...profile,phoneCountry:'JP'},true,profileGeography(profile,rows));
+ const bay={city:'San Mateo',location:'San Francisco Bay Area'};
+ assert.deepEqual(answer(bay),['United States']);
+ assert.deepEqual(answer(bay,['Canada','United States of America']),['United States of America']);
+ assert.deepEqual(answer({location:'California'}),['United States']);
+ assert.deepEqual(answer({city:'Seattle',location:'WA'}),['United States']);
+ assert.deepEqual(answer({location:'London, UK'}),['United Kingdom']);
+ assert.deepEqual(answer({location:'Toronto, Canada'}),['Canada']);
+ assert.equal(answer({city:'San Francisco'}),null);
+ assert.equal(answer({}),null);
 });

@@ -1,4 +1,4 @@
-import {profileZone,zoneAnswer} from './profile-timezone.js';
+import {profileGeography,zoneAnswer} from './profile-timezone.js';
 import {phoneParts} from './phone.js';
 import {fieldValue} from './field-values.js';
 import {category,prompt,screeningPreference,usLocation} from './questions.js';
@@ -36,9 +36,9 @@ function contactValue(field,profile,key){
  return part.value?[part.value]:null;
 }
 const zoneLabel=/^(?:(?:what(?: is|'s) )?your |current )?time[ -]?zone\??$/i;
-export function resolveField(field,profile,custom,zone=''){
+export function resolveField(field,profile,custom,geography={}){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
- if(zoneLabel.test(label))return custom?zoneAnswer(zone,field):null;
+ if(zoneLabel.test(label))return custom?zoneAnswer(geography.zone,field):null;
  if(/\bwhatsapp\b/i.test(label)){
   if(!custom||!['tel','text'].includes(field.type)||field.options.length||
      !/^(?:your )?whatsapp(?: (?:phone |mobile )?(?:number|no))?(?: \(?with country code\)?)?$/.test(label))return null;
@@ -73,7 +73,13 @@ export function resolveField(field,profile,custom,zone=''){
   value=fieldValue(profile,{kind:key}).value;
  }else if(custom&&kind){
   if(['institution','degree','discipline','gpa'].includes(kind)&&profile.education?.length!==1)return null;
-  if(kind==='englishLevel'){
+  if(kind==='countryName'){
+   value=fieldValue(profile,{kind}).value||geography.country;
+   if(value==='United States'&&field.options.length){
+    const matches=field.options.filter(o=>/^(?:united states(?: of america)?|us|usa)$/.test(normalize(o).replaceAll('.','')));
+    return matches.length===1?matches:null;
+   }
+  }else if(kind==='englishLevel'){
    if((saved.language||'English')==='English'&&saved.languageFluent!==false)value='Fluent';
   }else if(kind.startsWith('language'))value=saved[kind]??(kind==='language'?'English':'Fluent');
   else value=fieldValue(profile,{kind}).value;
@@ -121,7 +127,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  const description=(job?.description||'').slice(0,20000);
  const posting=custom&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
  const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
- let zone;
+ let geography;
  const attempted=new Set(),localMisses=new Map();
  const stats={local:0,sent:0,checked:0,returned:0,applied:0};
  let measured=true;
@@ -144,10 +150,11 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(attempted.has(field.id))continue;
    const miss=localMisses.get(field.id);
    if(miss&&miss.snapshot!==JSON.stringify(field))localMisses.delete(field.id);
-   if(custom&&zone===undefined&&zoneLabel.test(normalize(field.label))){
-    try{zone=profileZone(profile,(await import('./cities.js')).default);}catch{zone='';}
+   const label=normalize(field.label);
+   if(custom&&!geography&&(zoneLabel.test(label)||aliases.get(label)==='countryName')){
+    try{geography=profileGeography(profile,(await import('./cities.js')).default);}catch{geography={};}
    }
-   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom,zone);
+   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom,geography);
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
   }

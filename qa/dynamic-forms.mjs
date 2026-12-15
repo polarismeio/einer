@@ -78,7 +78,7 @@ try{
   const {fillRemaining}=await import('/form-assistant.js');
   const batches=[];
   const result=await fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,check:async()=>{},progress:()=>{},
-   profile:{id:'test',name:'Jane Test',location:'Seattle, WA, USA',linkedinUrl:'https://www.linkedin.com/in/example',github:'https://github.com/example',browserScoped:true,phoneCountryCode:'+1',phone:'5125550100',email:'candidate@example.test'},
+   profile:{id:'test',name:'Jane Test',city:'San Mateo',location:'San Francisco Bay Area',linkedinUrl:'https://www.linkedin.com/in/example',github:'https://github.com/example',browserScoped:true,phoneCountryCode:'+1',phone:'5125550100',email:'candidate@example.test'},
    request:async(path,payload)=>{
     batches.push(payload);
     return {aiFields:payload.fields.length,items:payload.fields.map(f=>({id:f.id,values:[f.type==='email'?'$email':f.type==='tel'?'$phone':'Python']}))};
