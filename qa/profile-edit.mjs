@@ -44,6 +44,8 @@ try {
  await p.locator('.profile-edit').click();assert(await p.locator('#pdf-drop').isHidden());assert.equal(await p.locator('#phone').inputValue(),'123');assert.equal(await p.locator('#email').inputValue(),'jane@example.test');assert.equal(await p.locator('#linkedin-url').inputValue(),'https://www.linkedin.com/in/jane-example');
  await p.locator('#name').fill('Canceled');await p.locator('#cancel-profile').click();assert.equal(saves.length,1);await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
  await p.locator('.profile-edit').click();await p.locator('#name').fill('Jane Updated');await p.locator('#title').fill('Senior Engineer');await p.locator('#location').fill('London');await p.locator('#phone').fill('456');await p.locator('#email').fill('updated@example.test');await p.locator('#linkedin-url').fill('https://www.linkedin.com/in/updated-example');await p.locator('[data-education=gpa]').fill('3.9');
+ await p.locator('#github-url').fill('https://github.com/example');
+ await p.locator('#portfolio-url').fill('https://example.test/work');
  assert.equal(await p.locator('#postal-code').inputValue(),'02108');
  await p.locator('#postal-code').fill('SW1A 1AA');
  await p.locator('#city').fill('London');
@@ -91,6 +93,8 @@ try {
  assert.equal(saves[1].applicationAnswers.age18,'No');
  assert.equal(saves[1].applicationAnswers.highSchoolDiploma,'');
  assert.equal(saves[1].applicationAnswers.workAuthorization,'Yes');
+ assert.equal(saves[1].github,'https://github.com/example');
+ assert.equal(saves[1].website,'https://example.test/work');
  assert.equal(saves[1].city,'London');
  assert.equal(saves[1].postalCode,'SW1A 1AA');
  assert.equal(saves[1].applicationAnswers.compensation,'155000');
@@ -103,6 +107,8 @@ try {
  await p.reload();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();assert.equal(await p.locator('.profile-card').count(),1);assert.match(await p.locator('.profile-card').textContent(),/456/);
  if(process.env.EINER_UPDATE_SCREENSHOT){await p.locator('.profile-card').hover();await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});}
  await p.locator('.profile-edit').click();
+ assert.equal(await p.locator('#github-url').inputValue(),saves[1].github);
+ assert.equal(await p.locator('#portfolio-url').inputValue(),saves[1].website);
  assert.equal(await p.locator('#answer-language').inputValue(),'Spanish');
  assert.equal(await p.locator('#answer-languageFluent').isChecked(),false);
  assert.equal(await p.locator('#answer-languageRead').inputValue(),'Advanced');

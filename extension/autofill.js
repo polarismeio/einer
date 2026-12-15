@@ -55,12 +55,12 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(success)status.textContent='✓';
       else if(custom)status.textContent=field.status==='existing'?'Existing':field.status==='pending'?'Pending':'Needs review';
       else if(!workday)status.textContent=field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!fromProfile?'Manual':!value?'Missing':'Pending';
-      if(field.missing)status.textContent=field.snapshot.result.ashby&&!field.automatic&&!fromProfile?'Review':'';
+      if(field.missing)status.textContent=field.snapshot.result.workable?'Needs review':field.snapshot.result.ashby&&!field.automatic&&!fromProfile?'Review':'';
       if(workday&&!success)status.setAttribute('aria-label','Unanswered or invalid');
       if(success&&!field.missing){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
       if(value||field.automatic||fromProfile){
-        const text=document.createElement('p');text.className='field-value';text.textContent=value||'Not set in Profile';card.append(text);
+        const text=document.createElement('p');text.className='field-value';text.textContent=value||(field.kind==='workSample'?'Add a GitHub or portfolio URL in Profile.':'Not set in Profile');card.append(text);
       }
       if(workday&&field.duplicate&&!workdayReady){
         const item=field.duplicate, note=document.createElement('small');

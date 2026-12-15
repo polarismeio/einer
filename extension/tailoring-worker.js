@@ -192,9 +192,17 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      progress:message=>record({status:'running',message})});
     if(report.failed||report.remaining.some(f=>f.required))questionWarning=' Review remaining questions on the application.';
     if(report.summary)questionWarning+=' '+report.summary;
-    if(report.filled){
+    if(report.filled||workable){
      const [updated]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
      filled.result=updated.result;
+     if(workable){
+      const missing=filled.result.fields.filter(f=>f.missing&&!f.unavailable);
+      if(missing.length){
+       questionWarning+=' '+missing.length+' required field'+(missing.length===1?' needs':'s need')+' review.';
+       if(missing.some(f=>f.kind==='workSample')&&!selected.github&&!selected.website)
+        questionWarning+=' Add a GitHub or portfolio URL in Profile.';
+      }
+     }
     }
    }finally{
     chrome.tabs.onActivated.removeListener(activated);

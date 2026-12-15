@@ -131,11 +131,19 @@ export function category(label){
  return kinds.length===1?kinds[0]:'';
 }
 const privatePrompt=/sponsor|visa\b|authori[sz]|citizen|naturaliz|eligib|immigra|residen|locat|relocat|gender|sexual|ethnic|rac(e\b|ial)|minority|veteran|military|armed forces|disab|accommodat|medical|health condition|religio|pregnan|marital|\bage\b|birthday|birth date|criminal|convict|salary|compensation|pay range|hispanic|latino|notice period|start date|availab|signature|consent|certify|attest|acknowledge|background check|passport|password|verification|security code|social security|\bssn\b|email|phone|address|url\b|linkedin|cover letter|upload|referral|hear about|reference|demographic|pronouns|\beeoc?\b/i;
+function privateDraft(label){
+ // Technical questions can discuss email as a product metric. Keep actual
+ // contact requests, addresses and requests for recipient lists private.
+ if(/@|\b(?:your|provide|share|send|enter|give|upload|paste)\s+(?:(?:us|my|a|an|the|your)\s+)*e-?mail\b/i.test(label))return true;
+ const technical=/\b(?:build|design|approach|implement|measure|improve|analyze|optimise|optimize)\b/i.test(label);
+ const subject=technical?label.replace(/\be-?mail (?:engagement|list growth|list|marketing|campaigns?|deliverability|conversion|open rates?)\b/gi,'channel metric'):label;
+ return privatePrompt.test(subject);
+}
 export function prompt(field){
  const label=field.label;
  if(field.coverLetter&&field.required&&/^cover letter$/i.test(label))return {label:'Write a short cover letter for this position based only on my saved work experience.',limit:200,characters:Math.min(4000,field.maxLength>0?field.maxLength:4000)};
  if(personTerm.test(personLabel(label))||label.length>500)return null;
- if((!field.required&&!field.draftOptional)||!field.freeText||label.length<5||privatePrompt.test(label)||!(/\b(why|what|which|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
+ if((!field.required&&!field.draftOptional)||!field.freeText||label.length<5||privateDraft(label)||!(/\b(why|what|which|how|describe|explain|share|tell|experience|skills?|projects?|motivation|interest|background|additional information|anything else|example|qualifications?|accomplishment|achievements?)\b/i.test(label)))return null;
  if(/^(do|did|are|is|can|will|would|have|has|must) you\b/i.test(label)&&!/\b(explain|describe|elaborate)\b/i.test(label))return null;
  const range=label.match(/\b(\d{1,4})\s*(?:[-–—]|to)\s*(\d{1,4})\s*words?\b/i);
  const minimum=Number(range?.[1]||label.match(/(?:minimum(?: of)?|at least)\s+(\d+)\s*words?/i)?.[1]||0);

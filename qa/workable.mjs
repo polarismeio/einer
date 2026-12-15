@@ -10,6 +10,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
  if(config?.token==='fixture'){
   if(path==='/api/auth/session')return {email:'qa@example.test'};
+  if(path==='/profiles/work-links?profile_id=jane')return {github:'https://github.com/example',website:'https://example.test/work'};
   if(path==='/health'||path==='/api/auth/logout')return {ok:true};
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
@@ -120,7 +121,7 @@ try{
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
- await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane Test',phoneCountry:'US',phoneCountryCode:'+1',phone:'5125550100',linkedinUrl:'https://www.linkedin.com/in/einer-test-example/',location:'Seattle, WA, United States',city:'Seattle',addressLine:'100 Test Ave',postalCode:'02108',applicationAnswers:{sponsorship:'No',residencyState:'CA',hispanic:'No',gender:'Man',race:'East Asian'},email:'jane@example.test',education:[{institution:'Example University',degree:'BS',fieldOfStudy:'CS',startDate:'2012'}],workHistory:[{title:'Engineer',company:'Example Corp',description:'Built services.',endDate:'Present'},{title:'Developer',company:'Earlier Corp'}]});tx.oncomplete=resolve});db.close();});
+ await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',serverSaved:true,browserScoped:true,name:'Jane Test',phoneCountry:'US',phoneCountryCode:'+1',phone:'5125550100',linkedinUrl:'https://www.linkedin.com/in/einer-test-example/',location:'Seattle, WA, United States',city:'Seattle',addressLine:'100 Test Ave',postalCode:'02108',applicationAnswers:{sponsorship:'No',residencyState:'CA',hispanic:'No',gender:'Man',race:'East Asian'},email:'jane@example.test',education:[{institution:'Example University',degree:'BS',fieldOfStudy:'CS',startDate:'2012'}],workHistory:[{title:'Engineer',company:'Example Corp',description:'Built services.',endDate:'Present'},{title:'Developer',company:'Earlier Corp'}]});tx.oncomplete=resolve});db.close();});
  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://apply.workable.com/*'}))[0].id);
  await job.bringToFront();await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
  await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'))?.document.querySelector('#fill-profile')?.value==='jane'&&!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').disabled);
@@ -170,6 +171,11 @@ try{
  else assert.equal(await job.locator('input[data-ui=resume]').evaluate(el=>el.files[0]?.name),'Jane Test.pdf');
  assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),replay?0:1);
  if(rendered){
+  assert.deepEqual(fields.filter(f=>f.required&&f.missing).map(f=>f.label),[]);
+  assert.equal(await job.locator('input[name=QA_12775572]').inputValue(),'https://github.com/example');
+  assert.equal((await worker.evaluate(()=>globalThis.asked)).length,3);
+  assert.deepEqual(await job.locator('textarea[required]').evaluateAll(nodes=>nodes.map(n=>n.value)),['Fixture answer 0','Fixture answer 1','Fixture answer 2']);
+  assert.deepEqual(await job.locator('form[data-ui=application-form] :required:invalid').evaluateAll(nodes=>nodes.map(n=>n.name||n.dataset.ui)),[]);
   assert.equal(await job.locator('input[type=radio]:checked').count(),1);
   assert.match(await job.locator('label:has(input[type=radio]:checked)').innerText(),/15 days or less/);
   assert.equal(await job.locator('input[name^=CA_]').inputValue(),'https://www.linkedin.com/in/einer-test-example/');

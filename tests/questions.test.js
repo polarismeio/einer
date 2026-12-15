@@ -261,3 +261,11 @@ test('cover letter drafting only applies to the designated required field',()=>{
  assert.equal(prompt(field),null);
  assert.equal(prompt({...field,coverLetter:true}).characters,900);
 });
+
+test('technical email metrics can be drafted while contact requests remain private',()=>{
+ const draft=label=>prompt({label,freeText:true,required:true});
+ for(const label of ['How would you measure email engagement?', 'How would you build an email list?'])
+  assert.ok(draft(label),label);
+ for(const label of ['Where should we email you?', 'Share your email list and describe your approach.', 'How do you build an email list? Include your email address.'])
+  assert.equal(draft(label),null,label);
+});
