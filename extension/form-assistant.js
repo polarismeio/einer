@@ -24,6 +24,7 @@ const privateField=/password|\b(pin|otp|ssn|pay|age|dob|tax|eeo|sms)\b|confident
 const contactPattern=/\b(?:e[- ]?mail|phone|mobile|cell|telephone|tel)\b/i;
 const thirdParty=/\b(?:referr?\w*|emergency|manager|supervisor|recruiter|relative|parent|friend|third party|spouse|guardian|employer|alternate|secondary|sign in|login|newsletter|subscribe)\b/i;
 function contactKind(label){
+ label=label.replace(/\s*\(optional\)$/,'');
  if(/^(?:(?:your|primary|personal|candidate|applicant|confirm) )*e[- ]?mail(?: (?:address|id))?$/.test(label))return 'email';
  if(/^(?:(?:your|primary|personal|candidate|applicant|contact) )*(?:phone|mobile(?: phone)?|cell(?: phone)?|telephone|tel|contact)(?: (?:number|no|num))?$/.test(label)&&label!=='contact')return 'phone';
  return '';

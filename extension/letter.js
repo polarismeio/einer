@@ -17,7 +17,9 @@ export function letterPrompt(field){
 export async function letterTask(generation,status,check,progress){
  const prepared=await generation;
  if(!prepared)return;
- if(prepared.error)throw prepared.error;
+ // A missing template or a rejected resume request must not block a
+ // separate letter based on this profile and the same job description.
+ if(prepared.error){await check();return;}
  const {task}=prepared;
  let state=task;
  for(let i=0;state?.state==='running'&&i<130;i++){
@@ -28,6 +30,7 @@ export async function letterTask(generation,status,check,progress){
   if(state.id!==task.id)throw Error('Résumé task changed.');
  }
  await check();
+ if(state?.state==='failed'||state?.state==='error')return;
  if(!task?.id||state?.state!=='complete')throw Error('The tailored résumé is unavailable.');
  return task.id;
 }

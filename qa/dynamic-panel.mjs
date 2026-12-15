@@ -16,12 +16,12 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
-  if(path==='/resume/tailor'){globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
+  if(path==='/resume/tailor'){if(globalThis.failResume)throw Error('Missing template');globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
    const {questions,description,resumeTaskId}=JSON.parse(file);
    if(questions.some(q=>q.label.includes('cover letter'))){
-    if(!questions[0].label.includes('what you would build first')||resumeTaskId!=='task'||!description.includes('browser SDK')||questions[0].minimum!==100||questions[0].limit!==150)throw Error('Incorrect cover letter context');
+    if(!questions[0].label.includes('what you would build first')||resumeTaskId!==(globalThis.failResume?undefined:'task')||!description.includes('browser SDK')||questions[0].minimum!==100||questions[0].limit!==150)throw Error('Incorrect cover letter context');
     return {answers:['SDK '.repeat(120).trim()]};
    }
    if(!description||questions.some(q=>q.label.includes('*Required')))throw Error('Invalid questions');
@@ -222,7 +222,7 @@ try{
  const posting={'@type':'JobPosting',url:roleURL,title:'SDK Engineer',hiringOrganization:{name:'Example SDK'},description:'Develop a browser SDK. '.repeat(12)};
  await job.route('**/*',r=>{
   const url=r.request().url();
-  if(url!==roleURL&&url!==roleURL+'/apply')return r.abort();
+  if(url!==roleURL&&url.split('?')[0]!==roleURL+'/apply')return r.abort();
   return r.fulfill({contentType:'text/html',body:url===roleURL?'<script type="application/ld+json">'+JSON.stringify({'@graph':[posting]})+'</script>':form});
  });
  await job.goto(roleURL+'/apply');
@@ -251,5 +251,28 @@ try{
   func:()=>globalThis.einerControls.resumeScan()}))[0].result,tabId);
  assert.equal(rescan.fields.length,1);
  assert(rescan.attached&&!rescan.fields[0].ready);
+ // A second run with the same field wording and no usable resume task.
+ await ui.evaluate(async()=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  panel.failResume=true;
+  const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});
+  await new Promise(resolve=>{
+   const tx=db.transaction('profiles','readwrite');
+   const store=tx.objectStore('profiles'),read=store.get('jane');
+   read.onsuccess=()=>store.put({...read.result,city:'Hanoi',location:'Hanoi Capital Region',
+    workHistory:Array.from({length:4},(_,i)=>({title:'Engineer',company:'Example '+i,description:''}))});
+   tx.oncomplete=resolve;
+  });
+  db.close();
+ });
+ await job.goto(roleURL+'/apply?run=2');
+ await until('On a company application form');
+ await apply();
+ await until('Missing template');
+ assert.equal(await job.locator('#zone').inputValue(),'GMT+7');
+ assert(await job.locator('#consent').isChecked());
+ assert.equal(await job.locator('textarea').inputValue(),'SDK '.repeat(120).trim());
+ assert.equal(await job.locator('input[type=file]').evaluate(el=>el.files.length),0);
+ console.log('Hanoi, privacy and independent letter after resume failure passed.');
  console.log('Linked SDK posting, plain Apply for heading and labelled upload button passed.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
