@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
 test('new profiles use browser scope while legacy records retain their original archive',async()=>{
- const source=(await readFile(new URL('../extension/backend.js',import.meta.url),'utf8')).replace('import { connection, browserIdentity } from "./connection.js";',`const connection=async()=>({token:'fixture'});const browserIdentity=async()=> 'a'.repeat(64);`);
+ const source=(await readFile(new URL('../extension/backend.js',import.meta.url),'utf8')).replace("'./job.js'",JSON.stringify(new URL('../extension/job.js',import.meta.url).href)).replace('import { connection, browserIdentity } from "./connection.js";',`const connection=async()=>({token:'fixture'});const browserIdentity=async()=> 'a'.repeat(64);`);
  const api=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
  const original=globalThis.fetch;
  const calls=[];

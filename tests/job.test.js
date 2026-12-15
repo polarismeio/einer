@@ -14,3 +14,10 @@ test("unavailable and internal pages cannot become job links", () => {
     assert.throws(() => jobFromTab({ url }), /job web page/);
   }
 });
+
+test('sign-in return parameters are removed while the job identifier stays intact', () => {
+  const base = 'https://landoffer.ai/careers/software-engineer';
+  const url = base + '?id=123&code=example&state=example&iss=example&scope=email&authuser=0&prompt=consent#apply';
+  assert.equal(jobFromTab({url}).jobLink, base + '?id=123#apply');
+  assert.equal(jobFromTab({url:base+'?code=role42'}).jobLink, base+'?code=role42');
+});
