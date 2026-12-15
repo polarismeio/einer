@@ -45,12 +45,12 @@ try {
  await p.locator('#name').fill('Canceled');await p.locator('#cancel-profile').click();assert.equal(saves.length,1);await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
  await p.locator('.profile-edit').click();await p.locator('#name').fill('Jane Updated');await p.locator('#title').fill('Senior Engineer');await p.locator('#location').fill('London');await p.locator('#phone').fill('456');await p.locator('#email').fill('updated@example.test');await p.locator('#linkedin-url').fill('https://www.linkedin.com/in/updated-example');await p.locator('[data-education=gpa]').fill('3.9');
  await p.locator('#work-history summary').click();
- const description=p.locator('[data-role-field=description]');
- assert.equal(await description.inputValue(),'Robotics');
- const contribution='Built a Python dashboard for support agents.';
- await description.fill(contribution);
+ const roles=p.locator('#work-fields fieldset');
+ assert.deepEqual(await roles.first().locator('input').evaluateAll(nodes=>nodes.map(n=>n.dataset.roleField)),['company','title','startDate','endDate']);
+ assert.equal(await roles.locator('textarea').count(),0);
+ await p.locator('[data-role-field=startDate]').fill('2021');
  await p.locator('#add-role').click();
- assert.equal(await description.count(),2);
+ assert.equal(await roles.count(),2);
  await p.locator('#work-fields button').last().click();
  await p.locator('#github-url').fill('https://github.com/example');
  await p.locator('#portfolio-url').fill('https://example.test/work');
@@ -111,11 +111,11 @@ try {
  assert.equal(saves[1].applicationAnswers.veteran,'');
  assert.equal(saves[1].applicationAnswers.sponsorship,'No');
  assert(!('projectExamples' in saves[1]));
- assert.equal(saves[1].email,'updated@example.test');assert.equal(saves[1].linkedinUrl,'https://www.linkedin.com/in/updated-example');assert.equal(saves[1].id,original.id);assert.equal(saves[1].sourceDigest,original.sourceDigest);assert.deepEqual(saves[1].workHistory,[{...workHistory[0],description:contribution}]);assert.equal(saves[1].education[0].description,'Honors');assert.equal(saves[1].education[0].gpa,'3.9');
+ assert.equal(saves[1].email,'updated@example.test');assert.equal(saves[1].linkedinUrl,'https://www.linkedin.com/in/updated-example');assert.equal(saves[1].id,original.id);assert.equal(saves[1].sourceDigest,original.sourceDigest);assert.deepEqual(saves[1].workHistory,[{...workHistory[0],startDate:'2021'}]);assert.equal(saves[1].education[0].description,'Honors');assert.equal(saves[1].education[0].gpa,'3.9');
  await p.reload();await p.getByRole('heading',{name:'Jane Updated'}).waitFor();assert.equal(await p.locator('.profile-card').count(),1);assert.match(await p.locator('.profile-card').textContent(),/456/);
  if(process.env.EINER_UPDATE_SCREENSHOT){await p.locator('.profile-card').hover();await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});}
  await p.locator('.profile-edit').click();
- assert.equal(await description.inputValue(),contribution);
+ assert.equal(await p.locator('[data-role-field=startDate]').inputValue(),'2021');
  assert.equal(await p.locator('#github-url').inputValue(),saves[1].github);
  assert.equal(await p.locator('#portfolio-url').inputValue(),saves[1].website);
  assert.equal(await p.locator('#answer-language').inputValue(),'Spanish');
@@ -137,8 +137,13 @@ try {
  await p.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');const store=tx.objectStore('profiles');const r=store.getAll();r.onsuccess=()=>{const profile=r.result[0];delete profile.sourceDigest;delete profile.serverSaved;store.put(profile)};tx.oncomplete=resolve});db.close()});
  await p.reload();await p.locator('.profile-edit').click();await p.locator('#name').fill('Legacy Updated');await p.locator('#save').click();await p.getByRole('heading',{name:'Legacy Updated'}).waitFor();assert.equal(saves[2].legacyIdentity.fullName,'Jane Updated');
  const records=await p.evaluate(async()=>{return (await import('./store.js')).listProfiles()});assert.equal(records[0].sourceDigest,'c'.repeat(64));assert.equal(records[0].serverSaved,true);
- await p.locator('#add').click();await p.locator('#name').fill('Second Profile');await p.locator('#title').fill('Engineer');await p.locator('#location').fill('Paris');await p.locator('#save').click();await p.getByRole('heading',{name:'Second Profile'}).waitFor();
- assert.deepEqual(saves[3].workHistory,[]);
+ await p.locator('#add').click();await p.locator('#name').fill('Second Profile');await p.locator('#title').fill('Engineer');await p.locator('#location').fill('Paris');
+ await p.locator('#work-history summary').click();
+ await p.locator('#add-role').click();
+ const newRole={company:'New Company',title:'Engineer',startDate:'2023',endDate:'Present'};
+ for(const [key,value] of Object.entries(newRole))await p.locator('[data-role-field='+key+']').fill(value);
+ await p.locator('#save').click();await p.getByRole('heading',{name:'Second Profile'}).waitFor();
+ assert.deepEqual(saves[3].workHistory,[{...newRole,location:'',description:''}]);
  assert.equal(await p.locator('.profile-disclosure').count(),2);
  assert.deepEqual(saves[3].applicationAnswers,{...defaults,workArrangement:'Remote',residencyState:'',contractNA:'All companies',location:'Auto',transgender:''});
  const profiles=await p.evaluate(async()=> (await import('./store.js')).listProfiles());
