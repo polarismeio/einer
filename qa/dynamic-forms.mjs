@@ -92,6 +92,45 @@ try{
  assert.equal(local.continued,false);
  assert.equal(await page.inputValue('#contact'),'5125550100');
  assert.equal(await page.inputValue('#mail'),'candidate@example.test');
+ // Dover-style detached label, required warning, and a remount before a single-field retry.
+ const dover=process.env.EINER_DOVER_FORM?await readFile(process.env.EINER_DOVER_FORM,'utf8'):`
+  <form><label>Email<input type=email></label>
+   <div><div>LinkedIn Profile URL *</div><div><input name=linkedinUrl type=text required></div></div>
+   <button type=submit>Submit application</button>
+  </form>`;
+ await page.evaluate(html=>{document.body.innerHTML=html;},dover);
+ const linked=await page.evaluate(async()=>{
+  const {fillRemaining}=await import('/form-assistant.js');
+  const profile={id:'test',linkedinUrl:'https://www.linkedin.com/in/example/'};
+  const input=document.querySelector('[name=linkedinUrl]');
+  const warning=document.createElement('p');
+  warning.textContent='Required';
+  input.parentElement.after(warning);
+  input.setAttribute('aria-invalid','true');
+  input.addEventListener('input',()=>{input.setAttribute('aria-invalid','false');warning.remove();});
+  let retry;
+  const sent=[];
+  const run=single=>fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,profile,single,
+   check:async()=>{},progress:()=>{},onFields:fields=>{retry=fields.find(f=>f.label==='LinkedIn Profile URL')?.retry||retry;},
+   request:async(path,payload)=>{sent.push(...(payload.fields||payload.questions||[]).map(f=>f.label));return {items:[],aiFields:0};}});
+  await run();
+  const first=input.value;
+  input.value='';
+  const replacement=input.cloneNode();
+  input.replaceWith(replacement);
+  const retryResult=await run(retry);
+  const second=replacement.value;
+  replacement.value='https://www.linkedin.com/in/manual/';
+  const occupied=await run(retry).then(()=>false,error=>error.message.includes('already has an answer'));
+  return {first,second,confirmed:retryResult.confirmed,manual:replacement.value,occupied,sent};
+ });
+ assert.equal(linked.first,'https://www.linkedin.com/in/example/');
+ assert.equal(linked.second,linked.first);
+ assert.equal(linked.confirmed,true);
+ assert.equal(linked.occupied,true);
+ assert.equal(linked.manual,'https://www.linkedin.com/in/manual/');
+ assert(!linked.sent.some(label=>label.includes('LinkedIn')));
+ console.log('Detached LinkedIn Profile URL, validation, remounted retry and preserved manual entry passed.');
  await page.evaluate(()=>{document.body.innerHTML=`
   <form><label>Best way to reach you by phone<input type="tel"></label>
   <label>Inbox for updates<input type="email"></label>

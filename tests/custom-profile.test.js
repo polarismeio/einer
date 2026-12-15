@@ -35,3 +35,14 @@ test('only standalone application privacy checkboxes are selected',()=>{
  for(const label of ['I agree to the privacy policy and terms','I agree to marketing under the privacy policy',
   'I do not accept the privacy notice','I certify that I have read the privacy policy'])assert.equal(checkbox(label),null);
 });
+
+test('LinkedIn profile URL variants resolve locally from the applicant profile',()=>{
+ for(const label of ['LinkedIn Profile URL','LinkedIn','LinkedIn URL','Your LinkedIn profile link','LinkedIn profile (optional)']){
+  assert.deepEqual(answer(label),[profile.linkedinUrl]);
+ }
+ const field={label:'LinkedIn Profile URL *',type:'url',options:[]};
+ assert.deepEqual(resolveField(field,profile,true),[profile.linkedinUrl]);
+ assert.equal(resolveField(field,{},true),null);
+ assert.equal(resolveField({...field,section:'Reference contact'},profile,true),null);
+ assert.equal(resolveField({...field,label:'Recruiter LinkedIn URL'},profile,true),null);
+});
