@@ -198,7 +198,7 @@ try{
   return report.message;
  });
  assert.match(empty,/AI checked 4 · 0 answered · 0 applied/);
- assert.match(empty,/Profile → Edit → Work history/);
+ assert.match(empty,/Complete the project question/);
  const second=await page.evaluate(async()=>{
   const {fillRemaining}=await import('/form-assistant.js');
   const batches=[];

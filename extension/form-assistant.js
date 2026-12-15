@@ -306,7 +306,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   }
  }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
  if(remaining.some(field=>missingProjects.has(field.id)))
-  notes.push('No verified project answer returned. Add your contributions, tools and lessons in Profile → Edit → Work history, then retry Apply.');
+  notes.push('No verified project answer returned. Complete the project question on the application.');
  if(remaining.some(letterField))notes.push('Check the cover letter. A verified 100–150 word draft was unavailable.');
  if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');

@@ -177,5 +177,5 @@ body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-r
 
 .language-fluent { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 
-#work-history textarea { resize: vertical; line-height: 1.5; }
+.role-period { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 #work-history fieldset { min-width: 0; overflow-wrap: anywhere; }

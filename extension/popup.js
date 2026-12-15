@@ -613,19 +613,24 @@ function addRole(entry = {}) {
   const legend = document.createElement("legend");
   legend.textContent = [entry.title, entry.company].filter(Boolean).join(" · ") || "New role";
   group.append(legend);
-  for (const [key, label] of [["company", "Company"], ["title", "Role"], ["location", "Location"],
-      ["startDate", "From"], ["endDate", "To"], ["description", "What you built and learned"]]) {
+  // Keep imported context on its own row, including after other roles are removed.
+  group.entry = {location: entry.location || "", description: entry.description || ""};
+  const period = document.createElement("div");
+  period.className = "role-period";
+  for (const [key, label] of [["company", "Company"], ["title", "Position title"],
+      ["startDate", "From"], ["endDate", "To"]]) {
     const wrapper = document.createElement("label");
     wrapper.className = "field";
     wrapper.textContent = label;
-    const input = document.createElement(key === "description" ? "textarea" : "input");
-    if (key === "description") input.rows = 6;
-    else input.type = "text";
+    const input = document.createElement("input");
+    input.type = "text";
     input.dataset.roleField = key;
     input.value = entry[key] || "";
+    if (key === "endDate") input.placeholder = "Present or date";
     wrapper.append(input);
-    group.append(wrapper);
+    (key.endsWith("Date") ? period : group).append(wrapper);
   }
+  group.append(period);
   const remove = document.createElement("button");
   remove.type = "button";
   remove.textContent = "Remove role";
@@ -636,7 +641,7 @@ function addRole(entry = {}) {
 $("add-role").onclick = () => { if (authenticated && !importing && !saving) addRole(); };
 function roleValues() {
   return Array.from($("work-fields").children, group => {
-    const entry = {};
+    const entry = {...group.entry};
     for (const input of group.querySelectorAll("[data-role-field]")) entry[input.dataset.roleField] = input.value.trim();
     return entry;
   }).filter(entry => Object.values(entry).some(Boolean));
