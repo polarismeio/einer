@@ -133,6 +133,12 @@ Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a 
 
 Open a job posting, choose a profile in the Application tab and click **Generate résumé** beside **Application fields**. Allow downloads if prompted. Keep the posting and side panel open while Astra prepares the PDF using your connected Drive template. Einer saves it under `Downloads/Einer/<profile name>/` and shows the downloaded filename. You can then attach it to your email. This action leaves page controls untouched and sends no messages.
 
+## Embedded job applications
+
+On Comeet, open the job posting and choose **Allow www.comeet.co** if prompted. Approve the site in Chrome, select a profile and click **Apply**. The job title, employer and description come from the posting. The contact fields and résumé picker belong to the application frame. Review the result and submit on the site yourself.
+
+Einer also checks direct, visible HTTPS frames on other sites for an application title or path and a recognizable form. If more than one qualifies, open the intended application directly. Frames nested inside other frames and redirected frame addresses are outside this workflow.
+
 ## Gem
 
 Open a posting on `jobs.gem.com` and click **Apply** in Einer. The scanner recognizes inline application sections with separate **Apply and save** and **Apply without saving** buttons. Review the answers and résumé on the page, then choose the submission option yourself.

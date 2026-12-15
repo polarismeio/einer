@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');
 manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');
-manifest.host_permissions.push('https://www.taskade.com/*','https://careers.example.test/*','https://job-boards.greenhouse.io/*');
+manifest.host_permissions.push('https://www.comeet.com/*','https://www.comeet.co/*','https://www.taskade.com/*','https://careers.example.test/*','https://job-boards.greenhouse.io/*');
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
@@ -401,4 +401,66 @@ try{
  assert.match((await result())[1],/✓[\s\S]*I test the smallest change first/);
  assert.equal(await job.locator('#first_name').inputValue(),'Jane');
  console.log('Hosted application question retry passed.');
+ // A job and a separate HTTPS application share a tab, alongside an unrelated widget.
+ const jobUrl='https://www.comeet.com/jobs/metalbear/8A.002/backend-software-engineer-rust-fully-remote/1C.176';
+ const formUrl='https://www.comeet.co/jobs/8A.002/1C.176/apply';
+ const parentPage=process.env.EINER_PARENT_HTML?await readFile(process.env.EINER_PARENT_HTML,'utf8'):`
+ <title>Rust Developer at MetalBear</title><h1 data-qa="positionTitle"><span>Rust Developer</span></h1>
+ <div data-qa="positionDescription">${'Build distributed developer tools. '.repeat(6)}</div>
+ <div data-qa="positionRequirements">Experience with Rust</div>
+ <iframe title="Job Application form" src="${formUrl}"></iframe>
+ <iframe src="${formUrl.replace('/apply','/social')}"></iframe>`;
+ const childPage=process.env.EINER_CHILD_HTML?await readFile(process.env.EINER_CHILD_HTML,'utf8'):`
+ <form id=applyForm><label>First name *<input id=inputFirstName></label>
+ <label>Last name *<input id=inputLastName></label><label>Email *<input type=email id=inputEmail></label>
+ <label>Phone *<input type=tel></label><label>Resume *<input type=file id=cv></label>
+ <label>Cover Letter<input type=file id=coverLetter></label><label>Portfolio<input type=file id=portfolio></label>
+ <button type=submit>Submit Application</button></form>`;
+ await job.unrouteAll();
+ await job.route('**/*',r=>{
+  const link=r.request().url();
+  const body=link===jobUrl?parentPage:link===formUrl?childPage:link.endsWith('/social')?'<form id=apply><label>Email<input type=email></label></form>':'';
+  return body?r.fulfill({contentType:'text/html; charset=utf-8',body:'<style>.ng-hide{display:none!important}</style>'+body}):r.abort();
+ });
+ await job.goto(jobUrl);
+ const child=job.frame({url:formUrl});
+ await child.evaluate(()=>document.addEventListener('submit',e=>{e.preventDefault();window.submitted=true}));
+ await ui.evaluate(()=>{chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).failResume=false;});
+ await until('embedded form on www.comeet.co');
+ await apply();
+ await until('Review before Submit');
+ assert.equal(await child.inputValue('#inputFirstName'),'Jane');
+ assert.equal(await child.inputValue('#inputLastName'),'Test');
+ assert.equal(await child.inputValue('#inputEmail'),'jane@example.test');
+ assert(await child.inputValue('input[type=tel]'));
+ assert.deepEqual(await child.evaluate(()=>['cv','coverLetter','portfolio'].map(id=>document.getElementById(id).files.length)),[1,0,0]);
+ assert.equal(await child.evaluate(()=>window.submitted),undefined);
+ assert.equal(await job.frame({url:/\/social$/}).inputValue('input'),'');
+ const capturedParent=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
+ assert.equal(capturedParent.url,jobUrl);
+ assert.equal(capturedParent.company,'MetalBear');
+ assert.match(capturedParent.description,/Rust/i);
+ console.log('Cross-origin application, parent job, isolated PDF, unrelated widget and no submit passed.');
+ // Exercise a different host with an unrecognized path and a descriptive iframe title.
+ const board='https://careers.example.test/jobs/other';
+ const generic='https://www.comeet.co/positions/opaque';
+ await job.unrouteAll();
+ await job.route('**/*',r=>{
+  const link=r.request().url();
+  if(link===board)return r.fulfill({contentType:'text/html',body:`
+    <script type="application/ld+json">{"@type":"JobPosting","title":"Engineer","hiringOrganization":{"name":"Other"},"description":"${'Maintain distributed systems. '.repeat(7)}"}</script>
+    <iframe hidden title="Application form" src="${generic}/hidden"></iframe>
+    <iframe title="Application form" src="${generic}"></iframe>`});
+  if(link.startsWith(generic))return r.fulfill({contentType:'text/html',body:'<form id=application><label>First name<input></label><label>Email<input type=email></label></form>'});
+  return r.abort();
+ });
+ await job.goto(board);
+ await until('embedded form on www.comeet.co');
+ await apply();
+ await until('Profile filled 2');
+ assert.equal(await job.frame({url:generic}).inputValue('input[type=email]'),'jane@example.test');
+ assert.equal(await job.frame({url:generic+'/hidden'}).inputValue('input[type=email]'),'');
+ await job.evaluate(()=>document.querySelector('iframe[hidden]').hidden=false);
+ await until('Multiple application frames');
+ console.log('Generic frame, hidden sibling exclusion and ambiguous destination rejection passed.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

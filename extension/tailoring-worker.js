@@ -1,3 +1,4 @@
+import {checkEmbedding,readParent} from './embedded.js';
 import {jobLink} from './job.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
@@ -19,7 +20,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   let {documentId,url,topUrl,request}=message;
   if(!Number.isInteger(tabId)||typeof documentId!=='string'||typeof profileId!=='string'||!request)throw Error('Reopen Einer on the application.');
   const target=new URL(url);
-  const custom=message.customResume===true&&frameId===0&&topUrl===url;
+  const child=message.customResume===true&&frameId>0&&typeof message.parentId==='string'
+    ?{parentId:message.parentId,topUrl,url}:null;
+  const postingUrl=new URL(child?topUrl:url);
+  const custom=message.customResume===true&&(!!child||frameId===0&&topUrl===url);
   const workable=frameId===0&&url===topUrl&&target.origin==='https://apply.workable.com'&&/^\/[\w-]+\/j\/[\w-]+(?:\/apply)?\/?$/.test(target.pathname);
   const overview=target.hostname==='jobs.ashbyhq.com'&&frameId===0&&topUrl===url&&/^\/[^/]+\/[^/]+\/?$/.test(target.pathname);
   const ashby=overview||target.hostname==='jobs.ashbyhq.com'&&/^\/[^/]+\/[^/]+\/application\/?$/.test(target.pathname);
@@ -50,14 +54,16 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     url=topUrl=page.scan.url;
     request={...request,url,documentKey:page.scan.documentKey,values:buildValues(selected,page.scan.fields)};
    }
+   let job,resumeError;
    const check=async()=>{
+    if(child)await checkEmbedding(tabId,child,job);
     const tab=await chrome.tabs.get(tabId);
     if(custom&&!tab.active||tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');
     const choice=(await chrome.storage.session.get('fill-profile:'+tabId))['fill-profile:'+tabId];
     if(choice&&choice!==profileId)throw Error('The selected profile changed. Press Apply again.');
     if(JSON.stringify((await cachedProfiles()).find(p=>p.id===profileId))!==snapshot)throw Error('Your profile changed. Press Apply again.');
     const [result]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:custom?()=>globalThis.einerControls?.resumeScan():()=>globalThis.einerGreenhouse?.resumeScan()});
-    if(!result?.result||result.result.url!==url||result.result.documentKey!==request.documentKey)throw Error('The application changed. Press Apply again.');
+    if(child&&result?.frameId!==frameId||!result?.result||result.result.url!==url||result.result.documentKey!==request.documentKey)throw Error('The application changed. Press Apply again.');
     return result.result;
    };
    await record({status:'running',message:'Checking current application fields…'});
@@ -72,35 +78,37 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const keepResume=initial.attached||initial.fields.some(f=>f.filename);
    // A parser may replace controls. Import before taking the snapshot used to fill.
    const resumeFirst=zoho||workable;
-   let job,resumeError;
    try{
     await record({status:'running',message:'Reading job description…'});
-    await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
-    const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async()=>{
-     try{
-      await globalThis.einerWorkable?.loadApplication();
-      return {job:globalThis.einerJobDescription.capture()};
-     }catch(error){return {error:error.message};}
-    }});
-    job=capture?.result?.job;
-    if(!job)job=await recoverPostingText({tabId,documentIds:[documentId]},url,message=>record({status:'running',message}));
-    if(!job&&capture?.result?.error)throw Error(capture.result.error);
-    if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+    if(child)job=await readParent(tabId,child,message=>record({status:'running',message}));
+    else{
+     await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
+     const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async()=>{
+      try{
+       await globalThis.einerWorkable?.loadApplication();
+       return {job:globalThis.einerJobDescription.capture()};
+      }catch(error){return {error:error.message};}
+     }});
+     job=capture?.result?.job;
+     if(!job)job=await recoverPostingText({tabId,documentIds:[documentId]},url,message=>record({status:'running',message}));
+     if(!job&&capture?.result?.error)throw Error(capture.result.error);
+     if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+    }
     if(!keepResume&&initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
     if(!keepResume&&(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']})))throw Error('Allow downloads to save the generated resume locally.');
    }catch(error){
-    if(resumeFirst&&!keepResume)throw error;
+    if(child||resumeFirst&&!keepResume)throw error;
     resumeError=error;
    }
    await check();
    // Observe early failures even on sites that fill fields during generation.
    const prepared=custom&&message.prepared;
-   if(prepared&&(!job||prepared.id!==request.id||prepared.posting.url!==target.origin+target.pathname||
+   if(prepared&&(!job||prepared.id!==request.id||prepared.posting.url!==postingUrl.origin+postingUrl.pathname||
      ['title','description','company','source'].some(key=>prepared.posting[key]!==job[key])))
     throw Error('The job or résumé field changed. Press Apply again.');
    const generation=keepResume?null:resumeError?Promise.resolve({error:resumeError}):
     prepared?Promise.resolve({task:prepared.task}):
-    tailoringRequest('',{...job,...(custom&&{url:target.origin+target.pathname}),profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
+    tailoringRequest('',{...job,...(custom&&{url:postingUrl.origin+postingUrl.pathname}),profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
      .then(task=>({task}),error=>({error}));
    // Keep the original document as the destination even if Chrome closes the popup.
    const runId=crypto.randomUUID();
@@ -265,19 +273,23 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     await record({status:'running',message:workable?'Importing résumé from My computer and waiting for Workable…':zoho?'Uploading résumé to Zoho and waiting for import…':'Attaching PDF to application…'});
     const [attached]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async request=>{
      try{
+      if(request.embedded){
+       if(parent!==top||window===top||location.href!==request.url)throw Error('The embedded application changed.');
+       return await globalThis.einerControls.attachResume(request);
+      }
       const current=globalThis.einerJobDescription.capture();
       if(['url','company','title','description'].some(key=>current[key]!==request.job[key]))throw Error('Job posting changed. Press Apply again for this job.');
       if(request.custom)return await globalThis.einerControls.attachResume(request);
       return await globalThis.einerGreenhouse.attachResume(request);
      }
      catch(error){return {error:error.message};}
-    },args:[{custom,url,documentKey:request.documentKey,id:current.fields[0].id,file,job}]});
+    },args:[{custom,embedded:!!child,url,documentKey:request.documentKey,id:current.fields[0].id,file,job:child?null:job}]});
     if(attached?.result?.error)throw Error(attached.result.error);
     if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
     const confirmed=attached.result.status==='attached';
 
     // The local download is complete. An optional cache failure must not block attachment.
-    await localResume(identity.email,file.id,{...file,...download,taskId:task.id,savedAt:Date.now(),jobUrl:jobLink(url)}).catch(()=>{});
+    await localResume(identity.email,file.id,{...file,...download,taskId:task.id,savedAt:Date.now(),jobUrl:jobLink(child?topUrl:url)}).catch(()=>{});
     return (attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.');
    }
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}

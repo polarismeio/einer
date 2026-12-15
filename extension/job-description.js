@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.version===6)return;
+ if(globalThis.einerJobDescription?.version===7)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -127,6 +127,16 @@
    const gem=gemPosting();
    if(gem)return gem;
   }
+  if(!path&&/^(www\.)?comeet\.com$/.test(location.hostname)){
+   const title=clean(document.querySelector('[data-qa=positionTitle] > span')?.innerText);
+   const tab=clean(document.title);
+   const company=tab.startsWith(title+' at ')?tab.slice(title.length+4).trim():'';
+   const sections=[...document.querySelectorAll('[data-qa=positionDescription],[data-qa=positionRequirements]')].filter(visible);
+   const description=sections.map(text).join('\n');
+   if(title&&company&&title.length<=300&&company.length<=200&&description.length>=100&&description.length<=LIMIT&&
+      sections.filter(node=>node.dataset.qa==='positionDescription').length===1)
+    return {url:location.href,title,company,description,source:'page:comeet'};
+  }
   const postings=[],organizations=[];
   function visit(value,depth=0){
    if(!value||typeof value!=='object'||depth>12)return;
@@ -219,5 +229,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={version:6,snapshot,accept,capture,loadApplication};
+ globalThis.einerJobDescription={version:7,snapshot,accept,capture,loadApplication};
 })();

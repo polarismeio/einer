@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===13)return;
+ if(globalThis.einerControls?.version===14)return;
  const ids=new WeakMap(),checks=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -240,7 +240,31 @@
  const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
   region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
  });
- globalThis.einerControls={version:13,
+ // Only direct, visible HTTPS application frames. Ignore social widgets and challenges.
+ function applicationFrames(){
+  if(window!==top||location.protocol!=='https:')return [];
+  const frames=[...document.querySelectorAll('iframe[src]')];
+  const links=[];
+  for(const frame of frames){
+   if(!visible(frame)||frame.hasAttribute('srcdoc'))continue;
+   const rect=frame.getBoundingClientRect();
+   if(rect.width<150||rect.height<100)continue;
+   let url;
+   try{url=new URL(frame.src);}catch{continue;}
+   if(url.protocol!=='https:'||url.username||url.password||url.origin===location.origin)continue;
+   if(/captcha|social|analytics|advert|tracking|login|sign-in/i.test(url.hostname+url.pathname+' '+frame.title))continue;
+   const path=location.pathname.split('/').filter(Boolean);
+   if(/^(www\.)?comeet\.com$/.test(location.hostname)){
+    if(path[0]!=='jobs'||path.length!==5||url.hostname!=='www.comeet.co'||
+       url.pathname.replace(/\/$/,'')!=='/jobs/'+path[2]+'/'+path[4]+'/apply')continue;
+   }else if(!/(?:^|\/)(?:apply|application|job[-_]application)(?:\/|$)/i.test(url.pathname)&&
+     !/job application|apply for (?:this )?(?:job|position)|application form/i.test(frame.title))continue;
+   if(frames.filter(item=>item.src===frame.src).length!==1)return [frame.src,frame.src];
+   links.push(frame.src);
+  }
+  return links;
+ }
+ globalThis.einerControls={version:14,applicationFrames,
   // Bind platform rows to the exact control, even for repeated question text.
   targets:()=>new Map(fields(false).map(({el,info})=>[el,{id:info.id,label:info.label,type:info.type}])),
   resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};

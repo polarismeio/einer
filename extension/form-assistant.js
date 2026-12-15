@@ -10,7 +10,7 @@ const aliases=new Map(Object.entries({
  'first name':'firstName','given name':'firstName','last name':'lastName',surname:'lastName','family name':'lastName',
  name:'fullName','full name':'fullName','your name':'fullName',email:'email','email address':'email','e-mail':'email',
  phone:'phone','phone number':'phone','mobile phone':'phone',linkedin:'linkedinUrl','linkedin profile':'linkedinUrl',
- 'linkedin url':'linkedinUrl',github:'github','github url':'github',website:'website',city:'city',location:'location',
+ 'linkedin url':'linkedinUrl',github:'github','github url':'github',website:'website','personal website':'website',city:'city',location:'location',
  'current city':'city','zip code':'postalCode','postal code':'postalCode','street address':'addressLine',
  'school or university':'institution','university':'institution','school':'institution','degree':'degree',
  'field of study':'discipline','major':'discipline','gpa':'gpa','country':'countryName','country of residence':'countryName',
@@ -130,7 +130,7 @@ export function resolveField(field,profile,custom,geography={}){
 }
 
 // The model returns data only. Bind every action to the original tab, frame and field snapshot.
-export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,prepareResume,getResumeTask,single,request=applicationRequest}){
+export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=false,custom=false,check,progress,onFields,prepareResume,getResumeTask,single,request=applicationRequest}){
  const session=await backendConnection();
  const frame={tabId,documentIds:[documentId]};
  const files=['resume-controls.js','form-controls.js',...(custom||single?['job-description.js']:[])];
@@ -164,7 +164,8 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   }
  }
  const description=(job?.description||'').slice(0,20000);
- const posting=(custom||single)&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
+ const source=new URL(parentJob?job.url:url);
+ const posting=(custom||single)&&job?{...job,url:source.origin+source.pathname}:null;
  const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
  let geography;
  const attempted=new Set(),localMisses=new Map();
@@ -269,7 +270,8 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
     }
    }
   }
-  if(posting){
+  if(parentJob)await check();
+  else if(posting){
    const live=await call('job');
    if(!live||['company','title','description'].some(key=>live[key]!==posting[key]))throw Error('Job posting changed. Press Apply again.');
   }

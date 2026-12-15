@@ -140,7 +140,7 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
   return {el,box,info,kind};
  }
  function resumeTargets(){
-  if(window!==window.top||location.protocol!=='https:')return [];
+  if(window.parent!==window.top||location.protocol!=='https:')return [];
   return scopes().flatMap(candidates);
  }
  function resumeScan(){
