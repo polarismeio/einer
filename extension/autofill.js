@@ -29,8 +29,48 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   let checklist=[];
+  const answers=new Map();
+  let answering=false,resumeTaskId;
+  const clearAnswers=()=>{answers.clear();resumeTaskId=undefined;};
+  const answerKey=field=>JSON.stringify([getTabId(),selected()?.id,currentUrl,field.snapshot?.documentId||field.documentId||customDocument,field.id,field.label]);
+  async function answerOne(field,custom){
+    if(filling||submitting||workdayBusy||scanning||!selected()||!hasAccess())return;
+    const key=answerKey(field),tabId=getTabId(),version=generation,profile=selected(),top=currentUrl;
+    const documentId=field.snapshot?.documentId||field.documentId||customDocument;
+    const url=field.snapshot?.result.url||top;
+    const current=()=>version===generation&&hasAccess()&&getTabId()===tabId&&currentUrl===top&&selected()?.id===profile.id;
+    const check=async()=>{
+      const tab=await chrome.tabs.get(tabId);
+      if(!current()||!tab.active||tab.url!==top)throw Error('Application changed. Scan again.');
+    };
+    answering=true;filling=true;$('fill-profile').disabled=true;
+    answers.set(key,{busy:true});render(true);
+    try{
+      await requireAccess();
+      const result=await fillRemaining({tabId,url,documentId,profile,custom,single:field.retry,check,progress:()=>{},
+        getResumeTask:()=>custom?resumeTaskId:undefined});
+      await check();
+      const error=result.confirmed?'':result.draft?'The page did not accept this answer. Review it below.':
+        result.failed?'Could not reach Astra. Try again.':'No verified answer available. Complete this field on the page.';
+      answers.set(key,{text:result.draft,confirmed:result.confirmed,error});
+      if(custom&&result.confirmed){
+        field.status='filled';
+        customStatus=customFields.some(f=>f.required&&f.status==='failed')?'Review the remaining required fields.':'Review the form before submitting.';
+        $('form-status').textContent=customStatus;
+      }
+    }catch(error){
+      if(current())answers.set(key,{error:error.message||'Could not fill this field.'});
+    }finally{
+      answering=false;filling=false;$('fill-profile').disabled=false;
+      if(current()){
+        if(custom)render(true);
+        else {signature='';await scan();}
+      }
+      updateButton();
+    }
+  }
   function reset() {
-    hasPicker=false;customFields=[];customStatus='';checklist=[];
+    clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -52,15 +92,37 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const heading=document.createElement('div');heading.className='form-field-heading';
       const title=fieldLabel(field.label,field.required);
       const status=document.createElement('span');status.className='field-state';
-      const success=custom?field.status==='filled':workday?field.complete:field.status==='filled' && field.owner===profile?.id && value===field.filledValue;
+      const key=answerKey(field);
+      if(!custom&&answers.get(key)?.confirmed&&(workday?!field.complete:!field.occupied||field.missing))answers.delete(key);
+      const response=answers.get(key);
+      const success=response?.confirmed||(custom?field.status==='filled':workday?field.complete:field.status==='filled' && field.owner===profile?.id && value===field.filledValue);
       if(success)status.textContent='✓';
       else if(custom)status.textContent=field.status==='existing'?'Existing':field.status==='pending'?'Pending':'Needs review';
       else if(!workday)status.textContent=field.status==='failed'?'Needs review':field.status==='existing'?'Existing':field.status==='unavailable'?'Unavailable':!field.automatic&&!fromProfile?'Manual':!value?'Missing':'Pending';
-      if(field.missing)status.textContent=field.snapshot.result.workable?'Needs review':field.snapshot.result.ashby&&!field.automatic&&!fromProfile?'Review':'';
+      if(field.missing&&!success)status.textContent=field.snapshot.result.workable?'Needs review':field.snapshot.result.ashby&&!field.automatic&&!fromProfile?'Review':'';
       if(workday&&!success)status.setAttribute('aria-label','Unanswered or invalid');
-      if(success&&!field.missing){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
+      if(success&&(!field.missing||response?.confirmed)){status.classList.add('success');status.setAttribute('role','img');status.setAttribute('aria-label','Filled successfully');status.title='Filled and verified in the page';}
       heading.append(title,status);card.append(heading);
-      if(value||field.automatic||fromProfile){
+      if(field.retry&&!success&&!field.occupied&&field.status!=='unavailable'&&profile&&
+         !/captcha|one.time code|verification code|password|signature/i.test(field.label)){
+        const button=document.createElement('button');
+        button.type='button';button.className='answer-one';
+        button.textContent=response?.busy?'…':'✦ AI';
+        button.title='Generate and fill this answer';
+        button.setAttribute('aria-label',button.title+' — '+field.label);
+        button.onclick=()=>answerOne(field,custom);
+        heading.append(button);
+      }
+      if(response){
+        const output=document.createElement('div');
+        output.className='question-answer';output.setAttribute('role','status');
+        output.textContent=response.busy?'Preparing answer…':response.text||'';
+        if(response.error){
+          const note=document.createElement('small');note.textContent=response.error;output.append(note);
+        }
+        card.append(output);
+      }
+      if(!response&&(value||field.automatic||fromProfile)){
         const text=document.createElement('p');text.className='field-value';text.textContent=value||(field.kind==='workSample'?'Add a GitHub or portfolio URL in Profile.':'Not set in Profile');card.append(text);
       }
       if(workday&&field.duplicate&&!workdayReady){
@@ -87,13 +149,13 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
           card.append(remove);
         }
       }
-      if(field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
+      if(!response&&field.message){const note=document.createElement('small');note.textContent=field.message;card.append(note);}
       return card;
     }));
     updateButton();onRender(currentUrl);
   }
   function updateButton(){
-    for(const button of $('form-fields').querySelectorAll('.remove-duplicate'))button.disabled=workdayBusy||filling||submitting||!hasAccess();
+    for(const button of $('form-fields').querySelectorAll('.remove-duplicate,.answer-one'))button.disabled=workdayBusy||filling||submitting||scanning||!hasAccess();
     $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
     // Workday offers Submit only on its Review step.
     $('submit-application').hidden=workday?!workdayReady:!snapshots.length||!!(snapshots[0]?.result.ashby||snapshots[0]?.result.jazz||snapshots[0]?.result.zoho||snapshots[0]?.result.workable);
@@ -102,20 +164,20 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   async function workdayPage(tabId){
     try{
       const target={tabId,frameIds:[0]};
-      await chrome.scripting.executeScript({target,files:['application-options.js','workday-form.js']});
+      await chrome.scripting.executeScript({target,files:['resume-controls.js','form-controls.js','application-options.js','workday-form.js']});
       const [result]=await chrome.scripting.executeScript({target,func:()=>{
         const form=globalThis.einerWorkdayForm;
         const ready=form.ready();
         // Only inspect application steps. Keep account fields and answers out of the UI.
         const screen=form.gate();
-        const questions=screen==='application'&&!ready?form.scan().checklist:[];
+        const questions=screen==='application'&&!ready?form.scan(globalThis.einerControls.targets()).checklist:[];
         return {ready,questions,screen};
       }});
       return {...result?.result,documentId:result?.documentId};
     }catch{return null;}
   }
   async function scan({reloadProfiles=false}={}) {
-    if(!hasAccess()||!Number.isInteger(getTabId())||scanning||(filling&&!workday))return;
+    if(answering||!hasAccess()||!Number.isInteger(getTabId())||scanning||(filling&&!workday))return;
     scanning=true;updateButton();const version=generation;
     try {
       const tab=await chrome.tabs.get(getTabId());
@@ -133,7 +195,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(choice!==prior||previous!==JSON.stringify(selected())){signature='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -156,19 +218,39 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         const saved=state?.profileId===selected()?.id?state?.steps||[]:[];
         const questions=page?.ready||state?.status==='Application submitted.'?
           saved.flatMap(entry=>entry.questions):page?.questions||[];
-        checklist=questions.map(item=>({...item,required:true,...(item.duplicate&&{documentId:page.documentId})}));
+        checklist=questions.map(item=>({...item,required:true,documentId:page?.documentId}));
         onScan([]);render();return;
       }
       checklist=[];workdayReady=false;
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['resume-controls.js','form-controls.js','ashby-form.js','zoho-form.js','workable-form.js','application-options.js','greenhouse-form.js','verification-form.js']});
-      const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>({...globalThis.einerGreenhouse?.scan(),
-        hasPicker:window===window.top&&!!globalThis.einerControls?.resumeScan().fields.length})});
+      const watching=customFields.filter(f=>answers.get(answerKey(f))?.confirmed).map(f=>f.id);
+      const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},args:[watching],func:watching=>{
+        const form=globalThis.einerGreenhouse, result=form?.scan();
+        if(result?.supported&&result.fields.length){
+          const targets=globalThis.einerControls.targets();
+          for(const f of result.fields){
+            if(!f.occupied)f.retry=targets.get(form.elementFor(f.id));
+          }
+        }
+        const checked=watching.length&&window===window.top?globalThis.einerControls.scan(true,true)
+          ?.filter(f=>watching.includes(f.id)).map(({id,occupied,valid,matches})=>({id,occupied,valid,matches})):undefined;
+        return {...result,checked,hasPicker:window===window.top&&!!globalThis.einerControls?.resumeScan().fields.length};
+      }});
       if(version!==generation||!hasAccess()||(await chrome.tabs.get(tab.id)).url!==currentUrl)return;
       // Ignore hidden application iframes, even though their own document has layout boxes.
       const key=url=>{const parsed=new URL(url);parsed.hash='';return parsed.href;};
       if(customDocument&&customDocument!==results.find(s=>s.frameId===0)?.documentId){
-        customFields=[];customStatus='';customDocument='';
+        clearAnswers();customFields=[];customStatus='';customDocument='';
+      }
+      const checked=results.find(s=>s.documentId===customDocument)?.result.checked;
+      for(const id of watching){
+        const field=customFields.find(f=>f.id===id),live=checked?.find(f=>f.id===id);
+        if(!field||live?.valid&&live.matches)continue;
+        answers.delete(answerKey(field));
+        field.status=live?.valid?'existing':'failed';
+        if(live?.occupied)delete field.retry;
+        customStatus='The page changed. Review your answers.';
       }
       hasPicker=results.some(s=>s.result?.hasPicker);
       const reachable=new Set(results.filter(s=>s.frameId===0));
@@ -196,7 +278,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     finally{scanning=false;updateButton();}
   }
   $('fill-profile').onchange=()=>{
-    customFields=[];customStatus='';
+    clearAnswers();customFields=[];customStatus='';
     generation++;
     signature='';
     if(workday)checklist=[];
@@ -283,7 +365,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
           customDocument=frame.documentId;customFields=[...fields,...resumeRows];
           render(true);
         };
-        onFields([]);
+        clearAnswers();onFields([]);
         progress('Scanning application fields…');
         let preparing;
         const prepareResume=(posting,scan)=>{
@@ -296,7 +378,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
             .then(task=>({task,posting,id}),error=>({error}));
         };
         const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields,prepareResume,
-          getResumeTask:()=>letterTask(preparing,tailoringRequest,check,progress)});
+          getResumeTask:async()=>{
+            const id=await letterTask(preparing,tailoringRequest,check,progress);
+            await check();resumeTaskId=id;return id;
+          }});
         await check();
         const [resume]=await chrome.scripting.executeScript({target:{tabId,documentIds:[frame.documentId]},
           func:()=>globalThis.einerControls.resumeScan()});
@@ -339,6 +424,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       return;
     }
     if(snapshots.length!==1){$('form-status').textContent='Open one Greenhouse, Ashby, Workable, Zoho Recruit or ApplyToJob application form to prepare its resume.';return;}
+    clearAnswers();
     const browserInput=snapshots[0].frameId===0&&!snapshots[0].result.ashby&&!snapshots[0].result.jazz&&!snapshots[0].result.zoho&&!snapshots[0].result.workable;
     const inputTab=getTabId();
     filling=true;const version=generation, owner=selected().id, url=currentUrl;
@@ -373,7 +459,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       updateButton();
     }
   });
-  setInterval(()=>{if(hasAccess()&&!$('application').hidden){if(submitting){
+  setInterval(()=>{if(!answering&&hasAccess()&&!$('application').hidden){if(submitting){
     const key='submit-result:'+getTabId();
     chrome.storage.session.get(key).then(data=>{if(submitting&&hasAccess()&&data[key]&&!data[key].done)$('submit-status').textContent=data[key].message;});
    }else if(!filling||workday)void scan();else chrome.storage.session.get('tailor-result:'+getTabId()).then(data=>{const state=data['tailor-result:'+getTabId()];if(state&&filling&&hasAccess())$('form-status').textContent=state.message;}).catch(()=>{});}},2000);

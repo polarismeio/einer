@@ -307,7 +307,7 @@
  }
 
  let sequence=0;
- function fields(){
+ function fields(targets){
   return containers().flatMap(box=>{
    const info=describe(box);
    if(!info)return [];
@@ -318,7 +318,7 @@
     !!info.control.validity&&!info.control.validity.valid&&info.type==='text'||
     shown('[data-automation-id="errorMessage"],[data-automation-id="inputAlert"]',box).length>0;
    const unavailable=info.control.matches(':disabled,[aria-disabled="true"]')||(info.type==='text'&&info.control.readOnly);
-   return [{invalid,unavailable,id:box.dataset.einerField,label:label.replace(/\s*\*+\s*$/,''),type:info.type,required,value:valueOf(info),
+   return [{...(targets?.get?.(info.control)&&{retry:targets.get(info.control)}),invalid,unavailable,id:box.dataset.einerField,label:label.replace(/\s*\*+\s*$/,''),type:info.type,required,value:valueOf(info),
     maxLength:info.control.maxLength>0?info.control.maxLength:0,multiline:info.control.tagName==='TEXTAREA',...sectionOf(box)}];
   });
  }
@@ -426,11 +426,11 @@
    unavailable:selected.length>0||controls.some(el=>el.disabled||el.getAttribute('aria-disabled')==='true')};
   return {field,controls};
  }
- function scan(){
+ function scan(targets){
   const step=clean(shown('[data-automation-id="progressBarActiveStep"]')[0]?.innerText.replace(/(current )?step \d+ of \d+/i,''))||
    clean(shown('main h2,h2')[0]?.innerText);
   const next=shown(nextSelector)[0];
-  const items=fields();
+  const items=fields(targets);
   const selfIdentify=/\bself[ -]?identif(?:y|ication)\b/i.test(step)||
    shown('main h1,main h2,main h3,main [role="heading"]').some(el=>/voluntary self[ -]?identification of disability/i.test(el.innerText));
   const group=selfIdentify&&disabilityGroup();
@@ -450,7 +450,7 @@
   const checklist=items.filter(f=>f.required&&f.label).map(f=>{
    const section={work:'Work experience',education:'Education',website:'Website',language:'Language'}[f.section];
    const label=section?section+' '+(f.index+1)+' · '+f.label:f.label;
-   return {label,complete:!!f.value&&!f.invalid,...(f.duplicate&&{duplicate:f.duplicate})};
+   return {label,...(targets&&{id:f.id}),...(!selfIdentify&&!f.value&&f.retry&&{retry:f.retry}),complete:!!f.value&&!f.invalid,...(f.duplicate&&{duplicate:f.duplicate})};
   });
   const resumeId=items.some(f=>f.type==='file')?resumeTarget()?.key:null;
   const loading=(!items.length&&!/^review/i.test(step)&&!ready()&&!Object.keys(sections()).length)||!!shown('main [aria-busy="true"],[data-automation-id="loadingIndicator"],[data-automation-id="file-upload-progress"]').length;

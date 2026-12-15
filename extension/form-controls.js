@@ -1,7 +1,7 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===11)return;
- const ids=new WeakMap();
+ if(globalThis.einerControls?.version===12)return;
+ const ids=new WeakMap(),checks=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
  let serial=0;
@@ -157,13 +157,14 @@
     placeholder:clean(el.placeholder).slice(0,180),section:legend.slice(0,160),help:instructions(check&&group?group:el).slice(0,400),
     limit:el.maxLength>0?Math.min(4000,el.maxLength):4000,min:el.min||'',max:el.max||''};
    if(inventory&&occupied){
-    rows.push({info:{id:info.id,label:title,required:info.required,occupied:true,
+    const matches=checks.get(el)?.();
+    rows.push({info:{id:info.id,label:title,required:info.required,occupied:true,...(matches!==undefined&&{matches}),
      valid:members.every(x=>(x.validity.valid||multiChoice(info)&&x.validity.valueMissing&&members.some(m=>m.checked))&&x.getAttribute('aria-invalid')!=='true')}});
    }else rows.push({el,info,choices,check});
   }
   return rows;
  }
- async function fill(custom,field,values){
+ async function fill(custom,field,values,track=false){
   const row=fields(custom)?.find(r=>r.info.id===field.id);
   // chrome.scripting may reorder object keys. Compare the complete field
   // snapshot by key while retaining the order of the choices.
@@ -215,10 +216,15 @@
    verify=()=>info.dialCode!==undefined||info.type==='tel'&&/\bwhatsapp\b/i.test(info.label)?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===value;
   }
   await wait(180);
-  return el.isConnected&&verify()&&(el.validity.valid||multiChoice(info)&&el.validity.valueMissing)&&el.getAttribute('aria-invalid')!=='true';
+  const accepted=()=>el.isConnected&&verify()&&(el.validity.valid||multiChoice(info)&&el.validity.valueMissing)&&el.getAttribute('aria-invalid')!=='true';
+  if(track)checks.set(el,accepted);
+  return accepted();
  }
  const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
   region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
  });
- globalThis.einerControls={version:11,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:12,
+  // Bind platform rows to the exact control, even for repeated question text.
+  targets:()=>new Map(fields(false).map(({el,info})=>[el,{id:info.id,label:info.label,type:info.type}])),
+  resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

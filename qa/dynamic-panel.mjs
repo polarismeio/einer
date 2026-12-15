@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');
 manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');
-manifest.host_permissions.push('https://careers.example.test/*');
+manifest.host_permissions.push('https://careers.example.test/*','https://job-boards.greenhouse.io/*');
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
@@ -20,6 +20,12 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
    const {questions,description,resumeTaskId}=JSON.parse(file);
+   if(questions[0].label==='Describe your testing approach'){
+    if(questions.length!==1)return {answers:questions.map(()=> '')};
+    globalThis.retryRequested=true;
+    await new Promise(resolve=>setTimeout(resolve,500));
+    return {answers:['I test the smallest change first.']};
+   }
    if(questions.some(q=>q.label.includes('cover letter'))){
     if(!questions[0].label.includes('what you would build first')||resumeTaskId!==(globalThis.failResume?undefined:'task')||!description.includes('browser SDK')||questions[0].minimum!==100||questions[0].limit!==150)throw Error('Incorrect cover letter context');
     return {answers:['SDK '.repeat(120).trim()]};
@@ -96,7 +102,11 @@ try{
   document.querySelector('[name=cv]').onchange=()=>window.changes++;
   document.addEventListener('submit',e=>{e.preventDefault();window.submitted=true;});
  });
- const apply=()=>ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+ const apply=()=>ui.waitForFunction(()=>{
+  const button=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply:enabled');
+  if(!button)return false;
+  button.click();return true;
+ });
  const until=async msg=>{
   try{await ui.waitForFunction(msg=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent.includes(msg),msg);}
   catch{throw Error(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#form-status').textContent));}
@@ -275,4 +285,59 @@ try{
  assert.equal(await job.locator('input[type=file]').evaluate(el=>el.files.length),0);
  console.log('Hanoi, privacy and independent letter after resume failure passed.');
  console.log('Linked SDK posting, plain Apply for heading and labelled upload button passed.');
+ // Retry one of two identically labelled fields, leaving the other and the PDF alone.
+ await job.unrouteAll();
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:`
+  <script type="application/ld+json">${JSON.stringify(posting)}</script>
+  <form id="application"><label>Email<input type=email value="jane@example.test"></label>
+  <label>Resume<input type=file></label><label>Describe your testing approach<textarea required></textarea></label>
+  <label>Describe your testing approach<textarea required></textarea></label></form>`}));
+ await job.goto(roleURL+'/retry');
+ await job.locator('input[type=file]').setInputFiles({name:'Existing.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-example')});
+ await until('On a company application form');
+ await apply();
+ await until('2 required fields need review');
+ const retry=index=>ui.evaluate(index=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  panel.retryRequested=false;
+  panel.document.querySelectorAll('.answer-one')[index].click();
+ },index);
+ const result=()=>ui.evaluate(()=>[...chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelectorAll('.form-field')].map(el=>el.innerText));
+ const waitIdle=()=>ui.waitForFunction(()=>!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').disabled);
+ await retry(1);
+ await waitIdle();
+ assert.equal(await job.locator('textarea').first().inputValue(),'');
+ assert.equal(await job.locator('textarea').last().inputValue(),'I test the smallest change first.');
+ assert.match((await result())[2],/✓[\s\S]*I test the smallest change first/);
+ await job.locator('textarea').first().evaluate(el=>el.addEventListener('input',()=>el.value='',{once:true}));
+ await retry(0);
+ await waitIdle();
+ assert.match((await result())[1],/I test the smallest change first[\s\S]*did not accept/);
+ assert.equal(await job.locator('textarea').first().inputValue(),'');
+ await retry(0);
+ await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).retryRequested);
+ await job.locator('textarea').first().fill('My manual answer');
+ await waitIdle();
+ assert.equal(await job.locator('textarea').first().inputValue(),'My manual answer');
+ assert.equal(await job.locator('input[type=file]').evaluate(el=>el.files[0].name),'Existing.pdf');
+ await job.locator('textarea').last().fill('');
+ await ui.waitForFunction(()=>!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelectorAll('.form-field')[2].querySelector('.success'));
+ console.log('Single question, duplicate labels, rejected draft and concurrent editing passed.');
+ // A hosted form uses platform IDs, distinct from the shared scanner IDs.
+ await job.unrouteAll();
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:`
+  <script type="application/ld+json">${JSON.stringify(posting)}</script>
+  <form id="application-form"><label>First name<input id=first_name value="Jane"></label>
+  <label>Describe your testing approach<textarea required></textarea></label></form>`}));
+ await job.goto('https://job-boards.greenhouse.io/example/jobs/123');
+ await ui.waitForFunction(()=>{
+  const d=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document;
+  return d.querySelectorAll('.form-field').length===2&&d.querySelector('.answer-one:enabled');
+ });
+ await retry(0);
+ await waitIdle();
+ assert.equal(await job.locator('textarea').inputValue(),'I test the smallest change first.');
+ assert.match((await result())[1],/✓[\s\S]*I test the smallest change first/);
+ assert.equal(await job.locator('#first_name').inputValue(),'Jane');
+ console.log('Hosted application question retry passed.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

@@ -893,8 +893,11 @@ async function run(){
     !!d.querySelector('#form-fields .field-state.success')===done;
   },checked,{polling:100,timeout:10000});
   await expectCity(false);
-  await job.locator('#city').fill('Berlin');
+  await ui.waitForFunction(()=>!!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('.answer-one:enabled'));
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('.answer-one').click());
   await expectCity(true);
+  assert.equal(await job.locator('#city').inputValue(),'Berlin');
+  assert.equal(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('.question-answer')?.textContent),'Berlin');
   await job.locator('#city').evaluate(el=>el.setAttribute('aria-invalid','true'));
   await expectCity(false);
   await job.locator('#city').fill('');
