@@ -169,4 +169,49 @@ try{
  await page.evaluate(()=>{document.querySelector('h1').textContent='AI Engineer';document.body.append(document.querySelector('form').cloneNode(true));});
  assert.equal(await page.evaluate(()=>window.einerControls.scan(true,true)),null);
  console.log('Opaque application route, required fields, unrelated and ambiguous forms passed.');
+ // A second step can replace all contact inputs without navigation.
+ await page.evaluate(()=>{document.body.innerHTML=`<form>
+  <h2>What you've built</h2>
+  <h3 id="history">Your experience, in chronological order *</h3>
+  <p>Role, company, dates, and what you built and owned there.</p>
+  <div data-block-type="TEXTAREA"><textarea aria-labelledby="history" required></textarea></div>
+  <h3 id="examples">Two things you built that you're proud of *</h3>
+  <div data-block-type="TEXT">Explain what each project does and who uses it.</div>
+  <div data-block-type="TEXTAREA"><textarea aria-labelledby="examples" required></textarea></div>
+  <label>The best link to show us your work *<input required type=url></label>
+  <h3 id="types">What kinds of things have you built? *</h3>
+  <p>Tick all that apply.</p>
+  <fieldset aria-labelledby="types">
+   ${['Mobile apps','Websites or web apps','Data tools'].map((v,i)=>`<input id="opt${i}" style="opacity:0" type=checkbox required><label for="opt${i}">${v}</label>`).join('')}
+   <div hidden><input type=checkbox id="extra"><label for="extra">Hidden option</label></div>
+  </fieldset>
+  <label>Your main stack *<input required type=text></label>
+  <label>One thing you built that failed *<textarea required></textarea></label>
+  <button type=submit>Next</button></form>`;});
+ const second=await page.evaluate(async()=>{
+  const {fillRemaining}=await import('/form-assistant.js');
+  const batches=[];
+  const report=await fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,check:async()=>{},progress:()=>{},onFields:()=>{},
+   profile:{id:'demo',github:'https://github.com/example',workHistory:[
+    {company:'Second',title:'Engineer',startDate:'2022',description:'Built web apps.'},
+    {company:'First',title:'Developer',startDate:'2019',description:'Built data tools.'}]},
+   request:async(path,payload)=>{
+    batches.push({path,fields:payload.fields});
+    return {aiFields:payload.fields.length,items:payload.fields.map(f=>({id:f.id,values:f.options.length?f.options.slice(1):['Test answer']}))};
+   }});
+  return {batches,filled:report.filled,fields:window.einerControls.scan(true,true)};
+ });
+ assert.equal(second.filled,6);
+ assert.equal(second.batches.length,1);
+ assert.equal(second.batches[0].path,'/applications/form-answers');
+ const pending=second.batches[0].fields;
+ assert.equal(pending.length,4);
+ assert.match(pending[0].help,/who uses it/);
+ assert.deepEqual(pending[1].options,['Mobile apps','Websites or web apps','Data tools']);
+ assert.equal(pending[1].help,'Tick all that apply.');
+ assert.equal(await page.locator('input:checked').count(),2);
+ assert.equal(await page.inputValue('input[type=url]'),'https://github.com/example');
+ assert.match(await page.locator('textarea').first().inputValue(),/Developer at First.*Engineer at Second/s);
+ assert.equal(second.fields.filter(f=>f.required&&f.occupied&&f.valid).length,6);
+ console.log('Professional follow-up, grouped styled checkboxes, history, work link and AI context passed.');
 }finally{await browser.close();}

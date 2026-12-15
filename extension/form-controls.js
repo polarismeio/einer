@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===9)return;
+ if(globalThis.einerControls?.version===10)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -15,6 +15,13 @@
  const refs=(el,name)=>clean(el.getAttribute(name)).split(' ').map(id=>text(el.getRootNode().getElementById(id))).join(' ').trim();
  const label=el=>refs(el,'aria-labelledby')||clean(el.getAttribute('aria-label'))||text(el.labels?.[0]);
  const visible=el=>(!el.checkVisibility||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden=true]')&&getComputedStyle(el).visibility==='visible';
+ // Styled checkboxes can hide the native control while its linked label is visible.
+ function visibleControl(el){
+  if(visible(el))return true;
+  if(!el.matches('input[type=checkbox],input[type=radio]')||el.closest('[hidden],[inert],[aria-hidden=true]'))return false;
+  const group=el.closest('fieldset,[role=group],[role=radiogroup]');
+  return !!group&&visible(group)&&[...el.labels].some(item=>group.contains(item)&&visible(item)&&text(item));
+ }
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const placeholder=s=>/^(?:[-–— ]*|(?:please )?(?:select|choose)(?: (?:one|an? option))?[. …-]*)$/i.test(clean(s));
  const excluded='nav,header,footer,[role=search],[role=navigation],[role=dialog][aria-label*="login" i]';
@@ -35,6 +42,26 @@
    }
   }
   return '';
+ }
+ // Follow-up pages can replace all contact controls without changing URL.
+ function professionalStep(form,usable){
+  const prompts=[...form.querySelectorAll('textarea,input[type=text],input[type=url]')].filter(usable).map(contextLabel);
+  if(prompts.length<2||!form.querySelector('textarea')||
+     ![...form.querySelectorAll('button,input[type=submit]')].some(el=>visible(el)&&/^(next|continue|submit application)$/i.test(clean(el.innerText||el.value))))return false;
+  const topics=[/\b(experience|work history|employment history)\b/i,/\b(built|projects?|portfolio|developed)\b/i,
+   /\b((?:tech|main|technology) stack|technical skills|coding tools?|programming languages?)\b/i];
+  return topics.filter(pattern=>prompts.some(title=>pattern.test(title))).length>=2;
+ }
+ // Some builders put help in a separate block between the linked title and input.
+ function instructions(el){
+  const direct=refs(el,'aria-describedby');
+  if(direct)return direct;
+  const block=el.closest('fieldset,[data-block-type]');
+  const help=block?.previousElementSibling;
+  const title=document.getElementById(el.getAttribute('aria-labelledby')||'');
+  if(!title||!help?.matches('[data-block-type="TEXT"],p,small')||!visible(help)||
+    !help.previousElementSibling?.contains(title)||help.querySelector('input,textarea,select,button'))return '';
+  return text(help);
  }
  // Hosted questionnaires often have an opaque URL and a bare form.
  // Require independent role and applicant signals before using saved data.
@@ -63,7 +90,7 @@
     /resume|résumé|\bcv\b|curriculum vitae/i.test(form.innerText||'');
    return (count>0||upload)&&!/newsletter|subscribe|sign.?in|log.?in|job.alert|search/i.test(hint)&&
     (/appl(?:y|ication)|candidate|careers?|resume|résumé/i.test(hint)||
-     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2||upload||applicantStep(form,scope,usable));
+     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2||upload||applicantStep(form,scope,usable)||professionalStep(form,usable));
   });
   if(forms.length)return forms.length===1?forms[0]:null;
   if(!application)return null;
@@ -84,11 +111,17 @@
   }
   return candidates.size===1?[...candidates][0]:null;
  }
+ // A "tick all that apply" group may mark every native checkbox as required.
+ // Only interpret the selection as a group when the instructions say so.
+ function multiChoice(info){
+  return info.type==='checkbox'&&info.options.length>1&&
+   /\b(?:tick|select|choose|check) all (?:that |which )?apply\b/i.test(info.help+' '+info.label);
+ }
  function fields(custom,inventory=false){
   const root=region(custom);
   if(!root)return custom&&resumeScan().fields.length?[]:null;
   const controls=[...root.querySelectorAll('input,textarea,select')].filter(el=>
-   visible(el)&&!el.matches('[autocomplete*=password],[autocomplete=one-time-code],[autocomplete^=cc-]')&&!el.matches(':disabled,[readonly],[aria-disabled=true]')&&
+   visibleControl(el)&&!el.matches('[autocomplete*=password],[autocomplete=one-time-code],[autocomplete^=cc-]')&&!el.matches(':disabled,[readonly],[aria-disabled=true]')&&
    !el.closest('header,nav,footer,[role=search],form:has(input[type=password])'));
   const seen=new Set(), rows=[];
   for(const el of controls){
@@ -120,11 +153,11 @@
    const flag=phone?.querySelector('.iti__selected-country,.iti__selected-flag,.selected-flag');
    const dialCode=[flag?.title,flag?.getAttribute('aria-label'),phone?.querySelector('.iti__selected-dial-code,.selected-dial-code')?.textContent].join(' ').match(/\+\d{1,4}/)?.[0];
    const info={id:ids.get(el),type,label:title,options,...(phone&&['tel','text'].includes(type)?{dialCode:dialCode||''}:{}),required:/\*|\(required\)$/i.test(rawTitle)||members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
-    placeholder:clean(el.placeholder).slice(0,180),section:legend.slice(0,160),help:refs(el,'aria-describedby').slice(0,400),
+    placeholder:clean(el.placeholder).slice(0,180),section:legend.slice(0,160),help:instructions(check&&group?group:el).slice(0,400),
     limit:el.maxLength>0?Math.min(4000,el.maxLength):4000,min:el.min||'',max:el.max||''};
    if(inventory&&occupied){
     rows.push({info:{id:info.id,label:title,required:info.required,occupied:true,
-     valid:members.every(x=>x.validity.valid&&x.getAttribute('aria-invalid')!=='true')}});
+     valid:members.every(x=>(x.validity.valid||multiChoice(info)&&x.validity.valueMissing&&members.some(m=>m.checked))&&x.getAttribute('aria-invalid')!=='true')}});
    }else rows.push({el,info,choices,check});
   }
   return rows;
@@ -143,7 +176,7 @@
   let verify;
   if(check){
    for(const node of selected){
-    if(!node||!visible(node)||node.checked||node.disabled||label(node)!==info.options[choices.indexOf(node)])return false;
+    if(!node||!visibleControl(node)||node.checked||node.disabled||label(node)!==info.options[choices.indexOf(node)])return false;
     node.click();
    }
    verify=()=>selected.every(node=>node.checked&&node.isConnected);
@@ -180,10 +213,10 @@
    verify=()=>info.dialCode!==undefined||info.type==='tel'&&/\bwhatsapp\b/i.test(info.label)?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===value;
   }
   await wait(180);
-  return el.isConnected&&verify()&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true';
+  return el.isConnected&&verify()&&(el.validity.valid||multiChoice(info)&&el.validity.valueMissing)&&el.getAttribute('aria-invalid')!=='true';
  }
  const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
   region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
  });
- globalThis.einerControls={version:9,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ globalThis.einerControls={version:10,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();
