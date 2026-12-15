@@ -179,3 +179,9 @@ body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-r
 
 .role-period { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 #work-history fieldset { min-width: 0; overflow-wrap: anywhere; }
+
+.form-field-heading .form-field-name { flex: 1; min-width: 0; }
+.answer-one { flex: none; font: inherit; font-weight: 650; font-size: 12px; line-height: 1.2; color: var(--green); border: 1px solid #bed4bf; background: #eaf6df; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+.answer-one:hover:not(:disabled) { background: #d8efbb; }
+.question-answer { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; padding: 7px 9px; background: #f0f5ee; border-radius: 6px; }
+.question-answer small { display: block; font-size: 12px; }

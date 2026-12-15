@@ -1,6 +1,6 @@
 // Runs in the extension's isolated world. No page messages or submissions. Resume attachment requires an explicit extension action.
 (() => {
-  if (globalThis.einerGreenhouse?.version === 'forms-v34') return;
+  if (globalThis.einerGreenhouse?.version === 'forms-v35') return;
   const workable=globalThis.einerWorkable;
   const groups=workable||globalThis.einerAshby;
   const zoho=globalThis.einerZoho;
@@ -837,5 +837,5 @@
     buttons[0].click();
     return context;
   }
-  globalThis.einerGreenhouse = {scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v34'};
+  globalThis.einerGreenhouse = {elementFor:id=>elements.get(id),scan,fill,prepareEducation,run,answerQuestions,resumeScan,attachResume,submitApplication,version:'forms-v35'};
 })();

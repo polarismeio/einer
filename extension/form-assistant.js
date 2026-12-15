@@ -130,10 +130,10 @@ export function resolveField(field,profile,custom,geography={}){
 }
 
 // The model returns data only. Bind every action to the original tab, frame and field snapshot.
-export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,prepareResume,getResumeTask,request=applicationRequest}){
+export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,prepareResume,getResumeTask,single,request=applicationRequest}){
  const session=await backendConnection();
  const frame={tabId,documentIds:[documentId]};
- const files=['resume-controls.js','form-controls.js',...(custom?['job-description.js']:[])];
+ const files=['resume-controls.js','form-controls.js',...(custom||single?['job-description.js']:[])];
  await chrome.scripting.executeScript({target:frame,files});
  let revision=null;
  const call=async(method,...args)=>{
@@ -152,9 +152,9 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   return result.result;
  };
  revision=await call('revision');
- if(custom&&!job)job=await call('job',true);
+ if((custom||single)&&!job)job=await call('job',true);
  const description=(job?.description||'').slice(0,20000);
- const posting=custom&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
+ const posting=(custom||single)&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
  const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
  let geography;
  const attempted=new Set(),localMisses=new Map();
@@ -162,10 +162,25 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  let measured=true;
  let filled=0, failed=false, settled=false, limited=false;
  const verified=new Set(),missingProjects=new Set();
+ let draft,confirmed=false;
+ const write=async(field,values)=>{
+  if(single)draft=values.join(', ');
+  return call('fill',custom,field,values,Boolean(single));
+ };
  const scan=async(final=false)=>{
-  const inventory=await call('scan',custom,Boolean(onFields));
-  onFields?.(inventory.map(({id,label,required,occupied,valid})=>({
-   id,label,required,status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
+  const inventory=await call('scan',custom,Boolean(onFields||single));
+  if(single){
+   confirmed=false;
+   const target=inventory.find(f=>f.id===single.id&&f.label===single.label);
+   if(!target||target.occupied||target.type!==single.type){
+    if(!draft)throw Error('The field changed or already has an answer. Check the page.');
+    confirmed=Boolean(target?.occupied&&target.valid&&target.matches&&verified.has(single.id));
+    return [];
+   }
+   return [target];
+  }
+  onFields?.(inventory.map(({id,label,type,required,occupied,valid})=>({
+   id,label,required,...(!occupied&&{retry:{id,label,type}}),status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
   })));
   return inventory.filter(field=>!field.occupied||final&&field.required&&!field.valid);
  };
@@ -184,10 +199,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
     if(job)letters.push({field,q:letterPrompt(field)});
     continue;
    }
-   if(!geography&&(zoneLabel.test(label)||custom&&aliases.get(label)==='countryName')){
+   if(!geography&&(zoneLabel.test(label)||(custom||single)&&aliases.get(label)==='countryName')){
     try{geography=profileGeography(profile,(await import('./cities.js')).default);}catch{geography={};}
    }
-   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom,geography);
+   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom||Boolean(single),geography);
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
   }
@@ -251,7 +266,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   await progress('Filling prepared answers…');
   if(local.length){
    for(const [field,values] of local){
-    if(await call('fill',custom,field,values)){
+    if(await write(field,values)){
      attempted.add(field.id);verified.add(field.id);filled++;stats.local++;
     }else{
      // A previous choice can replace a control or change its options. Only
@@ -278,7 +293,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    stats.returned++;
    if(localMisses.has(field.id)&&values[0]!=='$'+localMisses.get(field.id).lookup)continue;
    if(values.length===1&&['$phone','$email'].includes(values[0])){
-    if(!custom)continue;
+    if(!custom&&!single)continue;
     values=contactValue(field,profile,values[0].slice(1));
     if(!values)continue;
    }else if(['tel','email'].includes(field.type)||field.type==='text'&&contactPattern.test(field.label))continue;
@@ -290,7 +305,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
     values=field.options.length?field.options.filter(o=>normalize(o)===normalize(saved)):[saved];
     if(values.length!==1)continue;
    }
-   if(await call('fill',custom,field,values)){verified.add(field.id);filled++;stats.applied++;}
+   if(await write(field,values)){verified.add(field.id);filled++;stats.applied++;}
   }
  }
  const remaining=await scan(true);
@@ -311,7 +326,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');
- return {filled,remaining,failed,stats,summary,message:summary+
+ return {filled,remaining,failed,stats,summary,draft,confirmed,message:summary+
   (required.length?' '+required.length+' required field'+(required.length===1?' needs':'s need')+' review.':'')+
   ' Review the form and attachments before submitting.'};
 }

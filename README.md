@@ -263,6 +263,10 @@ For unresolved professional fields, the extension sends Astra the label, type, c
 
 The side panel reports the shared assistant’s results separately from résumé generation and platform-specific drafting. “Profile filled” counts saved answers verified locally. “AI checked” counts fields that reached the model, “answered” counts reviewed answers returned by Astra, and “applied” counts answers verified in the browser. Fields filtered by Astra and failed requests are reported separately.
 
+### Answer one question
+
+After scanning, click **✦ AI** beside an unanswered question in the Application tab. Einer requests a draft for that question or uses an available saved answer. It shows the result below the question and tries to fill only the corresponding empty control. A checkmark means the page accepted the entry. If the page rejects it, the draft remains available to copy. Review any unanswered questions on the page. This action leaves existing answers and attachments alone and never submits the form.
+
 ### Résumé uploads on custom forms
 
 Apply looks for one clearly identified résumé target. It checks visible and hidden file inputs, linked labels and buttons, form-associated controls outside the form, open shadow roots, accessible same-origin frames and explicit résumé drop zones. The permission check only inspects the page. Apply can activate an unambiguous résumé upload button and wait briefly for a picker to appear. Selection is verified from the input or a matching preview. A selected file still requires review before submission.
