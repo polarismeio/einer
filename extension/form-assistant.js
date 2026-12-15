@@ -1,5 +1,6 @@
+import {letterField,letterPrompt} from './letter.js';
 import {parseDate} from './workday-values.js';
-import {profileGeography,zoneAnswer} from './profile-timezone.js';
+import {profileGeography,zoneAnswer,zoneLabel} from './profile-timezone.js';
 import {phoneParts} from './phone.js';
 import {fieldValue} from './field-values.js';
 import {category,prompt,screeningPreference,usLocation} from './questions.js';
@@ -46,10 +47,9 @@ function chronologicalHistory(profile,limit){
  ].filter(Boolean).join('\n')).join('\n\n');
  return value.length<=limit?value:null;
 }
-const zoneLabel=/^(?:(?:what(?: is|'s) )?your |current )?time[ -]?zone\??$/i;
 export function resolveField(field,profile,custom,geography={}){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
- if(zoneLabel.test(label))return custom?zoneAnswer(geography.zone,field):null;
+ if(zoneLabel.test(label))return zoneAnswer(geography.zone,field);
  if(/\bwhatsapp\b/i.test(label)){
   if(!custom||!['tel','text'].includes(field.type)||field.options.length||
      !/^(?:your )?whatsapp(?: (?:phone |mobile )?(?:number|no))?(?: \(?with country code\)?)?$/.test(label))return null;
@@ -119,7 +119,7 @@ export function resolveField(field,profile,custom,geography={}){
 }
 
 // The model returns data only. Bind every action to the original tab, frame and field snapshot.
-export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,prepareResume,request=applicationRequest}){
+export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,prepareResume,getResumeTask,request=applicationRequest}){
  const session=await backendConnection();
  const frame={tabId,documentIds:[documentId]};
  const files=['resume-controls.js','form-controls.js',...(custom?['job-description.js']:[])];
@@ -156,27 +156,33 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   onFields?.(inventory.map(({id,label,required,occupied,valid})=>({
    id,label,required,status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
   })));
-  return inventory.filter(field=>!field.occupied);
+  return inventory.filter(field=>!field.occupied||final&&field.required&&!field.valid);
  };
  // Bound runaway forms that keep replacing controls. Process long forms in
  // batches until there are no new eligible fields, then check delayed updates.
  for(let pass=0;pass<24;pass++){
   const fields=await scan();
   if(!pass&&posting&&prepareResume)prepareResume(posting,await call('discoverResume'));
-  const pending=[],local=[];
+  const pending=[],local=[],letters=[];
   for(const field of fields){
    if(attempted.has(field.id))continue;
    const miss=localMisses.get(field.id);
    if(miss&&miss.snapshot!==JSON.stringify(field))localMisses.delete(field.id);
    const label=normalize(field.label);
-   if(custom&&!geography&&(zoneLabel.test(label)||aliases.get(label)==='countryName')){
+   if(letterField(field)){
+    if(job)letters.push({field,q:letterPrompt(field)});
+    continue;
+   }
+   if(!geography&&(zoneLabel.test(label)||custom&&aliases.get(label)==='countryName')){
     try{geography=profileGeography(profile,(await import('./cities.js')).default);}catch{geography={};}
    }
    const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom,geography);
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
   }
-  if(!local.length&&!pending.length){
+  // Draft letters after the rest of the page has settled and the resume is ready.
+  if(local.length||pending.length)letters.length=0;
+  if(!local.length&&!pending.length&&!letters.length){
    if(settled)break;
    settled=true;
    await new Promise(resolve=>setTimeout(resolve,650));
@@ -193,16 +199,18 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(q)drafts.push({field,q});
    else ordinary.push(field);
   }
-  for(const group of [drafts,ordinary]){
+  for(const group of [drafts,ordinary,letters]){
    for(let offset=0;offset<group.length;offset+=8){
     await call('revision');
     const slice=group.slice(offset,offset+8);
-    const batch=group===drafts?slice.map(x=>x.field):slice;
+    const batch=group!==ordinary?slice.map(x=>x.field):slice;
     await progress('Preparing answers for '+batch.length+' field'+(batch.length===1?'':'s')+' with Astra…');
     let result;
     try{
-     if(group===drafts){
-      const {answers}=await request('/applications/questions',{...posting,...owner,questions:slice.map(x=>x.q)});
+     if(group!==ordinary){
+      const resumeTaskId=group===letters?await getResumeTask?.():undefined;
+      await call('revision');
+      const {answers}=await request('/applications/questions',{...(posting||job),...owner,...(resumeTaskId&&{resumeTaskId}),questions:slice.map(x=>x.q)});
       if(!Array.isArray(answers)||answers.length!==batch.length)throw Error('Invalid draft response');
       const items=[];
       slice.forEach(({field,q},i)=>{
@@ -288,6 +296,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
  if(remaining.some(field=>missingProjects.has(field.id)))
   notes.push('No verified project answer returned. Add your contributions, tools and lessons in Profile → Edit → Work history, then retry Apply.');
+ if(remaining.some(letterField))notes.push('Check the cover letter. A verified 100–150 word draft was unavailable.');
  if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');

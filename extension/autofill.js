@@ -1,3 +1,4 @@
+import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
 import {workdayEntry,workdayRegistrationRoute} from './workday.js';
 import {listProfiles} from './store.js';
@@ -294,7 +295,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
           preparing=tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
             .then(task=>({task,posting,id}),error=>({error}));
         };
-        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields,prepareResume});
+        const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,profile,check,progress,onFields,prepareResume,
+          getResumeTask:()=>letterTask(preparing,tailoringRequest,check,progress)});
         await check();
         const [resume]=await chrome.scripting.executeScript({target:{tabId,documentIds:[frame.documentId]},
           func:()=>globalThis.einerControls.resumeScan()});

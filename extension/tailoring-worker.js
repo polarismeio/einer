@@ -1,3 +1,4 @@
+import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
 import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
@@ -112,7 +113,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    request={...request,values:buildValues(selected,ready.controls)};
    if(workable)request.history=workableHistory(selected);
    await record({status:'running',message:keepResume||resumeError||imported?'Filling application fields…':'Filling fields and preparing resume…'});
-   const requestAnswer=(path,payload)=>{
+   const getResumeTask=()=>letterTask(generation,tailoringRequest,check,message=>record({status:'running',message}));
+   const requestAnswer=async(path,payload)=>{
+    if(path==='/applications/questions'&&payload.questions.some(q=>/cover letter/i.test(q.label))){
+     const resumeTaskId=await getResumeTask();
+     if(resumeTaskId)payload={...payload,resumeTaskId};
+    }
     if(path==='/applications/compensation')return payRequest??=applicationRequest(path,payload);
     return applicationRequest(path,payload);
    };
@@ -188,7 +194,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      if(response?.result)filled.result=response.result;
      else questionWarning=' Review application questions.';
     }
-    const report=await fillRemaining({tabId,documentId,url,profile:selected,job,check,
+    const report=await fillRemaining({tabId,documentId,url,profile:selected,job,check,getResumeTask,
      progress:message=>record({status:'running',message})});
     if(report.failed||report.remaining.some(f=>f.required))questionWarning=' Review remaining questions on the application.';
     if(report.summary)questionWarning+=' '+report.summary;
