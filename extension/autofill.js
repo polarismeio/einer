@@ -276,15 +276,18 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         await check();
         const [frame]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>location.href});
         if(frame.result!==url)throw Error('Reopen the application.');
+        let resumeRows=[];
         const onFields=fields=>{
           if(version!==generation||!hasAccess())return;
-          customDocument=frame.documentId;customFields=fields;
+          customDocument=frame.documentId;customFields=[...fields,...resumeRows];
           render(true);
         };
         onFields([]);
         progress('Scanning application fields…');
         let preparing;
         const prepareResume=(posting,scan)=>{
+          resumeRows=scan.fields.map(f=>({...f,resume:true,status:f.existing?'existing':f.ready?'pending':'failed'}));
+          onFields(customFields.filter(f=>!f.resume));
           if(!downloadAllowed||scan.fields.length!==1||!scan.fields[0].ready)return;
           const {id}=scan.fields[0];
           progress('Preparing résumé and application answers…');
@@ -296,6 +299,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         const [resume]=await chrome.scripting.executeScript({target:{tabId,documentIds:[frame.documentId]},
           func:()=>globalThis.einerControls.resumeScan()});
         const fields=resume.result.fields;
+        resumeRows=[];
+        if(!fields.length)onFields(customFields.filter(f=>!f.resume));
         let note='';
         if(fields.length){
           const field=fields[0];

@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.loadApplication)return;
+ if(globalThis.einerJobDescription?.version===2)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -77,7 +77,11 @@
  }
  function matchesHeading(title){
   const clean=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
-  return [...document.querySelectorAll('h1')].some(h=>clean(h.textContent).replace(/^apply(?: for)?\s*:\s*/,'')===clean(title));
+  const role=clean(title);
+  return [...document.querySelectorAll('h1')].some(h=>{
+   const heading=clean(h.textContent);
+   return heading===role||heading.replace(/^apply(?: for)?\s*:\s*|^apply for\s+/,'')===role;
+  });
  }
  async function loadApplication(){
   linked=null;
@@ -96,5 +100,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={capture,loadApplication};
+ globalThis.einerJobDescription={version:2,capture,loadApplication};
 })();
