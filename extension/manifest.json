@@ -7,7 +7,25 @@
   "optional_permissions": ["downloads"],
   "host_permissions": ["https://e-astra.duckdns.org/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
-  "action": { "default_title": "Einer" },
+  "icons": {
+    "16": "icons/einer-16.png",
+    "32": "icons/einer-32.png",
+    "48": "icons/einer-48.png",
+    "64": "icons/einer-64.png",
+    "128": "icons/einer-128.png"
+  },
+  "action": {
+    "default_title": "Einer",
+    "default_icon": {
+      "16": "icons/einer-16.png",
+      "20": "icons/einer-20.png",
+      "24": "icons/einer-24.png",
+      "32": "icons/einer-32.png",
+      "40": "icons/einer-40.png",
+      "48": "icons/einer-48.png",
+      "64": "icons/einer-64.png"
+    }
+  },
   "side_panel": { "default_path": "popup.html" },
   "background": { "service_worker": "background.js", "type": "module" },
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
