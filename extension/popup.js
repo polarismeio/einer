@@ -133,6 +133,8 @@ function lockWorkspace() {
   authenticated = false;
   importVersion++;
   importedDetails = {};
+  $("work-history").open = false;
+  $("work-fields").replaceChildren();
   $("education-fields").replaceChildren();
   $("form").reset();
   setImporting(false);
@@ -466,6 +468,7 @@ async function refreshProfiles(cached = false) {
       $("linkedin-url").value = profile.linkedinUrl || "";
       $("github-url").value = profile.github || "";
       $("portfolio-url").value = profile.website || "";
+      for (const entry of profile.workHistory || []) addRole(entry);
       for (const entry of profile.education || []) addEducation(entry);
       $("pdf-drop").hidden = true;
       $("linkedin-limit").hidden = true;
@@ -572,6 +575,8 @@ function resetEditor() {
   importedDetails = {};
   importVersion++;
   $("form").reset();
+  $("work-history").open = false;
+  $("work-fields").replaceChildren();
   $("education-fields").replaceChildren();
   $("file-info").textContent = "";
   $("pdf-drop").hidden = false;
@@ -592,6 +597,41 @@ $("add").onclick = () => {
   if (!$("form").hidden) cancelEditor();
   else { resetEditor(); profileAnswers.load(); setExpanded(true); }
 };
+
+function addRole(entry = {}) {
+  const group = document.createElement("fieldset");
+  group.className = "education-entry";
+  const legend = document.createElement("legend");
+  legend.textContent = [entry.title, entry.company].filter(Boolean).join(" · ") || "New role";
+  group.append(legend);
+  for (const [key, label] of [["company", "Company"], ["title", "Role"], ["location", "Location"],
+      ["startDate", "From"], ["endDate", "To"], ["description", "What you built and learned"]]) {
+    const wrapper = document.createElement("label");
+    wrapper.className = "field";
+    wrapper.textContent = label;
+    const input = document.createElement(key === "description" ? "textarea" : "input");
+    if (key === "description") input.rows = 6;
+    else input.type = "text";
+    input.dataset.roleField = key;
+    input.value = entry[key] || "";
+    wrapper.append(input);
+    group.append(wrapper);
+  }
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "Remove role";
+  remove.onclick = () => group.remove();
+  group.append(remove);
+  $("work-fields").append(group);
+}
+$("add-role").onclick = () => { if (authenticated && !importing && !saving) addRole(); };
+function roleValues() {
+  return Array.from($("work-fields").children, group => {
+    const entry = {};
+    for (const input of group.querySelectorAll("[data-role-field]")) entry[input.dataset.roleField] = input.value.trim();
+    return entry;
+  }).filter(entry => Object.values(entry).some(Boolean));
+}
 
 function addEducation(entry = {}) {
   const group = document.createElement("fieldset");
@@ -665,6 +705,8 @@ async function importProfile(file) {
   importedDetails = {};
   $("save").disabled = true;
   for (const field of ["name", "title", "location", "city", "address-line", "postal-code", "phone", "email", "linkedin-url", "github-url", "portfolio-url"]) $(field).value = "";
+  $("work-history").open = false;
+  $("work-fields").replaceChildren();
   $("education-fields").replaceChildren();
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
@@ -678,6 +720,7 @@ async function importProfile(file) {
     showPhone(details);
     $("email").value = (details.email || "").slice(0,254);
     $("linkedin-url").value = (details.linkedinUrl || "").slice(0,2048);
+    for (const entry of details.workHistory || []) addRole(entry);
     for (const entry of details.education || []) addEducation(entry);
     $("file-info").textContent = "Review the imported fields and complete any missing details.";
   } catch (error) {
@@ -693,7 +736,7 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, city:$("city").value.trim(), addressLine:$("address-line").value.trim(), postalCode:$("postal-code").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), github: $("github-url").value.trim(), website: $("portfolio-url").value.trim(), education: educationValues()};
+  const details = {...importedDetails, city:$("city").value.trim(), addressLine:$("address-line").value.trim(), postalCode:$("postal-code").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), github: $("github-url").value.trim(), website: $("portfolio-url").value.trim(), workHistory: roleValues(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;
@@ -704,7 +747,6 @@ $("form").onsubmit = async e => {
     resetEditor();
     $("form").reset();
     importedDetails = {};
-    $("education-fields").replaceChildren();
     $("file-info").textContent = "";
     setExpanded(false);
     $("add").focus();

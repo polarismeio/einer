@@ -250,8 +250,8 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    attempted.add(field.id);
    const answers=result.items.filter(item=>item.id===field.id);
    if(answers.length!==1){
-    if(result.checked&&['text','textarea'].includes(field.type)&&
-      /\b(projects?|accomplishments?|achievements?)\b/i.test(field.label))missingProjects.add(field.id);
+    if(result.checked&&/\b(projects?|accomplishments?|achievements?|built|stack|technologies|technical skills|failure)\b/i.test(field.label))
+     missingProjects.add(field.id);
     continue;
    }
    let values=answers[0].values;
@@ -287,7 +287,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   }
  }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
  if(remaining.some(field=>missingProjects.has(field.id)))
-  notes.push('No verified project answer returned. Check the project details in your work history.');
+  notes.push('No verified project answer returned. Add your contributions, tools and lessons in Profile → Edit → Work history, then retry Apply.');
  if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');
