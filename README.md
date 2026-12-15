@@ -81,7 +81,7 @@ Run `node qa/application-history.mjs` with the Playwright setup above to verify 
 
 ## Availability and currency
 
-Greenhouse, Ashby, ApplyToJob, Workable, Zoho Recruit and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
+Greenhouse, Ashby, ApplyToJob, Gem, Workable, Zoho Recruit and Workday share the Chrome side panel. For start availability, Einer prefers **2 weeks** or an equivalent such as **14 days**. If only ranges are available, it chooses **1–2 weeks** before **2–4 weeks**. It leaves incompatible choices for review. For a separate currency field, Einer selects **USD** or its U.S. dollar equivalent. It does not convert the salary amount.
 
 ## Workday applications
 
@@ -128,6 +128,12 @@ It also stops, and names what it needs, when it cannot find the verification ema
 The password is stored unencrypted in this Chrome profile, one per employer site and email. Removing the extension deletes it.
 
 Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a reload. Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
+
+## Gem
+
+Open a posting on `jobs.gem.com` and click **Apply** in Einer. The scanner recognizes inline application sections with separate **Apply and save** and **Apply without saving** buttons. Review the answers and résumé on the page, then choose the submission option yourself.
+
+Run `node qa/gem.mjs` to test a posting with detached labels, separate radio questions, a hidden résumé picker and a compensation section in offline Chrome.
 
 ## Workable
 
