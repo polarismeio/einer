@@ -91,6 +91,12 @@
           <input id="github-url" type="url" maxlength="2048" placeholder="https://github.com/username" pattern="https://(www\.)?github\.com/[^\s]+">
           <label class="field" for="portfolio-url">Portfolio or demo URL</label>
           <input id="portfolio-url" type="url" maxlength="2048" placeholder="https://example.com/work" pattern="https://.+">
+          <details id="work-history">
+            <summary>Work history</summary>
+            <p>Describe what you built, who used it, the tools you used and what you learned. Einer uses this information for applications and résumés.</p>
+            <div id="work-fields"></div>
+            <button type="button" id="add-role">+ Add role</button>
+          </details>
           <h3>Education</h3>
           <div id="education-fields"></div>
           <button type="button" id="add-education">+ Add education</button>

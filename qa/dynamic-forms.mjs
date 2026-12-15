@@ -188,6 +188,17 @@ try{
   <label>Your main stack *<input required type=text></label>
   <label>One thing you built that failed *<textarea required></textarea></label>
   <button type=submit>Next</button></form>`;});
+ const empty=await page.evaluate(async()=>{
+  const {fillRemaining}=await import('/form-assistant.js');
+  const report=await fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,check:async()=>{},progress:()=>{},onFields:()=>{},
+   profile:{id:'demo',github:'https://github.com/example',workHistory:[
+    {company:'Example',title:'Engineer',startDate:'2020',description:'Data infrastructure'}]},
+   request:async(path,payload)=>({aiFields:payload.fields.length,items:[]})});
+  document.querySelector('form').reset();
+  return report.message;
+ });
+ assert.match(empty,/AI checked 4 · 0 answered · 0 applied/);
+ assert.match(empty,/Profile → Edit → Work history/);
  const second=await page.evaluate(async()=>{
   const {fillRemaining}=await import('/form-assistant.js');
   const batches=[];

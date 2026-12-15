@@ -118,6 +118,7 @@ export async function updateProfile(id, title, location, name, details = {}) {
   const previous = await getProfile(db, id);
   if (!previous) throw new Error("Profile unavailable. Reopen the profile list.");
   const next = {...previous, name, title, location, city:details.city, addressLine:details.addressLine || "", postalCode:details.postalCode || "", applicationAnswers:details.applicationAnswers, phone: details.phone || "", phoneCountry: details.phoneCountry || "", phoneCountryCode: details.phoneCountryCode || "", email: details.email || "", linkedinUrl: details.linkedinUrl || "", github: details.github || "", website: details.website || "",
+    workHistory: details.workHistory ?? previous.workHistory ?? [],
     education: details.education || [],
     legacyIdentity: previous.legacyIdentity || {fullName: previous.name || previous.linkedin?.fullName || "", title: previous.title, location: previous.location},
   };
