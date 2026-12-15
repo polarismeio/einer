@@ -11,6 +11,15 @@ import { readLinkedInPdf } from "./linkedin.js";
 import { jobFromTab } from "./job.js";
 import { deleteProfile, renameProfile, listProfiles, cachedProfiles, saveProfile, updateProfile } from "./store.js";
 
+// Identify the personal build loaded when this panel opened.
+fetch(chrome.runtime.getURL('einer-personal-revision.txt'),{cache:'no-store'})
+ .then(response=>response.ok?response.text():'').then(value=>{
+  if(!/^[a-f0-9]{40}$/.test(value.trim()))return;
+  const build=document.getElementById('personal-build');
+  build.textContent='Build '+value.trim().slice(0,8);
+  build.hidden=false;
+ }).catch(()=>{});
+
 const inPanel=!(await chrome.tabs.getCurrent());
 if(inPanel)document.body.classList.add('einer-panel');
 const panelWindow=(await chrome.windows.getCurrent()).id;
