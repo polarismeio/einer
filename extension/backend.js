@@ -96,11 +96,19 @@ export async function uploadPdf(config, file) {
   return {...result, sourceDigest: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("")};
 }
 
+export async function readWorkLinks(profile) {
+  const config = await backendConnection();
+  if (!config) throw new Error("Sign in to Astra first.");
+  const links = await request(config, "/profiles/work-links?profile_id="+encodeURIComponent(profile.id), null, "application/json", profile.browserScoped === true);
+  if ((await backendConnection())?.token !== config.token || typeof links?.github !== "string" || typeof links?.website !== "string") throw new Error("Profile links unavailable.");
+  return links;
+}
+
 export async function saveRemoteProfile(profile) {
   const config = await backendConnection();
   if (!config) throw new Error("Sign in to Astra to save your profile.");
   return request(config, "/profiles/save", JSON.stringify({
-    city:profile.city, applicationAnswers:profile.applicationAnswers,
+    city:profile.city, applicationAnswers:profile.applicationAnswers, github:profile.github, website:profile.website,
     addressLine:profile.addressLine || "", postalCode:profile.postalCode || "",
     id: profile.id, sourceDigest: profile.sourceDigest || null,
     ...(!profile.serverSaved && {legacyIdentity: profile.legacyIdentity || {fullName: profile.name || profile.linkedin?.fullName || "", title: profile.title, location: profile.location}}),

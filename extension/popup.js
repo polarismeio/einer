@@ -464,6 +464,8 @@ async function refreshProfiles(cached = false) {
       showPhone(profile);
       $("email").value = profile.email || "";
       $("linkedin-url").value = profile.linkedinUrl || "";
+      $("github-url").value = profile.github || "";
+      $("portfolio-url").value = profile.website || "";
       for (const entry of profile.education || []) addEducation(entry);
       $("pdf-drop").hidden = true;
       $("linkedin-limit").hidden = true;
@@ -523,6 +525,8 @@ async function refreshProfiles(cached = false) {
     detail("Phone", displayPhone(profile));
     detail("Email", profile.email);
     detail("LinkedIn", profile.linkedinUrl);
+    detail("GitHub", profile.github);
+    detail("Portfolio", profile.website);
     const education = profile.education?.length ? profile.education : [{}];
     for (const entry of education) {
       detail("Education", entry.institution);
@@ -660,7 +664,7 @@ async function importProfile(file) {
   const version = ++importVersion;
   importedDetails = {};
   $("save").disabled = true;
-  for (const field of ["name", "title", "location", "city", "address-line", "postal-code", "phone", "email", "linkedin-url"]) $(field).value = "";
+  for (const field of ["name", "title", "location", "city", "address-line", "postal-code", "phone", "email", "linkedin-url", "github-url", "portfolio-url"]) $(field).value = "";
   $("education-fields").replaceChildren();
   $("file-info").textContent = "Reading LinkedIn profile…";
   try {
@@ -689,7 +693,7 @@ $("form").onsubmit = async e => {
   if (!title || !location) { notify("Enter a headline and location."); return; }
   const name = $("name").value.trim();
   if (!name) { notify("Enter a name."); return; }
-  const details = {...importedDetails, city:$("city").value.trim(), addressLine:$("address-line").value.trim(), postalCode:$("postal-code").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), education: educationValues()};
+  const details = {...importedDetails, city:$("city").value.trim(), addressLine:$("address-line").value.trim(), postalCode:$("postal-code").value.trim(), ...phoneValues(), email: $("email").value.trim(), linkedinUrl: $("linkedin-url").value.trim(), github: $("github-url").value.trim(), website: $("portfolio-url").value.trim(), education: educationValues()};
   saving = true;
   setImporting(true);
   $("add").disabled = true;
