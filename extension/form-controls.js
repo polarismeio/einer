@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===6)return;
+ if(globalThis.einerControls?.version===7)return;
  const ids=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -12,7 +12,7 @@
   copy.querySelectorAll('input,textarea,select,button,script,style,[hidden]').forEach(child=>child.remove());
   return clean(copy.textContent);
  };
- const refs=(el,name)=>clean(el.getAttribute(name)).split(' ').map(id=>text(document.getElementById(id))).join(' ').trim();
+ const refs=(el,name)=>clean(el.getAttribute(name)).split(' ').map(id=>text(el.getRootNode().getElementById(id))).join(' ').trim();
  const label=el=>refs(el,'aria-labelledby')||clean(el.getAttribute('aria-label'))||text(el.labels?.[0]);
  const visible=el=>(!el.checkVisibility||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden=true]')&&getComputedStyle(el).visibility==='visible';
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -36,27 +36,29 @@
   }
   return '';
  }
- function region(custom){
+ function region(custom,scope=document){
   if(!custom)return document;
   const route=location.pathname+location.hash.split('?')[0];
   const application=/(?:^|[#/._-])(?:apply|application|candidate|careers?|jobs?)(?:$|[#/._-])/i.test(route)||
-   [...document.querySelectorAll('h1,h2,h3,h4,[role=heading]')].some(el=>visible(el)&&/\b(applying for|job application|apply for|candidate information)\b/i.test(text(el)));
+   [...scope.querySelectorAll('h1,h2,h3,h4,[role=heading]')].some(el=>visible(el)&&/\b(applying for|job application|apply for|candidate information)\b/i.test(text(el)));
   const usable=el=>visible(el)&&!el.matches('[type=hidden],[type=button],[type=submit],[type=search]')&&!el.closest(excluded);
-  const forms=[...document.querySelectorAll(structural)].filter(form=>{
+  const forms=[...scope.querySelectorAll(structural)].filter(form=>{
    if(form.closest(excluded)||form.querySelector(unsafe)||form.parentElement?.closest(structural))return false;
    const hint=[form.id,form.className,form.dataset.testid,form.getAttribute('aria-label'),form.getAttribute('action'),
     text(form.querySelector('h1,h2,h3')),text(form.querySelector('button[type=submit]'))].join(' ');
    const count=[...form.querySelectorAll('input,textarea,select')].filter(usable).length;
-   return count>0&&!/newsletter|subscribe|sign.?in|log.?in|job.alert|search/i.test(hint)&&
+   const upload=application&&form.querySelector('input[type=file],button[type=button],[data-dropzone],iframe')&&
+    /resume|résumé|\bcv\b|curriculum vitae/i.test(form.innerText||'');
+   return (count>0||upload)&&!/newsletter|subscribe|sign.?in|log.?in|job.alert|search/i.test(hint)&&
     (/appl(?:y|ication)|candidate|careers?|resume|résumé/i.test(hint)||
-     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2);
+     form.querySelector('input[type=file]')&&form.querySelector('input[type=email]')||application&&count>=2||upload);
   });
   if(forms.length)return forms.length===1?forms[0]:null;
   if(!application)return null;
   // For a form-less application step require a unique bounded container with
   // an application action. Never scan the whole document as the custom form.
   const candidates=new Set();
-  for(const action of document.querySelectorAll('button,a,[role=button],input[type=submit],input[type=button]')){
+  for(const action of scope.querySelectorAll('button,a,[role=button],input[type=submit],input[type=button]')){
    if(!visible(action)||action.closest(structural+','+excluded)||
       !/^(continue|next(?: step)?|save and continue|apply(?: now)?|submit(?: application)?)$/i.test(clean(action.innerText||action.value)))continue;
    for(let node=action.parentElement;node&&node!==document.body;node=node.parentElement){
@@ -72,7 +74,7 @@
  }
  function fields(custom,inventory=false){
   const root=region(custom);
-  if(!root)return null;
+  if(!root)return custom&&resumeScan().fields.length?[]:null;
   const controls=[...root.querySelectorAll('input,textarea,select')].filter(el=>
    visible(el)&&!el.matches('[autocomplete*=password],[autocomplete=one-time-code],[autocomplete^=cc-]')&&!el.matches(':disabled,[readonly],[aria-disabled=true]')&&
    !el.closest('header,nav,footer,[role=search],form:has(input[type=password])'));
@@ -168,75 +170,8 @@
   await wait(180);
   return el.isConnected&&verify()&&el.validity.valid&&el.getAttribute('aria-invalid')!=='true';
  }
- // A visible drop zone can own a hidden native picker. Require an explicit
- // résumé label and keep file controls out of the text/AI scan.
- function resumeTargets(){
-  const root=region(true);
-  if(!root||window!==window.top||location.protocol!=='https:')return [];
-  return [...root.querySelectorAll('input[type=file]')].flatMap(el=>{
-   // A separate upload button can trigger an anonymous picker. Only associate
-   // an unlinked label when it shares a single-control field with the picker.
-   const button=[...el.parentElement.querySelectorAll('button[type=button],[role=button]')]
-    .find(node=>visible(node)&&/\b(upload|attach|choose|select|browse|replace|remove)\b/i.test(text(node)||label(node)));
-   const group=el.closest('[data-slot=field],[role=group],fieldset,.form-group')||el.parentElement.parentElement;
-   const detached=group&&group!==root&&group.querySelectorAll('input:not([type=hidden]),textarea,select').length===1&&
-    group.querySelectorAll('label').length===1?group.querySelector('label'):null;
-   const nearby=detached&&visible(detached)&&(!detached.htmlFor||detached.control===el)?text(detached):'';
-   const title=label(el)||nearby||el.name.replace(/[_-]/g,' ');
-   if(!/\b(?:resume|cv|curriculum vitae)\b/i.test(title.normalize('NFD').replace(/\p{M}/gu,''))||
-      /cover|portfolio|photo|supporting|additional|other document/i.test([title,el.name,el.id].join(' ')))return [];
-   const zone=el.closest('[role=button],label,.dropzone,[data-dropzone]');
-   if(!visible(el)&&!visible(zone||el)&&![...el.labels].some(visible)&&!(button&&nearby))return [];
-   if(!ids.has(el))ids.set(el,'cv'+ ++serial);
-   const accepts=!el.accept||el.accept.split(',').some(t=>/^(?:\.pdf|application\/(?:pdf|\*)|\*\/\*)$/i.test(t.trim()));
-   // File pickers are frequently replaced after selection. Find the containing
-   // field so a sibling preview can confirm the original upload.
-   let box=button&&nearby?group:zone||el.parentElement;
-   for(let parent=box;parent&&parent!==root;parent=parent.parentElement){
-    if(parent.querySelectorAll('input[type=file]').length!==1)break;
-    if(parent.querySelector('.dz-message,[data-dropzone],[data-dz-name],[data-upload-preview]')&&
-       [...parent.querySelectorAll('label')].some(node=>/resume|résumé|\bcv\b/i.test(text(node)))){
-     box=parent;break;
-    }
-   }
-   const busy=button?.matches(':disabled,[aria-disabled=true]')||!!box.closest('[aria-busy=true]')||!!box.querySelector('.dz-processing:not(.dz-complete)')||
-    [...box.querySelectorAll('[role=progressbar]')].some(visible);
-   const existing=el.files.length>0||!!box.querySelector('.dz-success,[data-upload-complete=true]')||/\S+\.(pdf|docx?|rtf)\b/i.test(box.innerText);
-   const limit=box.innerText.match(/(\d+(?:\.\d+)?)\s*(MB|KB)\b/i);
-   const max=limit?Number(limit[1])*(limit[2].toUpperCase()==='KB'?1024:1024*1024):5*1024*1024;
-   return [{el,box,info:{id:ids.get(el),label:title.replace(/\s*\*\s*required$/i,''),required:el.required||title.includes('*')||el.getAttribute('aria-required')==='true',
-    accept:el.accept,existing,max,ready:accepts&&!busy&&!existing&&!el.matches(':disabled,[aria-disabled=true]')}}];
-  });
- }
- function resumeScan(){
-  const fields=resumeTargets().map(r=>r.info);
-  return {url:location.href,documentKey:String(revision),fields,attached:fields.some(f=>f.existing)};
- }
- async function attachResume({url,documentKey,id,file}){
-  const rows=resumeTargets(),row=rows[0];
-  if(url!==location.href||documentKey!==String(revision)||rows.length!==1||row.info.id!==id||!row.info.ready)
-   throw Error('Résumé field changed. Check the application before retrying.');
-  if(file.size>row.info.max)throw Error('The PDF exceeds the upload limit.');
-  const transfer=new DataTransfer();
-  const upload=new File([Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0))],file.name,{type:'application/pdf'});
-  transfer.items.add(upload);
-  const managed=!!row.box.querySelector('.dz-message,[data-upload-preview]');
-  row.el.files=transfer.files;
-  for(const name of ['input','change'])row.el.dispatchEvent(new Event(name,{bubbles:true}));
-  for(let poll=0;poll<60;poll++){
-   await wait(250);
-   if(url!==location.href||documentKey!==String(revision)||!row.box.isConnected)break;
-   if(row.el.getAttribute('aria-invalid')==='true'||row.box.querySelector('.dz-error,[data-upload-error=true]'))break;
-   const progress=row.box.querySelector('.dz-processing:not(.dz-complete),[aria-busy=true],[role=progressbar]');
-   if(progress&&visible(progress))continue;
-   const preview=[...row.box.querySelectorAll('[data-dz-name],[data-upload-preview],.file-name,[data-filename],span,p,a')]
-    .some(node=>visible(node)&&clean(node.innerText)===file.name);
-   const completed=row.box.querySelector('.dz-success,[data-upload-complete=true]')||
-    [...row.box.querySelectorAll('input[name*=url]:enabled')].some(input=>input.value);
-   if(preview&&(completed||!row.box.querySelector('.dz-message')))return {status:'attached'};
-   if(!managed&&poll>=1&&row.el.isConnected&&row.el.validity.valid&&row.el.files[0]===upload)return {status:'selected'};
-  }
-  throw Error('Check the résumé on the page. Could not verify selection.');
- }
- globalThis.einerControls={version:6,resumeScan,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
+ const {resumeScan,discoverResume,attachResume}=globalThis.einerResumeControls({
+  region,visible,text,label,clean,wait,revision:()=>revision,excluded,unsafe,structural
+ });
+ globalThis.einerControls={version:7,resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
 })();

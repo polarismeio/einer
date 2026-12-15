@@ -84,7 +84,7 @@ export function resolveField(field,profile,custom){
 export async function fillRemaining({tabId,documentId,url,profile,job,custom=false,check,progress,onFields,prepareResume,request=applicationRequest}){
  const session=await backendConnection();
  const frame={tabId,documentIds:[documentId]};
- const files=['form-controls.js',...(custom?['job-description.js']:[])];
+ const files=['resume-controls.js','form-controls.js',...(custom?['job-description.js']:[])];
  await chrome.scripting.executeScript({target:frame,files});
  let revision=null;
  const call=async(method,...args)=>{
@@ -123,7 +123,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  // batches until there are no new eligible fields, then check delayed updates.
  for(let pass=0;pass<24;pass++){
   const fields=await scan();
-  if(!pass&&posting&&prepareResume)prepareResume(posting,await call('resumeScan'));
+  if(!pass&&posting&&prepareResume)prepareResume(posting,await call('discoverResume'));
   const pending=[],local=[];
   for(const field of fields){
    if(attempted.has(field.id))continue;
