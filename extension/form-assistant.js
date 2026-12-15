@@ -1,3 +1,4 @@
+import {parseDate} from './workday-values.js';
 import {profileGeography,zoneAnswer} from './profile-timezone.js';
 import {phoneParts} from './phone.js';
 import {fieldValue} from './field-values.js';
@@ -35,6 +36,16 @@ function contactValue(field,profile,key){
  if(key==='phone'&&field.dialCode&&field.dialCode!==part.code)return null;
  return part.value?[part.value]:null;
 }
+function chronologicalHistory(profile,limit){
+ const roles=(profile.workHistory||[]).map(role=>({role,start:parseDate(role.startDate||'')}));
+ if(!roles.length||roles.some(({role,start})=>!start||!role.title||!role.company))return null;
+ const date=d=>d.year+(d.month||'00');
+ roles.sort((a,b)=>date(a.start).localeCompare(date(b.start)));
+ const value=roles.map(({role:r})=>[
+  r.title+' at '+r.company+' ('+[r.startDate,r.endDate].filter(Boolean).join(' – ')+')',r.description
+ ].filter(Boolean).join('\n')).join('\n\n');
+ return value.length<=limit?value:null;
+}
 const zoneLabel=/^(?:(?:what(?: is|'s) )?your |current )?time[ -]?zone\??$/i;
 export function resolveField(field,profile,custom,geography={}){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
@@ -59,7 +70,14 @@ export function resolveField(field,profile,custom,geography={}){
  let value;
  if(/consent|signature|agree|attest|certify|privacy|password|captcha|verification/i.test(field.label+' '+field.help))return null;
  const own=custom&&['text','url','textarea'].includes(field.type)&&!thirdParty.test(label+' '+field.section);
- if(own&&/^(?:where are you (?:currently )?based|(?:your |current )?location)\??\s*\(?(?:country\s*[/,]\s*city|city\s*[/,]\s*country)?\)?\??$/i.test(label)){
+ if(own&&!privateField.test(label+' '+field.help)&&/\b(?:best link|work sample|portfolio|link to (?:your|show))\b/.test(label)&&
+    /\b(?:work|portfolio|github|demo)\b/i.test(label+' '+field.help)&&!/(?:linkedin|reference|employer|company website)/i.test(label)){
+  value=profile.website||profile.github;
+  return value?[value]:null;
+ }else if(own&&field.type==='textarea'&&/\b(?:experience|work history|employment history)\b/.test(label)&&
+    /\bchronological order\b/.test(label)&&!/(?:reverse|recent first)/.test(label)&&!privateField.test(label+' '+field.help)){
+  value=chronologicalHistory(profile,field.limit);
+ }else if(own&&/^(?:where are you (?:currently )?based|(?:your |current )?location)\??\s*\(?(?:country\s*[/,]\s*city|city\s*[/,]\s*country)?\)?\??$/i.test(label)){
   value=profile.location||profile.city;
  }else if(own&&/\b(?:share|provide|link|url)\b/.test(label)&&/\bgithub\b/.test(label)&&/\blinkedin\b/.test(label)&&/\bor\b/.test(label)){
   value=profile.github||profile.linkedinUrl||profile.website;
