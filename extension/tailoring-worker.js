@@ -74,7 +74,12 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    try{
     await record({status:'running',message:'Reading job description…'});
     await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
-    const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>{try{return {job:globalThis.einerJobDescription.capture()};}catch(error){return {error:error.message};}}});
+    const [capture]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async()=>{
+     try{
+      await globalThis.einerWorkable?.loadApplication();
+      return {job:globalThis.einerJobDescription.capture()};
+     }catch(error){return {error:error.message};}
+    }});
     if(capture?.result?.error)throw Error(capture.result.error);
     job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
     if(!keepResume&&initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');

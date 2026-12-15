@@ -28,3 +28,10 @@ test('Workday and the shared question engine agree on defaults without remote ca
  for(const label of ['Current salary currency','What is your desired salary (in the currency of the country you are applying for)?','Are you available immediately?'])
   assert(!['currency','availability'].includes(category(label)));
 });
+
+test('notice period accepts a 15-day ceiling for a two-week start',()=>{
+ assert.equal(category('How soon can you join us? (Notice Period)'),'availability');
+ assert.equal(pick('availability','Immediately','15 days or less','1 month'),'15 days or less');
+ assert.equal(pick('availability','15 days or less','2 weeks'),'2 weeks');
+ assert.equal(pick('availability','10 days or less'),null);
+});

@@ -25,7 +25,7 @@ export function fieldValue(profile = {}, field) {
     compensation:answers.compensation||'',residencyState:residencyStates.get(profile.applicationAnswers?.residencyState),city:profile.city || '',postalCode:profile.postalCode || '',fullName, firstName:parts[0] || '', lastName:parts.slice(1).join(' '), email:profile.email || '',
     phone:field.splitPhone ? (phone.phone.startsWith('+') ? '' : phone.phone) : displayPhone(profile),
     phoneCountry:countryName ? `${countryName} (${phone.phoneCountryCode})` : phone.phoneCountryCode,
-    linkedinUrl:profile.linkedinUrl || '', location:profile.location || '', website:profile.website || '', github:profile.github || '',
+    workSample:profile.github||profile.website||'',linkedinUrl:profile.linkedinUrl || '', location:profile.location || '', website:profile.website || '', github:profile.github || '',
     institution:entry.institution || '', degree:entry.degree || '', discipline:entry.fieldOfStudy || '', gpa:entry.gpa || ''};
   return {value:values[profileKind(field)] || '', country:phone.phoneCountry, code:phone.phoneCountryCode, institution:entry.institution || ''};
 }
