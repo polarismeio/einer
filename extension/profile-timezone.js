@@ -18,7 +18,7 @@ function buildIndex(rows){
  }
  return {cities,states,countries};
 }
-export function profileZone(profile,rows){
+export function profileGeography(profile,rows){
  if(index?.rows!==rows)index={rows,...buildIndex(rows)};
  const {cities,states,countries}=index;
  const parts=[...new Set([...(profile.city||'').split(','),...(profile.location||'').split(',')].map(key).filter(Boolean))];
@@ -37,7 +37,11 @@ export function profileZone(profile,rows){
   matches=matches?matches.filter(row=>candidates.has(row)):[...candidates];
  }
  const zones=new Set(matches?.map(row=>row[7]));
- return zones.size===1?[...zones][0]:'';
+ // A country may be unambiguous even if the region spans multiple timezones.
+ const codes=new Set(matches?.map(row=>row[4]));
+ const code=codes.size===1?[...codes][0]:'';
+ return {zone:zones.size===1?[...zones][0]:'',
+  country:/^[A-Z]{2}$/.test(code)?regions.of(code):''};
 }
 export function zoneAnswer(zone,field,now=new Date()){
  if(!zone)return null;
