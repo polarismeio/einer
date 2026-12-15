@@ -1,3 +1,5 @@
+import {profileZone,zoneAnswer} from './profile-timezone.js';
+import {phoneParts} from './phone.js';
 import {fieldValue} from './field-values.js';
 import {category,prompt,screeningPreference,usLocation} from './questions.js';
 import {applicationRequest,backendConnection} from './backend.js';
@@ -33,10 +35,20 @@ function contactValue(field,profile,key){
  if(key==='phone'&&field.dialCode&&field.dialCode!==part.code)return null;
  return part.value?[part.value]:null;
 }
-export function resolveField(field,profile,custom){
+const zoneLabel=/^(?:(?:what(?: is|'s) )?your |current )?time[ -]?zone\??$/i;
+export function resolveField(field,profile,custom,zone=''){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
- // These require explicit personal details. Do not ask a model to guess them.
- if(/\bwhatsapp\b|^(?:your )?time ?zone$/i.test(label))return null;
+ if(zoneLabel.test(label))return custom?zoneAnswer(zone,field):null;
+ if(/\bwhatsapp\b/i.test(label)){
+  if(!custom||!['tel','text'].includes(field.type)||field.options.length||
+     !/^(?:your )?whatsapp(?: (?:phone |mobile )?(?:number|no))?(?: \(?with country code\)?)?$/.test(label))return null;
+  const context=[label,field.section,field.help,field.placeholder].join(' ');
+  if(thirdParty.test(context)||privateField.test(context))return null;
+  const {phone,phoneCountryCode}=phoneParts(profile);
+  if(!phone||!/^[+\d ().-]+$/.test(phone))return null;
+  const full=(phone.startsWith('+')?phone:phoneCountryCode+phone).replace(/[ ().-]/g,'');
+  return /^\+[1-9]\d{6,14}$/.test(full)?[full]:null;
+ }
  const contact=contactKind(label);
  if(contact)return custom?contactValue(field,profile,contact):null;
  const kind=aliases.get(label);
@@ -109,6 +121,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
  const description=(job?.description||'').slice(0,20000);
  const posting=custom&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
  const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
+ let zone;
  const attempted=new Set(),localMisses=new Map();
  const stats={local:0,sent:0,checked:0,returned:0,applied:0};
  let measured=true;
@@ -131,7 +144,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
    if(attempted.has(field.id))continue;
    const miss=localMisses.get(field.id);
    if(miss&&miss.snapshot!==JSON.stringify(field))localMisses.delete(field.id);
-   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom);
+   if(custom&&zone===undefined&&zoneLabel.test(normalize(field.label))){
+    try{zone=profileZone(profile,(await import('./cities.js')).default);}catch{zone='';}
+   }
+   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom,zone);
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
   }
