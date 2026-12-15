@@ -129,6 +129,10 @@ The password is stored unencrypted in this Chrome profile, one per employer site
 
 Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a reload. Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
 
+## Generate a résumé without a form
+
+Open a job posting, choose a profile in the Application tab and click **Generate résumé** beside **Application fields**. Allow downloads if prompted. Keep the posting and side panel open while Astra prepares the PDF using your connected Drive template. Einer saves it under `Downloads/Einer/<profile name>/` and shows the downloaded filename. You can then attach it to your email. This action leaves page controls untouched and sends no messages.
+
 ## Gem
 
 Open a posting on `jobs.gem.com` and click **Apply** in Einer. The scanner recognizes inline application sections with separate **Apply and save** and **Apply without saving** buttons. Review the answers and résumé on the page, then choose the submission option yourself.
