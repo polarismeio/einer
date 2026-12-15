@@ -204,4 +204,30 @@ try{
   try{globalThis.einerJobDescription.capture();return true;}catch{return false;}
  }}))[0].result,tabId),false);
  console.log('Anonymous CV picker, linked description and changed job rejection passed.');
+ // Split posting with no colon after "Apply for" and a hidden file input named only by its button.
+ await job.unrouteAll();
+ const roleURL='https://careers.example.test/careers/sdk-engineer';
+ const form=`<a href="/careers/sdk-engineer">SDK Engineer</a><h1>Apply for SDK Engineer</h1>
+ <form><label>First name<input></label><label>Last name<input></label>
+ <div><span>Resume</span><div><button type="button" aria-label="Resume: Choose a file">Choose a file</button>
+ <span>or drop it here</span><input hidden type="file" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true"></div></div>
+ <label>Cover letter (optional)<textarea></textarea></label></form>`;
+ const posting={'@type':'JobPosting',url:roleURL,title:'SDK Engineer',hiringOrganization:{name:'Example SDK'},description:'Develop a browser SDK. '.repeat(12)};
+ await job.route('**/*',r=>{
+  const url=r.request().url();
+  if(url!==roleURL&&url!==roleURL+'/apply')return r.abort();
+  return r.fulfill({contentType:'text/html',body:url===roleURL?'<script type="application/ld+json">'+JSON.stringify({'@graph':[posting]})+'</script>':form});
+ });
+ await job.goto(roleURL+'/apply');
+ await job.evaluate(()=>{
+  const file=document.querySelector('input[type=file]');
+  file.onchange=()=>{file.previousElementSibling.textContent=file.files[0].name;};
+ });
+ await until('On a company application form');
+ await apply();
+ await until('Resume attached');
+ assert.equal(await job.locator('input[type=file]').evaluate(el=>el.files[0].name),'Jane Test.pdf');
+ assert.equal(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture.title),'SDK Engineer');
+ assert.equal(await job.locator('textarea').inputValue(),'');
+ console.log('Linked SDK posting, plain Apply for heading and labelled upload button passed.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
