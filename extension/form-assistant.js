@@ -9,8 +9,8 @@ import {applicationRequest,backendConnection,recoverPostingText} from './backend
 const aliases=new Map(Object.entries({
  'first name':'firstName','given name':'firstName','last name':'lastName',surname:'lastName','family name':'lastName',
  name:'fullName','full name':'fullName','your name':'fullName',email:'email','email address':'email','e-mail':'email',
- phone:'phone','phone number':'phone','mobile phone':'phone',linkedin:'linkedinUrl','linkedin profile':'linkedinUrl',
- 'linkedin url':'linkedinUrl',github:'github','github url':'github',website:'website','personal website':'website',city:'city',location:'location',
+ phone:'phone','phone number':'phone','mobile phone':'phone',
+ github:'github','github url':'github',website:'website','personal website':'website',city:'city',location:'location',
  'current city':'city','zip code':'postalCode','postal code':'postalCode','street address':'addressLine',
  'school or university':'institution','university':'institution','school':'institution','degree':'degree',
  'field of study':'discipline','major':'discipline','gpa':'gpa','country':'countryName','country of residence':'countryName',
@@ -20,6 +20,8 @@ const aliases=new Map(Object.entries({
  'writing proficiency':'languageWrite','speaking proficiency':'languageSpeak'
 }));
 const normalize=s=>s.replace(/\s*\*+\s*required\s*$/i,'').trim().toLowerCase().replace(/^[\s*:]+|[\s*:.]+$/g,'').replace(/(?:\s*[*:]|\s*\(required\))+$/g,'').trim();
+// Applicant links come from the selected profile, including on per-question retries.
+const linkedinLabel=label=>/^(?:(?:your|personal) )?linked\s?in(?: profile)?(?: url| link)?(?: \((?:optional|required)\))?$/i.test(normalize(label));
 const privateField=/password|\b(pin|otp|ssn|pay|age|dob|tax|eeo|sms)\b|confidential|verification|captcha|social security|birth|gender|disab|race\b|ethnic|pronoun|religio|health|medical|sexual|veteran|military|marital|visa|sponsor|citizen|authori[sz]|immigra|salary|compensation|legal|residen|criminal|clearance|consent|attest|agree|acknowledg|privacy|opt.in|signature|certify|marketing|subscribe|newsletter|payment|passport|@|https?:\/\//i;
 const contactPattern=/\b(?:e[- ]?mail|phone|mobile|cell|telephone|tel)\b/i;
 const thirdParty=/\b(?:referr?\w*|emergency|manager|supervisor|recruiter|relative|parent|friend|third party|spouse|guardian|employer|alternate|secondary|sign in|login|newsletter|subscribe)\b/i;
@@ -70,6 +72,12 @@ export function resolveField(field,profile,custom,geography={}){
   if(!phone||!/^[+\d ().-]+$/.test(phone))return null;
   const full=(phone.startsWith('+')?phone:phoneCountryCode+phone).replace(/[ ().-]/g,'');
   return /^\+[1-9]\d{6,14}$/.test(full)?[full]:null;
+ }
+ if(linkedinLabel(label)){
+  if(!custom||!['text','url','textarea'].includes(field.type)||field.options.length||
+     thirdParty.test([field.section,field.help].join(' ')))return null;
+  const url=profile.linkedinUrl?.trim();
+  return url?[url]:null;
  }
  const contact=contactKind(label);
  if(contact)return custom?contactValue(field,profile,contact):null;
@@ -173,7 +181,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
  let measured=true;
  let filled=0, failed=false, settled=false, limited=false;
  const verified=new Set(),missingProjects=new Set();
- let draft,confirmed=false;
+ let draft,confirmed=false,retryId=single?.id;
  const write=async(field,values)=>{
   if(single)draft=values.join(', ');
   return call('fill',custom,field,values,Boolean(single));
@@ -182,16 +190,26 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
   const inventory=await call('scan',custom,Boolean(onFields||single));
   if(single){
    confirmed=false;
-   const target=inventory.find(f=>f.id===single.id&&f.label===single.label);
+   let target=inventory.find(f=>f.id===retryId&&f.label===single.label);
+   // A résumé import or validation can replace the input node. Rebind only
+   // before writing, when the same applicant link was and remains unique.
+   if(!target&&!draft&&custom&&single.uniqueLinkedIn&&!inventory.some(f=>f.id===retryId)){
+    const links=inventory.filter(f=>linkedinLabel(f.label));
+    if(links.length===1&&links[0].label===single.label&&(links[0].occupied||links[0].type===single.type)){
+     target=links[0];
+     retryId=target.id;
+    }
+   }
    if(!target||target.occupied||target.type!==single.type){
-    if(!draft)throw Error('The field changed or already has an answer. Check the page.');
-    confirmed=Boolean(target?.occupied&&target.valid&&target.matches&&verified.has(single.id));
+    if(!draft)throw Error(target?.occupied?'This field already has an answer. Check the page.':'The field changed. Press Apply to scan again.');
+    confirmed=Boolean(target?.occupied&&target.valid&&target.matches&&verified.has(retryId));
     return [];
    }
    return [target];
   }
+  const links=inventory.filter(f=>linkedinLabel(f.label));
   onFields?.(inventory.map(({id,label,type,required,occupied,valid})=>({
-   id,label,required,...(!occupied&&{retry:{id,label,type}}),status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
+   id,label,required,...(!occupied&&{retry:{id,label,type,...(links.length===1&&links[0].id===id&&{uniqueLinkedIn:true})}}),status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
   })));
   return inventory.filter(field=>!field.occupied||final&&field.required&&!field.valid);
  };
@@ -338,7 +356,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
  if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');
- return {filled,remaining,failed,stats,summary,draft,confirmed,message:summary+
+ return {filled,remaining,failed,stats,summary,draft,confirmed,retryId,message:summary+
   (required.length?' '+required.length+' required field'+(required.length===1?' needs':'s need')+' review.':'')+
   ' Review the form and attachments before submitting.'};
 }

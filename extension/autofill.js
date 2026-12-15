@@ -58,6 +58,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       await check();
       const error=result.confirmed?'':result.draft?'The page did not accept this answer. Review it below.':
         result.failed?'Could not reach Astra. Try again.':'No verified answer available. Complete this field on the page.';
+      if(custom&&result.retryId)field.retry.id=result.retryId;
       answers.set(key,{text:result.draft,confirmed:result.confirmed,error});
       if(custom&&result.confirmed){
         field.status='filled';
@@ -233,7 +234,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       checklist=[];workdayReady=false;
       // Chromium injects into accessible frames only; unrelated third-party frames are not granted access.
       await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['resume-controls.js','form-controls.js','ashby-form.js','zoho-form.js','workable-form.js','application-options.js','greenhouse-form.js','verification-form.js']});
-      const watching=customFields.filter(f=>answers.get(answerKey(f))?.confirmed).map(f=>f.id);
+      const watching=customFields.filter(f=>answers.get(answerKey(f))?.confirmed).map(f=>f.retry?.id||f.id);
       const results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},args:[watching],func:watching=>{
         const form=globalThis.einerGreenhouse, result=form?.scan();
         if(result?.supported&&result.fields.length){
@@ -263,7 +264,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       const checked=results.find(s=>s.documentId===customDocument)?.result.checked;
       for(const id of watching){
-        const field=customFields.find(f=>f.id===id),live=checked?.find(f=>f.id===id);
+        const field=customFields.find(f=>(f.retry?.id||f.id)===id),live=checked?.find(f=>f.id===id);
         if(!field||live?.valid&&live.matches)continue;
         answers.delete(answerKey(field));
         field.status=live?.valid?'existing':'failed';

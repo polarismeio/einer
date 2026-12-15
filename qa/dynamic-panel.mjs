@@ -37,7 +37,10 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    }
    if(description?.includes('Experience building APIs')&&resumeTaskId!=='task')throw Error('Missing resume context');
    if(!description||questions.some(q=>q.label.includes('*Required')))throw Error('Invalid questions');
-   await new Promise(resolve=>setTimeout(resolve,350));
+   if(globalThis.pauseAnswers){
+    await new Promise(resolve=>{globalThis.releaseAnswers=resolve;});
+    globalThis.pauseAnswers=false;
+   }else await new Promise(resolve=>setTimeout(resolve,350));
    return {answers:questions.map(q=>q.label.includes('project')?'I built translation checks.':'Draft for '+q.label)};
   }
   if(path==='/applications/form-answers'){
@@ -228,9 +231,12 @@ try{
   window.values=()=>[...box.closest('form').querySelectorAll('input[type=text]:enabled,input:not([type]),textarea,input[type=email]')].map(x=>x.value);
  });
  await until('On a company application form');
+ // Hold the mock response until the pre-fill assertion runs, even on slow CI hosts.
+ await ui.evaluate(()=>{chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).pauseAnswers=true;});
  await apply();
- await until('Preparing answers');
+ await ui.waitForFunction(()=>!!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).releaseAnswers);
  assert((await job.evaluate(()=>window.values())).every(v=>!v));
+ await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).releaseAnswers());
  await until('Resume attached');
  const values=await job.evaluate(()=>window.values());
  assert.deepEqual(values.slice(0,2),['Seattle, WA, United States','https://www.linkedin.com/in/einer-test-example/']);
