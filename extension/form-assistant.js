@@ -4,7 +4,7 @@ import {profileGeography,zoneAnswer,zoneLabel} from './profile-timezone.js';
 import {phoneParts} from './phone.js';
 import {fieldValue} from './field-values.js';
 import {category,prompt,screeningPreference,usLocation} from './questions.js';
-import {applicationRequest,backendConnection} from './backend.js';
+import {applicationRequest,backendConnection,recoverPostingText} from './backend.js';
 
 const aliases=new Map(Object.entries({
  'first name':'firstName','given name':'firstName','last name':'lastName',surname:'lastName','family name':'lastName',
@@ -152,7 +152,17 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   return result.result;
  };
  revision=await call('revision');
- if((custom||single)&&!job)job=await call('job',true);
+ if((custom||single)&&!job){
+  job=await call('job',true);
+  if(!job){
+   try{job=await recoverPostingText(frame,url,progress);}
+   catch(error){
+    if(error.message.includes('posting changed'))throw error;
+    // Keep local profile filling available when the posting is unavailable.
+   }
+   await call('revision');
+  }
+ }
  const description=(job?.description||'').slice(0,20000);
  const posting=(custom||single)&&job?{...job,url:new URL(url).origin+new URL(url).pathname}:null;
  const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
@@ -221,7 +231,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
   const drafts=[],ordinary=[];
   for(const field of pending){
    const narrative=field.type==='textarea'||field.type==='text'&&/^(?:why |(?:please )?(?:tell|describe|explain) )/i.test(field.label);
-   const q=posting&&narrative&&prompt({...field,freeText:true,draftOptional:true,maxLength:field.limit});
+   const q=(posting||job)&&narrative&&prompt({...field,freeText:true,draftOptional:true,maxLength:field.limit});
    if(q)drafts.push({field,q});
    else ordinary.push(field);
   }
@@ -234,7 +244,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,custom=fal
     let result;
     try{
      if(group!==ordinary){
-      const resumeTaskId=group===letters?await getResumeTask?.():undefined;
+      const resumeTaskId=await getResumeTask?.();
       await call('revision');
       const {answers}=await request('/applications/questions',{...(posting||job),...owner,...(resumeTaskId&&{resumeTaskId}),questions:slice.map(x=>x.q)});
       if(!Array.isArray(answers)||answers.length!==batch.length)throw Error('Invalid draft response');

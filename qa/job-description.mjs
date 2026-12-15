@@ -46,5 +46,21 @@ try{
  assert.equal((await p.evaluate(()=>einerJobDescription.capture())).company,'Example');
  await career('careers','<h1>Engineer</h1>'+column+column+account);
  await assert.rejects(()=>p.evaluate(()=>einerJobDescription.capture()),/complete job description/);
+ await career('careers/software-engineer','<h1>Software Engineer</h1><p>Experience building reliable browser extensions and collaborating with product teams to develop accessible user interfaces for candidates.</p><div>PRIVATE@example.test</div><div class="account-panel"><p>PRIVATE</p></div>'+account);
+ const result=await p.evaluate(()=>{
+  const reader=globalThis.einerJobDescription;
+  const page=reader.snapshot();
+  const posting={title:'Software Engineer',company:'LandOffer',source:'page:astra',description:page.lines[1]};
+  const original=reader.accept(page,posting);
+  document.querySelector('main p').innerText='Changed job';
+  const stale=reader.accept(page,posting);
+  let cached;
+  try{cached=reader.capture();}catch{cached=null;}
+  return {page,original,stale,cached};
+ });
+ assert.equal(result.original.source,'page:astra');
+ assert.doesNotMatch(JSON.stringify(result.page),/PRIVATE/);
+ assert.equal(result.stale,null);
+ assert.equal(result.cached,null);
  console.log('PASS: complete selected description, metadata fallback, company/title, form exclusion, ambiguous listings and oversized text rejection.');
 }finally{await browser.close();}

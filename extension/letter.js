@@ -12,7 +12,7 @@ export function letterPrompt(field){
   minimum:100,limit:150,characters:Math.min(4000,max>0?max:4000)};
 }
 
-// Only wait when the form actually needs a letter. Reuse the task already
+// Only wait when the form needs written answers. Reuse the task already
 // started by Apply, including a task returned from Astra's cache.
 export async function letterTask(generation,status,check,progress){
  const prepared=await generation;
@@ -24,7 +24,7 @@ export async function letterTask(generation,status,check,progress){
  let state=task;
  for(let i=0;state?.state==='running'&&i<130;i++){
   await check();
-  if(!i)await progress('Waiting for the tailored résumé to draft your cover letter…');
+  if(!i)await progress('Waiting for the tailored résumé to draft your answers…');
   await new Promise(resolve=>setTimeout(resolve,2000));
   state=await status('/status',{id:task.id});
   if(state.id!==task.id)throw Error('Résumé task changed.');

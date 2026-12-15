@@ -6,7 +6,7 @@ import './vendor/phone.js';
 import {buildValues,workableHistory} from './field-values.js';
 import {openHostedApplication} from './hosted-navigation.js';
 import {answersFor,category,directContractCompany,prompt,mapQuestions} from './questions.js';
-import {applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
+import {recoverPostingText,applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
 import {downloadResume,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
@@ -82,8 +82,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       return {job:globalThis.einerJobDescription.capture()};
      }catch(error){return {error:error.message};}
     }});
-    if(capture?.result?.error)throw Error(capture.result.error);
-    job=capture?.result?.job;if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+    job=capture?.result?.job;
+    if(!job)job=await recoverPostingText({tabId,documentIds:[documentId]},url,message=>record({status:'running',message}));
+    if(!job&&capture?.result?.error)throw Error(capture.result.error);
+    if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
     if(!keepResume&&initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
     if(!keepResume&&(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']})))throw Error('Allow downloads to save the generated resume locally.');
    }catch(error){
@@ -116,7 +118,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    await record({status:'running',message:keepResume||resumeError||imported?'Filling application fields…':'Filling fields and preparing resume…'});
    const getResumeTask=()=>letterTask(generation,tailoringRequest,check,message=>record({status:'running',message}));
    const requestAnswer=async(path,payload)=>{
-    if(path==='/applications/questions'&&payload.questions.some(q=>/cover letter/i.test(q.label))){
+    if(path==='/applications/questions'){
      const resumeTaskId=await getResumeTask();
      if(resumeTaskId)payload={...payload,resumeTaskId};
     }

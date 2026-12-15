@@ -16,6 +16,11 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
+  if(path==='/applications/extract-posting'){
+   const {lines}=JSON.parse(file);
+   if(file.includes('PRIVATE')||file.includes('First name')||lines.length!==2)throw Error('Unexpected page content');
+   return {source:'page:astra',company:'Example',title:'Developer',description:lines[1]};
+  }
   if(path==='/resume/tailor'){if(globalThis.failResume)throw Error('Missing template');globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
   if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
@@ -30,6 +35,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
     if(!questions[0].label.includes('what you would build first')||resumeTaskId!==(globalThis.failResume?undefined:'task')||!description.includes('browser SDK')||questions[0].minimum!==100||questions[0].limit!==150)throw Error('Incorrect cover letter context');
     return {answers:['SDK '.repeat(120).trim()]};
    }
+   if(description?.includes('Experience building APIs')&&resumeTaskId!=='task')throw Error('Missing resume context');
    if(!description||questions.some(q=>q.label.includes('*Required')))throw Error('Invalid questions');
    await new Promise(resolve=>setTimeout(resolve,350));
    return {answers:questions.map(q=>q.label.includes('project')?'I built translation checks.':'Draft for '+q.label)};
@@ -146,7 +152,8 @@ try{
    'Why would you like to work at Example?', 'Please tell us about your experience in modern backend technologies and Node.js specifically',
    'Tell us about a technical challenge you faced and how you overcame it','First name','Last name','Email'];
  const sample=process.env.EINER_FORM_HTML?await readFile(process.env.EINER_FORM_HTML,'utf8'):`
- <script type="application/ld+json">{"@type":"JobPosting","title":"Developer","hiringOrganization":{"name":"Example"},"description":"${'Build APIs. '.repeat(15)}"}</script>
+ <h1>Developer at Example</h1><div>Experience building APIs. ${'Build APIs. '.repeat(15)}</div>
+ <aside>Applying as PRIVATE</aside><div hidden>PRIVATE</div>
  <form id=application>${labels.map((text,i)=>'<label>'+text+'<sup>*</sup><span>Required</span>'+(i>=2&&i<5?'<textarea></textarea>':i===7?'<input type=email>':'<input>')+'</label>').join('')}
  <div id=upload_resume_field><label>Upload CV</label><div class=dz-message>Drop your file</div></div>
  <label>I agree to the privacy policy<input type=checkbox required></label></form>`;
