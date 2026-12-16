@@ -32,6 +32,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
   let checklist=[];
   const answers=new Map();
+  const scriptNote='Video script only. Record your demo and paste its link on the page.';
   let answering=false,resumeTaskId;
   const clearAnswers=()=>{answers.clear();resumeTaskId=undefined;};
   const answerKey=field=>JSON.stringify([getTabId(),selected()?.id,currentUrl,field.snapshot?.documentId||field.documentId||customDocument,field.id,field.label]);
@@ -56,7 +57,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const result=await fillRemaining({tabId,url,documentId,profile,custom,job,parentJob:!!child,single:field.retry,check,progress:()=>{},
         getResumeTask:()=>custom?resumeTaskId:undefined});
       await check();
-      const error=result.confirmed?'':result.draft?'The page did not accept this answer. Review it below.':
+      const error=result.script?scriptNote:result.confirmed?'':result.draft?'The page did not accept this answer. Review it below.':
         result.failed?'Could not reach Astra. Try again.':'No verified answer available. Complete this field on the page.';
       if(custom&&result.retryId)field.retry.id=result.retryId;
       answers.set(key,{text:result.draft,confirmed:result.confirmed,error});
@@ -102,7 +103,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const status=document.createElement('span');status.className='field-state';
       const key=answerKey(field);
       if(!custom&&answers.get(key)?.confirmed&&(workday?!field.complete:!field.occupied||field.missing))answers.delete(key);
-      const response=answers.get(key);
+      const response=answers.get(key)||(field.script&&{text:field.script,error:scriptNote});
       const success=response?.confirmed||(custom?field.status==='filled':workday?field.complete:field.status==='filled' && field.owner===profile?.id && value===field.filledValue);
       if(success)status.textContent='✓';
       else if(custom)status.textContent=field.status==='existing'?'Existing':field.status==='pending'?'Pending':'Needs review';

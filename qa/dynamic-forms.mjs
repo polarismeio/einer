@@ -92,6 +92,28 @@ try{
  assert.equal(local.continued,false);
  assert.equal(await page.inputValue('#contact'),'5125550100');
  assert.equal(await page.inputValue('#mail'),'candidate@example.test');
+ // A video request gets a script in the panel, never a fake URL or a completed status.
+ const video=await page.evaluate(async()=>{
+  const {fillRemaining}=await import('/form-assistant.js');
+  const label='What have you built that you’re most proud of? Share a Loom or YouTube link. In the video, show it working, explain what it does, and tell us which parts you personally built.';
+  const results=[];
+  for(const type of ['text','url']){
+   document.body.innerHTML='<form id="application"><label>'+label+'<input required type="'+type+'"></label><button>Submit application</button></form>';
+   let row;
+   const run=single=>fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,profile:{id:'demo'},
+    single,check:async()=>{},progress:()=>{},onFields:fields=>{row=fields[0];},
+    parentJob:true,job:{title:'Developer',company:'Example',description:'Build software',url:location.href},
+    request:async(path,payload)=>{
+     if(path!=='/applications/questions'||!payload.questions[0].label.includes('narration only'))throw Error('Missing script');
+     return {answers:['I built a scheduling app.']};
+    }});
+   await run();
+   const retry=await run(row.retry);
+   results.push([row.script,row.status,retry.script,retry.confirmed,document.querySelector('input').value]);
+  }
+  return results;
+ });
+ for(const outcome of video)assert.deepEqual(outcome,['I built a scheduling app.','failed','I built a scheduling app.',false,'']);
  // Dover-style detached label, required warning, and a remount before a single-field retry.
  const dover=process.env.EINER_DOVER_FORM?await readFile(process.env.EINER_DOVER_FORM,'utf8'):`
   <form><label>Email<input type=email></label>

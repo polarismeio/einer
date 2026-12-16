@@ -59,6 +59,16 @@ function applicationPrivacy(field,label){
  if(/^(?:i )?(?:agree to|accept|acknowledge) (?:the |your |our )?(?:(?:candidate|applicant|recruitment) )?privacy (?:policy|notice|statement)$/.test(label))return true;
  return /^i agree that [\p{L}\p{N} .’'-]{1,65} (?:stores?|processes?|uses?) my application for (?:its |the )?(?:hiring|recruitment) (?:in the way that the privacy notice describes|as described in (?:the |its )?privacy (?:policy|notice))$/u.test(label);
 }
+// The requested deliverable is a recording. Keep the script separate from its URL.
+function demoScript(field){
+ if(!['text','url','textarea'].includes(field.type)||field.options.length)return '';
+ const context=[field.label,field.help,field.section].join(' ');
+ if(privateField.test(context)||!/\b(?:loom|youtube|video|screencast|screen recording)\b/i.test(context)||
+    !/\b(?:links?|url|share|record|upload)\b/i.test(context)||
+    !/\b(?:built|build|projects?|demo|created|developed|shipped)\b/i.test(context))return '';
+ return 'Describe a project you built in a short spoken walkthrough. What does it do, how does it work, and which parts did you personally build? Use only documented contributions. Write the narration only.';
+}
+
 export function resolveField(field,profile,custom,geography={}){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
  if(applicationPrivacy(field,label))return field.options;
@@ -180,6 +190,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
  const stats={local:0,sent:0,checked:0,returned:0,applied:0};
  let measured=true;
  let filled=0, failed=false, settled=false, limited=false;
+ const scripts=new Map();
  const verified=new Set(),missingProjects=new Set();
  let draft,confirmed=false,retryId=single?.id;
  const write=async(field,values)=>{
@@ -209,7 +220,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
   }
   const links=inventory.filter(f=>linkedinLabel(f.label));
   onFields?.(inventory.map(({id,label,type,required,occupied,valid})=>({
-   id,label,required,...(!occupied&&{retry:{id,label,type,...(links.length===1&&links[0].id===id&&{uniqueLinkedIn:true})}}),status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
+   id,label,required,...(!occupied&&scripts.get(id)?.label===label&&{script:scripts.get(id).text}),...(!occupied&&{retry:{id,label,type,...(links.length===1&&links[0].id===id&&{uniqueLinkedIn:true})}}),status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
   })));
   return inventory.filter(field=>!field.occupied||final&&field.required&&!field.valid);
  };
@@ -231,6 +242,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
    if(!geography&&(zoneLabel.test(label)||(custom||single)&&aliases.get(label)==='countryName')){
     try{geography=profileGeography(profile,(await import('./cities.js')).default);}catch{geography={};}
    }
+   if((single||onFields)&&demoScript(field)){
+    pending.push(field);
+    continue;
+   }
    const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom||Boolean(single),geography);
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
@@ -249,6 +264,12 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
   const plans=[];
   const drafts=[],ordinary=[];
   for(const field of pending){
+   const script=(single||onFields)&&demoScript(field);
+   if(script){
+    if(posting||job)drafts.push({field,q:{label:script,limit:120,characters:1000}});
+    else ordinary.push(field);
+    continue;
+   }
    const narrative=field.type==='textarea'||field.type==='text'&&/^(?:why |(?:please )?(?:tell|describe|explain) )/i.test(field.label);
    const q=(posting||job)&&narrative&&prompt({...field,freeText:true,draftOptional:true,maxLength:field.limit});
    if(q)drafts.push({field,q});
@@ -275,7 +296,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
       });
       result={items,aiFields:batch.length};
      }else{
-      result=await request('/applications/form-answers',{...owner,description,fields:batch.map(({dialCode,...info})=>info)});
+      result=await request('/applications/form-answers',{...owner,description,fields:batch.map(({dialCode,...info})=>{
+       const script=(single||onFields)&&demoScript(info);
+       return script?{...info,label:script,type:'text',placeholder:'',section:'',help:'',limit:1000}:info;
+      })});
      }
      if(!Array.isArray(result?.items))throw Error('Invalid form response');
      stats.sent+=batch.length;
@@ -320,6 +344,15 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
    }
    let values=answers[0].values;
    if(!Array.isArray(values)||!values.length||!values.every(v=>typeof v==='string'))continue;
+   if((single||onFields)&&demoScript(field)){
+    const text=values[0].trim();
+    if(values.length!==1||!text||text.length>1000||text.split(/\s+/).length>120||
+       /https?:\/\/|www\.|youtu\.be|youtube\.com|loom\.com|^\$/i.test(text))continue;
+    scripts.set(field.id,{label:field.label,text});
+    if(single)draft=text;
+    stats.returned++;
+    continue;
+   }
    stats.returned++;
    if(localMisses.has(field.id)&&values[0]!=='$'+localMisses.get(field.id).lookup)continue;
    if(values.length===1&&['$phone','$email'].includes(values[0])){
@@ -350,13 +383,14 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
    if(measured&&stats.sent>stats.checked)notes.push('Astra filtered '+(stats.sent-stats.checked)+'.');
   }
  }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
+ if(scripts.size)notes.push('Review the video script and add the recording link manually.');
  if(remaining.some(field=>missingProjects.has(field.id)))
   notes.push('No verified project answer returned. Complete the project question on the application.');
  if(remaining.some(letterField))notes.push('Check the cover letter. A verified 100–150 word draft was unavailable.');
  if(limited)notes.push('More fields remain. Press Apply to continue.');
  if(failed)notes.push('Astra request failed. Retry Apply.');
  const summary=notes.join(' ');
- return {filled,remaining,failed,stats,summary,draft,confirmed,retryId,message:summary+
+ return {filled,remaining,failed,stats,summary,draft,script:single&&scripts.get(retryId)?.text,confirmed,retryId,message:summary+
   (required.length?' '+required.length+' required field'+(required.length===1?' needs':'s need')+' review.':'')+
   ' Review the form and attachments before submitting.'};
 }
