@@ -19,15 +19,15 @@ export function chooseApplication(results){
 export async function checkEmbedding(tabId,frame,job){
  const [page]=await chrome.scripting.executeScript({
   target:{tabId,documentIds:[frame.parentId]},
-  func:(url,child,job)=>{
-   const links=globalThis.einerControls?.applicationFrames();
+  func:(url,child,job,greenhouse)=>{
+   const links=greenhouse?globalThis.einerGreenhouse?.scan().frames:globalThis.einerControls?.applicationFrames();
    if(window!==top||location.href!==url||links?.length!==1||links[0]!==child)return false;
    if(!job)return true;
    try{
     const live=globalThis.einerJobDescription.capture();
     return ['url','title','company','description'].every(key=>live[key]===job[key]);
    }catch{return false;}
-  },args:[frame.topUrl,frame.url,job||null]});
+  },args:[frame.topUrl,frame.source||frame.url,job||null,!!frame.greenhouse]});
  if(!page?.result)throw Error('The job or embedded form changed. Press Apply again.');
 }
 
@@ -42,4 +42,21 @@ export async function readParent(tabId,frame,progress){
  if(!job||job.url!==frame.topUrl)throw Error('Open one job description above the embedded form.');
  await checkEmbedding(tabId,frame,job);
  return job;
+}
+
+// Match a direct Greenhouse application to one visible, job-specific iframe.
+export function greenhouseFrame(parent,child){
+ if(!parent||!child?.result?.directChild||!parent.result?.url.startsWith('https://'))return null;
+ const frames=parent.result.frames;
+ if(frames?.length!==1)return null;
+ const src=new URL(frames[0]),live=new URL(child.result.url);
+ if(!/^https:\/\/(?:job-)?boards(?:\.eu)?\.greenhouse\.io$/.test(src.origin)||
+    src.origin!==live.origin||src.username||src.password||live.username||live.password)return null;
+ src.hash=live.hash='';
+ if(src.href!==live.href)return null;
+ const id=src.pathname.match(/^\/[^/]+\/jobs\/(\d+)\/?$/)?.[1]||
+  (/^\/embed\/job_app\/?$/.test(src.pathname)&&src.searchParams.get('token'));
+ const ids=new URL(parent.result.url).searchParams.getAll('gh_jid');
+ if(!id||!/^\d+$/.test(id)||ids.length&&(ids.length!==1||ids[0]!==id))return null;
+ return {parentId:parent.documentId,topUrl:parent.result.url,url:child.result.url,source:frames[0],greenhouse:true};
 }
