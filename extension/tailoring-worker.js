@@ -25,7 +25,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   const postingUrl=new URL(child?topUrl:url);
   const custom=message.customResume===true&&(!!child||frameId===0&&topUrl===url);
   const workable=frameId===0&&url===topUrl&&target.origin==='https://apply.workable.com'&&/^\/[\w-]+\/j\/[\w-]+(?:\/apply)?\/?$/.test(target.pathname);
-  const overview=target.hostname==='jobs.ashbyhq.com'&&frameId===0&&topUrl===url&&/^\/[^/]+\/[^/]+\/?$/.test(target.pathname);
+  const overview=target.origin==='https://jobs.ashbyhq.com'&&(frameId===0?topUrl===url:frameId>0&&topUrl!==url)&&/^\/[^/]+\/[^/]+\/?$/.test(target.pathname);
   const ashby=overview||target.hostname==='jobs.ashbyhq.com'&&/^\/[^/]+\/[^/]+\/application\/?$/.test(target.pathname);
   const zoho=frameId===0&&url===topUrl&&/^[a-z0-9-]+\.zohorecruit\.com$/i.test(target.host)&&/^\/jobs\/[^/]+\/\d+(?:\/[^/]+)?\/?$/.test(target.pathname);
   const jazz=frameId===0&&url===topUrl&&/^[a-z0-9-]+\.applytojob\.com$/i.test(target.host)&&/^\/apply\/[a-z0-9_-]+(?:\/[^/]+)?\/?$/i.test(target.pathname);
@@ -49,7 +49,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    }
    if(overview||workable&&!/\/apply\/?$/.test(target.pathname)){
     await record({status:'running',message:'Opening application…'});
-    const page=await openHostedApplication({tabId,documentId,url,documentKey:request.documentKey});
+    const page=await openHostedApplication({tabId,documentId,url,topUrl,documentKey:request.documentKey});
     documentId=page.documentId;
     url=topUrl=page.scan.url;
     request={...request,url,documentKey:page.scan.documentKey,values:buildValues(selected,page.scan.fields)};

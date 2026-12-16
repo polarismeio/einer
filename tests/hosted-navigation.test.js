@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {openHostedApplication} from '../extension/hosted-navigation.js';
+import {ashbyEmbed,openHostedApplication} from '../extension/hosted-navigation.js';
 
 const url='https://jobs.ashbyhq.com/example/role?utm_source=test';
 const destination='https://jobs.ashbyhq.com/example/role/application?utm_source=test';
@@ -51,4 +51,14 @@ test('Workable refuses an application link for another job',async t=>{
  chrome.scripting.executeScript=async args=>(await execute(args)).map(item=>({...item,result:{...item.result,url:overview}}));
  await assert.rejects(openHostedApplication({...request,url:overview}),/another job/);
  assert.equal(current(),url);
+});
+
+test('matches one embedded Ashby posting and rejects conflicting job IDs or origins',()=>{
+ const parent='https://example.test/careers/?ashby_jid=role#jobs';
+ const child=url+'&embed=js';
+ assert.equal(ashbyEmbed(parent,['https://analytics.example.test/',child]),child);
+ assert.equal(ashbyEmbed(parent,[child,child]),'');
+ assert.equal(ashbyEmbed(parent,[child.replace('/role','/another')]),'');
+ assert.equal(ashbyEmbed(parent,[child.replace('ashbyhq.com','ashbyhq.com.example.test')]),'');
+ assert.equal(ashbyEmbed(parent,['https://jobs.ashbyhq.com/example/']),'');
 });

@@ -1,5 +1,18 @@
+// A hosted board is useful only when the visible frame identifies one job.
+export function ashbyEmbed(parent,children=[]){
+ const page=new URL(parent);
+ if(page.protocol!=='https:')return '';
+ const jobs=children.map(src=>new URL(src)).filter(link=>
+  link.origin==='https://jobs.ashbyhq.com'&&!link.username&&!link.password&&
+  /^\/[\w-]+\/[\w-]+(?:\/application)?\/?$/.test(link.pathname));
+ if(jobs.length!==1)return '';
+ const job=jobs[0],ids=page.searchParams.getAll('ashby_jid');
+ if(ids.length&&(ids.length!==1||ids[0]!==job.pathname.split('/')[2]))return '';
+ return job.href;
+}
+
 // Keep the Apply action alive when switching tabs on Ashby or Workable replaces the document.
-export async function openHostedApplication({tabId,documentId,url,documentKey}){
+export async function openHostedApplication({tabId,documentId,url,documentKey,topUrl=url}){
  const workable=new URL(url).origin==='https://apply.workable.com';
  const platform=workable?'Workable':'Ashby';
  const target={tabId,documentIds:[documentId]};
@@ -15,15 +28,26 @@ export async function openHostedApplication({tabId,documentId,url,documentKey}){
  const destination=new URL(job.link),original=new URL(url);
  if(destination.origin!==original.origin||destination.pathname.replace(/\/$/,'')!==original.pathname.replace(/\/$/,'')+(workable?'/apply':'/application'))
   throw Error('The application link points to another job.');
+ if(topUrl!==url){
+  const [parent]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:()=>{
+   const page=globalThis.einerGreenhouse?.scan();
+   return page&&{url:page.url,children:page.children};
+  }});
+  if(workable||original.origin!=='https://jobs.ashbyhq.com'||parent?.result?.url!==topUrl||
+     ashbyEmbed(topUrl,parent.result.children)!==url)throw Error('The embedded Ashby job changed. Reopen the posting.');
+  destination.searchParams.delete('embed');
+  destination.searchParams.delete('noChrome');
+  job.link=destination.href;
+ }
  const tab=await chrome.tabs.get(tabId);
- if(tab.url!==url||!tab.active)throw Error('Return to the job and press Apply again.');
+ if(tab.url!==topUrl||!tab.active)throw Error('Return to the job and press Apply again.');
  await chrome.tabs.update(tabId,{url:job.link});
  const deadline=Date.now()+20000;
  let injected=false;
  while(Date.now()<deadline){
   await new Promise(resolve=>setTimeout(resolve,200));
   const current=await chrome.tabs.get(tabId);
-  if(current.url===url&&!injected)continue;
+  if(current.url===topUrl&&!injected)continue;
   if(current.url!==job.link)throw Error('Application changed. Check the job before continuing.');
   if(current.status!=='complete')continue;
   const top={tabId,frameIds:[0]};
