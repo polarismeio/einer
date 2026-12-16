@@ -1,3 +1,4 @@
+import {ashbyEmbed} from './hosted-navigation.js';
 import {chooseApplication,checkEmbedding,readParent} from './embedded.js';
 import {generateResume} from './manual-resume.js';
 import {letterTask} from './letter.js';
@@ -26,7 +27,7 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let childForm=null,hasPicker=false,customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
+  let ashbyFrame='',childForm=null,hasPicker=false,customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
@@ -79,7 +80,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function reset() {
     $('resume-status').textContent='';$('generate-resume').disabled=true;
-    childForm=null;clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
+    ashbyFrame='';childForm=null;clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -205,7 +206,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(choice!==prior||previous!==JSON.stringify(selected())){signature='';$('resume-status').textContent='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){childForm=null;$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){ashbyFrame='';childForm=null;$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -278,17 +279,23 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       while(changed){changed=false;for(const parent of reachable)for(const child of results){
         if(!reachable.has(child)&&child.result?.url&&(parent.result?.children||[]).some(url=>key(url)===key(child.result.url))){reachable.add(child);changed=true;}
       }}
-      snapshots=[...reachable].filter(s=>s.result?.supported&&(s.result.fields.length||s.frameId===0&&s.result.applicationUrl));
+      ashbyFrame=topResult?.result?.supported||topResult?.result?.applicationControls?'':ashbyEmbed(currentUrl,topResult?.result?.children);
+      snapshots=[...reachable].filter(s=>s.result?.supported&&(s.result.fields.length||
+        s.result.applicationUrl&&(s.frameId===0||s.result.directChild&&s.result.url===ashbyFrame)));
       const embedded=[...reachable].flatMap(s=>s.result?.frames||[]);
       permissions=[...new Set(embedded.map(url=>new URL(url).origin+'/*'))];
+      if(ashbyFrame&&!snapshots.length)permissions=['https://jobs.ashbyhq.com/*'];
       childForm=!snapshots.length&&!permissions.length?candidate:null;
       if(childForm?.documentId)hasPicker=childForm.hasPicker;
       if(childForm?.origin&&!childForm.documentId)permissions=[childForm.origin+'/*'];
       const permitted=permissions.length?await chrome.permissions.contains({origins:permissions}):true;
       if(version!==generation||!hasAccess())return;
       $('enable-form').hidden=!permissions.length||permitted;
-      $('enable-form').textContent=childForm?.origin?'Allow '+new URL(childForm.origin).hostname:'Enable embedded Greenhouse form';
+      $('enable-form').textContent=ashbyFrame?'Allow Ashby':childForm?.origin?'Allow '+new URL(childForm.origin).hostname:'Enable embedded Greenhouse form';
       $('form-status').textContent=snapshots[0]?.result.applicationUrl?'Apply opens the application and fills it for review.':rows().length ? (profiles.length?'':'Add a profile to fill fields.') : embedded.length&&!permitted?'Allow access to the embedded Greenhouse form.':customStatus||'On a company application form, Apply fills saved answers and checks remaining professional questions with AI. Review and submit on the site.';
+      if(ashbyFrame&&!snapshots.length)$('form-status').textContent=permitted?
+        'Waiting for the embedded Ashby job. If it stays blank, open the posting on Ashby.':'Apply needs access to jobs.ashbyhq.com to open this application.';
+      if(ashbyFrame&&snapshots[0]?.result.applicationUrl)$('form-status').textContent='Apply opens this job on Ashby and fills it for review.';
       if(childForm){
         $('form-status').textContent=childForm.error||(!permitted?'Allow access to the embedded application to fill it.':
           !childForm.documentId?'Waiting for the application to load…':customStatus||'Apply fills the embedded form on '+new URL(childForm.url).hostname+'.');
@@ -387,13 +394,19 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       return;
     }
+    const expectedAshby=ashbyFrame;
     const expectedChild=childForm;
-    const permission=snapshots.length||hasPicker?chrome.permissions.request({permissions:['downloads']}):Promise.resolve(false);
+    const permission=expectedAshby?chrome.permissions.request({origins:['https://jobs.ashbyhq.com/*'],permissions:['downloads']}):snapshots.length||hasPicker?chrome.permissions.request({permissions:['downloads']}):Promise.resolve(false);
     onApply();
     const downloadAllowed=await permission.catch(()=>false)||await chrome.permissions.contains({permissions:['downloads']});
     await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
+    if(expectedAshby!==ashbyFrame||expectedAshby&&!snapshots.length){
+      $('form-status').textContent=expectedAshby!==ashbyFrame?'The job changed. Check the posting and retry.':
+        'Allow Ashby access and wait for the job to load. Then press Apply again.';
+      return;
+    }
     if(expectedChild?.documentId!==childForm?.documentId||expectedChild?.parentId!==childForm?.parentId||
        expectedChild?.url!==childForm?.url||childForm&&!childForm.documentId){
       $('form-status').textContent='Application changed. Check the page and press Apply again.';return;

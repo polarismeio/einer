@@ -4,7 +4,9 @@ import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
+const embedded=!!process.env.EINER_ASHBY_EMBED;
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://jobs.ashbyhq.com/*');
+if(embedded)manifest.host_permissions.push('https://careers.example.test/*');
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'qa@example.test',access_token:'fixture'};
@@ -25,7 +27,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   throw Error('Unexpected fixture API '+path);
  }
  let response;`));
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
+const c=await chromium.launchPersistentContext(temp+'/browser',{executablePath:process.env.EINER_CHROME,channel:'chromium',headless:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
@@ -50,10 +52,13 @@ try{
  </div>`;
  const application='https://jobs.ashbyhq.com/example/job-id/application?utm_source=fixture';
  const overview=application.replace('/application?', '?');
- const start=process.env.EINER_ASHBY_DIRECT?application:overview;
+ const parent='https://careers.example.test/careers/?ashby_jid=job-id';
+ const start=embedded?parent:process.env.EINER_ASHBY_DIRECT?application:overview;
+ const suffix=embedded?'&embed=js':'';
  const detail=`<script type="application/ld+json">${JSON.stringify(posting)}</script>
-  <a id="job-application-form" role="tab" href="${application}">Application</a>`;
- await job.route('**/*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:r.request().url()===overview?detail:body}));
+  <a id="job-application-form" role="tab" href="${application+suffix}">Application</a>`;
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:r.request().url()===parent?
+   `<iframe title="Ashby Job Board" src="${overview+suffix}"></iframe>`:r.request().url()===overview+suffix?detail:body}));
  await job.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
   if(!location.pathname.endsWith('/application'))return;
   const city=document.querySelector('[role=combobox]');
@@ -70,7 +75,7 @@ try{
  await ui.locator('#login-email').fill('qa@example.test');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.waitForFunction(()=>document.querySelector('#settings-tab')&&!document.querySelector('#application-tab').hidden);
  await ui.evaluate(async()=>{const db=await new Promise(resolve=>{const r=indexedDB.open('einer',2);r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const tx=db.transaction('profiles','readwrite');tx.objectStore('profiles').put({id:'jane',name:'Jane Test',phoneCountry:'US',phoneCountryCode:'+1',phone:'5125550100',linkedinUrl:'https://www.linkedin.com/in/einer-test-example/',location:'Seattle, WA',city:'Seattle',applicationAnswers:{sponsorship:'No',residencyState:'CA',hispanic:'No',gender:'Man',race:'East Asian'},email:'jane@example.test',education:[],workHistory:[]});tx.oncomplete=resolve});db.close();});
- const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({url:'https://jobs.ashbyhq.com/*'}))[0].id);
+ const tabId=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0].id,start);
  await job.bringToFront();await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
  await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'))?.document.querySelector('#fill-profile')?.value==='jane'&&!chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').disabled);
  assert.equal(job.url(),start);
