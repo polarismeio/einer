@@ -2,7 +2,7 @@ import {letterField,letterPrompt} from './letter.js';
 import {parseDate} from './workday-values.js';
 import {profileGeography,zoneAnswer,zoneLabel} from './profile-timezone.js';
 import {phoneParts} from './phone.js';
-import {fieldValue} from './field-values.js';
+import {fieldValue,websiteLabel,websiteValue} from './field-values.js';
 import {category,prompt,screeningPreference,usLocation} from './questions.js';
 import {applicationRequest,backendConnection,recoverPostingText} from './backend.js';
 
@@ -69,7 +69,7 @@ function demoScript(field){
  return 'Describe a project you built in a short spoken walkthrough. What does it do, how does it work, and which parts did you personally build? Use only documented contributions. Write the narration only.';
 }
 
-export function resolveField(field,profile,custom,geography={}){
+export function resolveField(field,profile,custom,geography={},formFields=[field]){
  const label=normalize(field.label), saved=profile.applicationAnswers||{};
  if(applicationPrivacy(field,label))return field.options;
  if(zoneLabel.test(label))return zoneAnswer(geography.zone,field);
@@ -99,6 +99,10 @@ export function resolveField(field,profile,custom,geography={}){
  let value;
  if(/consent|signature|agree|attest|certify|privacy|password|captcha|verification/i.test(field.label+' '+field.help))return null;
  const own=custom&&['text','url','textarea'].includes(field.type)&&!thirdParty.test(label+' '+field.section);
+ if(own&&!field.options.length&&websiteLabel(label)){
+  const site=websiteValue(profile,label,formFields);
+  return site?[site]:null;
+ }
  if(own&&!privateField.test(label+' '+field.help)&&/\b(?:best link|work sample|portfolio|link to (?:your|show))\b/.test(label)&&
     /\b(?:work|portfolio|github|demo)\b/i.test(label+' '+field.help)&&!/(?:linkedin|reference|employer|company website)/i.test(label)){
   value=profile.website||profile.github;
@@ -197,8 +201,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
   if(single)draft=values.join(', ');
   return call('fill',custom,field,values,Boolean(single));
  };
+ let formFields;
  const scan=async(final=false)=>{
   const inventory=await call('scan',custom,Boolean(onFields||single));
+  formFields=inventory;
   if(single){
    confirmed=false;
    let target=inventory.find(f=>f.id===retryId&&f.label===single.label);
@@ -246,7 +252,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
     pending.push(field);
     continue;
    }
-   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom||Boolean(single),geography);
+   const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom||Boolean(single),geography,formFields);
    if(answer==='ask')pending.push(field);
    else if(answer)local.push([field,answer]);
   }
