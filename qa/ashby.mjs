@@ -39,6 +39,7 @@ try{
  <div class="ashby-application-form-container">
  ${entry('_systemfield_name','Name','<input required>')}
  ${entry('_systemfield_email','Email','<input type="email" value="existing@example.test"><input name="communicationConsent" type="radio">')}
+ ${entry('website','Website','<p>LinkedIn, Github, personal website, etc.</p><input required placeholder="Type here...">')}
  ${entry('_systemfield_location','Location','<input role="combobox" aria-controls="cities"><div id="cities"></div>')}
  ${entry('_systemfield_resume','Resume','<div><input type="file" id="_systemfield_resume"><span>Accepted files: .pdf, .docx</span><span id="filename"></span></div>')}
  ${entry('cover','Cover letter','<input type="file" id="cover">')}
@@ -96,6 +97,7 @@ try{
  assert.equal(job.url(),application);
  assert.equal(result.url,application);
  assert.equal(await job.locator('[data-field-path=_systemfield_name] input').inputValue(),'Jane Test');
+ assert.equal(await job.locator('[data-field-path=website] input').inputValue(),'https://www.linkedin.com/in/einer-test-example/');
  assert.equal(await job.locator('input[type=email]').inputValue(),'existing@example.test');
  assert.equal(await job.locator('[role=combobox]').inputValue(),'Seattle, Washington, United States');
  assert.equal(await job.locator('input[name=availability]').nth(1).isChecked(),true);

@@ -99,7 +99,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const fromProfile=!custom&&!workday&&!field.kind&&Boolean(profileKind(field));
       const useSaved=fromProfile&&profileKind(field)!=='compensation';
       let value='';
-      if(!workday&&!custom)value=!useSaved&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field).value;
+      if(!workday&&!custom)value=!useSaved&&field.question&&profile?.id===field.owner?field.filledValue:fieldValue(profile,field,field.snapshot?.result.fields).value;
       const card=document.createElement('div');card.className='form-field';
       const heading=document.createElement('div');heading.className='form-field-heading';
       const title=fieldLabel(field.label,field.required);
