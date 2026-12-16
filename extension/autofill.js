@@ -1,5 +1,5 @@
 import {ashbyEmbed} from './hosted-navigation.js';
-import {chooseApplication,checkEmbedding,readParent} from './embedded.js';
+import {chooseApplication,checkEmbedding,readParent,greenhouseFrame} from './embedded.js';
 import {generateResume} from './manual-resume.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
@@ -27,7 +27,7 @@ export function fieldLabel(label,required=false) {
 
 export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()=>{},onScan=()=>{},onApply=()=>{}}) {
   const $ = id => document.getElementById(id);
-  let ashbyFrame='',childForm=null,hasPicker=false,customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
+  let greenhouse=null,ashbyFrame='',childForm=null,hasPicker=false,customDocument='',customFields=[],customStatus='',workdayStatus='',workday=false,workdayBusy=false,workdayReady=false;
   let generation=0, profiles=[], snapshots=[], currentUrl='', scanning=false, filling=false, loaded=false;
   let permissions=[], signature='', submitting=false;
   const selected=() => profiles.find(p=>p.id===$('fill-profile').value);
@@ -41,7 +41,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if(filling||submitting||workdayBusy||scanning||!selected()||!hasAccess())return;
     const key=answerKey(field),tabId=getTabId(),version=generation,profile=selected(),top=currentUrl;
     const documentId=field.snapshot?.documentId||field.documentId||customDocument;
-    const child=custom&&childForm?.documentId===documentId?childForm:null;
+    const child=custom&&childForm?.documentId===documentId?childForm:
+      greenhouse&&field.snapshot?.result.url===greenhouse.url?greenhouse:null;
     const url=field.snapshot?.result.url||child?.url||top;
     let job;
     const current=()=>version===generation&&hasAccess()&&getTabId()===tabId&&currentUrl===top&&selected()?.id===profile.id;
@@ -54,8 +55,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     answers.set(key,{busy:true});render(true);
     try{
       await requireAccess();
-      if(child)job=await readParent(tabId,child);
-      const result=await fillRemaining({tabId,url,documentId,profile,custom,job,parentJob:!!child,single:field.retry,check,progress:()=>{},
+      if(child?.greenhouse)job=await readParent(tabId,child).catch(()=>null);
+      else if(child)job=await readParent(tabId,child);
+      const result=await fillRemaining({tabId,url,documentId,profile,custom,job,parentJob:!!child&&!!job,single:field.retry,check,progress:()=>{},
         getResumeTask:()=>custom?resumeTaskId:undefined});
       await check();
       const error=result.script?scriptNote:result.confirmed?'':result.draft?'The page did not accept this answer. Review it below.':
@@ -80,7 +82,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function reset() {
     $('resume-status').textContent='';$('generate-resume').disabled=true;
-    ashbyFrame='';childForm=null;clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
+    greenhouse=null;ashbyFrame='';childForm=null;clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
     $('fill-profile').replaceChildren(); $('form-fields').replaceChildren(); $('apply').disabled=true;
@@ -206,7 +208,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         if(choice!==prior||previous!==JSON.stringify(selected())){signature='';$('resume-status').textContent='';}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){ashbyFrame='';childForm=null;$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){greenhouse=null;ashbyFrame='';childForm=null;$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -282,6 +284,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       ashbyFrame=topResult?.result?.supported||topResult?.result?.applicationControls?'':ashbyEmbed(currentUrl,topResult?.result?.children);
       snapshots=[...reachable].filter(s=>s.result?.supported&&(s.result.fields.length||
         s.result.applicationUrl&&(s.frameId===0||s.result.directChild&&s.result.url===ashbyFrame)));
+      greenhouse=snapshots.length===1?greenhouseFrame(topResult,snapshots[0]):null;
       const embedded=[...reachable].flatMap(s=>s.result?.frames||[]);
       permissions=[...new Set(embedded.map(url=>new URL(url).origin+'/*'))];
       if(ashbyFrame&&!snapshots.length)permissions=['https://jobs.ashbyhq.com/*'];
@@ -396,12 +399,20 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     }
     const expectedAshby=ashbyFrame;
     const expectedChild=childForm;
-    const permission=expectedAshby?chrome.permissions.request({origins:['https://jobs.ashbyhq.com/*'],permissions:['downloads']}):snapshots.length||hasPicker?chrome.permissions.request({permissions:['downloads']}):Promise.resolve(false);
+    const needGreenhouse=!expectedChild&&!expectedAshby&&!snapshots.length&&permissions.length>0;
+    const origins=needGreenhouse?permissions:expectedAshby?['https://jobs.ashbyhq.com/*']:[];
+    const permission=origins.length||snapshots.length||hasPicker?
+      chrome.permissions.request({permissions:['downloads'],...(origins.length&&{origins})}):Promise.resolve(false);
     onApply();
-    const downloadAllowed=await permission.catch(()=>false)||await chrome.permissions.contains({permissions:['downloads']});
+    const granted=await permission.catch(()=>false);
+    const downloadAllowed=granted||await chrome.permissions.contains({permissions:['downloads']});
     await scan({reloadProfiles:true});
     if(!hasAccess()||filling||scanning)return;
     if(!selected()){$('form-status').textContent='Choose a profile to fill this application.';return;}
+    if(needGreenhouse&&!snapshots.length){
+      $('form-status').textContent=granted?'Waiting for Greenhouse. Press Apply when the fields appear.':'Allow Greenhouse access to read the embedded form.';
+      return;
+    }
     if(expectedAshby!==ashbyFrame||expectedAshby&&!snapshots.length){
       $('form-status').textContent=expectedAshby!==ashbyFrame?'The job changed. Check the posting and retry.':
         'Allow Ashby access and wait for the job to load. Then press Apply again.';
@@ -513,7 +524,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const snapshot=snapshots[0],profile=selected(),values=buildValues(profile,snapshot.result.fields);
       $('form-status').textContent=snapshot.result.applicationUrl?'Opening application…':'Filling application fields…';
       const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',downloadAllowed,tabId:inputTab,documentId:snapshot.documentId,
-        frameId:snapshot.frameId,url:snapshot.result.url,topUrl:url,profileId:profile.id,
+        frameId:snapshot.frameId,greenhouse,url:snapshot.result.url,topUrl:url,profileId:profile.id,
         request:{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,values,count:profile.education?.length||0}});
       if(!result?.ok)throw Error(result?.error||'Could not prepare the application.');
       if(version!==generation||!hasAccess())return;

@@ -54,8 +54,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     url=topUrl=page.scan.url;
     request={...request,url,documentKey:page.scan.documentKey,values:buildValues(selected,page.scan.fields)};
    }
-   let job,resumeError;
+   const embedded=frameId>0&&!custom&&message.greenhouse?.url===url&&message.greenhouse.topUrl===topUrl?message.greenhouse:null;
+   let job,resumeError,parentJob=false;
    const check=async()=>{
+    if(embedded)await checkEmbedding(tabId,embedded,parentJob?job:null);
     if(child)await checkEmbedding(tabId,child,job);
     const tab=await chrome.tabs.get(tabId);
     if(custom&&!tab.active||tab.url!==topUrl||(await backendConnection())?.token!==session?.token)throw Error('The tab or session changed. Return to this job and press Apply again.');
@@ -90,9 +92,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       }catch(error){return {error:error.message};}
      }});
      job=capture?.result?.job;
+     if(!job&&embedded){
+      job=await readParent(tabId,embedded,message=>record({status:'running',message})).catch(()=>null);
+      parentJob=!!job;
+     }
      if(!job)job=await recoverPostingText({tabId,documentIds:[documentId]},url,message=>record({status:'running',message}));
      if(!job&&capture?.result?.error)throw Error(capture.result.error);
-     if(!job||job.url!==url)throw Error('The job description changed. Reopen Einer and retry.');
+     if(!job||job.url!==(parentJob?topUrl:url))throw Error('The job description changed. Reopen Einer and retry.');
     }
     if(!keepResume&&initial.fields.length!==1)throw Error('No unique Resume/CV field found. Attach your resume manually.');
     if(!keepResume&&(message.downloadAllowed===false||!await chrome.permissions.contains({permissions:['downloads']})))throw Error('Allow downloads to save the generated resume locally.');
@@ -201,11 +207,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
        if(['url','title','company','description'].some(key=>posting[key]!==data.job[key]))return null;
       }
       return globalThis.einerGreenhouse.answerQuestions(data);
-     },args:[{answers,runId,url,job:job||null,documentKey:request.documentKey,owner:profileId,background:true}]});
+     },args:[{answers,runId,url,job:parentJob?null:job||null,documentKey:request.documentKey,owner:profileId,background:true}]});
      if(response?.result)filled.result=response.result;
      else questionWarning=' Review application questions.';
     }
-    const report=await fillRemaining({tabId,documentId,url,profile:selected,job,check,getResumeTask,
+    const report=await fillRemaining({tabId,documentId,url,profile:selected,job,parentJob,check,getResumeTask,
      progress:message=>record({status:'running',message})});
     if(report.failed||report.remaining.some(f=>f.required))questionWarning=' Review remaining questions on the application.';
     if(report.summary)questionWarning+=' '+report.summary;
@@ -275,7 +281,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      try{
       if(request.embedded){
        if(parent!==top||window===top||location.href!==request.url)throw Error('The embedded application changed.');
-       return await globalThis.einerControls.attachResume(request);
+       return request.custom?await globalThis.einerControls.attachResume(request):await globalThis.einerGreenhouse.attachResume(request);
       }
       const current=globalThis.einerJobDescription.capture();
       if(['url','company','title','description'].some(key=>current[key]!==request.job[key]))throw Error('Job posting changed. Press Apply again for this job.');
@@ -283,7 +289,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       return await globalThis.einerGreenhouse.attachResume(request);
      }
      catch(error){return {error:error.message};}
-    },args:[{custom,embedded:!!child,url,documentKey:request.documentKey,id:current.fields[0].id,file,job:child?null:job}]});
+    },args:[{custom,embedded:!!child||parentJob,url,documentKey:request.documentKey,id:current.fields[0].id,file,job:child||parentJob?null:job}]});
     if(attached?.result?.error)throw Error(attached.result.error);
     if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
     const confirmed=attached.result.status==='attached';
