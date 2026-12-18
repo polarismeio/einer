@@ -19,12 +19,16 @@ function boundedPart(value,limit,bytes){
 }
 export function resumePath(profile,name,job){
  if(!profile?.name?.trim())throw Error('Select a named profile before downloading a résumé.');
- const folder='Einer/'+boundedPart(profile.name,100,240)+'/';
- if(!job?.company?.trim()||!job.title?.trim())return folder+component(name,150);
- const limit=Math.min(145,195-folder.length);
+ // Standalone Drive files keep their original names. A tailored PDF repeats
+ // the profile name, so leave room for the job folder on Windows.
+ const tailored=job?.company?.trim()&&job.title?.trim();
+ const profileName=boundedPart(profile.name,tailored?78:100,240);
+ const folder='Einer/'+profileName+'/';
+ if(!tailored)return folder+component(name,150);
+ const limit=Math.min(145,194-folder.length-profileName.length);
  const company=boundedPart(job.company.replace(/\s+/g,' '),Math.floor(limit/2),110);
  const title=boundedPart(job.title.replace(/\s+/g,' '),limit-company.length,235-encoder.encode(company).length);
- return folder+company+'-'+title+'.pdf';
+ return folder+company+'-'+title+'/'+profileName+'.pdf';
 }
 
 export async function downloadResume(profile,file,job){

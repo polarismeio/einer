@@ -136,7 +136,7 @@ try{
   const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
   return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').textContent.slice('Downloaded '.length)};
  });
- assert.equal(saved.requested,'Einer/Jane Test/Taskade-AI Forward Deployed Engineer.pdf');
+ assert.equal(saved.requested,'Einer/Jane Test/Taskade-AI Forward Deployed Engineer/Jane Test.pdf');
  assert.match(saved.actual,/^[a-z0-9-]+$/i);
  const manual=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
  assert.equal(manual.title,'AI Forward Deployed Engineer');
