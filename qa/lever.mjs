@@ -27,10 +27,16 @@ try{
  for(const file of ['resume-controls','form-controls','job-description'])await page.addScriptTag({content:await readFile('extension/'+file+'.js','utf8')});
  await page.evaluate(()=>{
   const input=document.querySelector('.location-input'),results=document.querySelector('.dropdown-results');
-  input.onkeydown=()=>setTimeout(()=>{results.innerHTML='<div class="dropdown-location">Hanoi, Other</div><div class="dropdown-location">Hanoi, Vietnam</div>';},50);
+  input.value='Hanoi Capital Region';
+  document.querySelector('[name=selectedLocation]').value=JSON.stringify({name:input.value,country:"Vietnam"});
+  input.onkeydown=()=>{
+   window.lookup=input.value;
+   setTimeout(()=>{results.innerHTML='<div class="dropdown-location">Capital Region, DNK</div><div class="dropdown-location">Hanoi, CAN</div><div class="dropdown-location">Hà Nội, Hanoi, VNM</div>';},50);
+  };
   results.onmousedown=e=>{
    input.value=e.target.textContent;
-   document.querySelector('[name=selectedLocation]').value='selected';
+   document.querySelector('[name=selectedLocation]').value=JSON.stringify({name:input.value});
+   results.replaceChildren();
   };
   input.onblur=()=>{if(!document.querySelector('[name=selectedLocation]').value)input.value='';};
  });
@@ -43,11 +49,25 @@ try{
  for(const f of fields){
   const values=resolveField(f,profile,true);
   assert.ok(Array.isArray(values),f.label);
-  assert.equal(await page.evaluate(([field,answer])=>einerControls.fill(true,field,answer),[f,values]),true);
+  assert.equal(await page.evaluate(([field,answer])=>einerControls.fill(true,field,answer,true,{city:'Hanoi',country:'Vietnam',codes:['VN','VNM']}),[f,values]),true);
  }
  assert.equal(await page.inputValue('[name=name]'),profile.name);
- assert.equal(await page.inputValue('[name=location]'),profile.location);
- assert.equal(await page.inputValue('[name=selectedLocation]'),'selected');
+ assert.equal(await page.evaluate(()=>window.lookup),'Hanoi');
+ assert.equal(await page.inputValue('[name=location]'),'Hà Nội, Hanoi, VNM');
+ assert.equal(JSON.parse(await page.inputValue('[name=selectedLocation]')).name,'Hà Nội, Hanoi, VNM');
+ const location=()=>page.evaluate(()=>einerControls.scan(true,true).find(f=>f.label==='Current location'));
+ assert.ok((await location()).matches);
+ await page.evaluate(()=>document.querySelector('[name=selectedLocation]').value='');
+ assert.equal(!!(await location()).occupied,false);
+ await page.evaluate(()=>{
+  const input=document.querySelector('.location-input');
+  input.value='Hanoi Capital Region';
+  input.onkeydown=()=>document.querySelector('.dropdown-results').innerHTML='<div class="dropdown-location">Capital Region, DNK</div>';
+  input.onblur=()=>{input.value='';document.querySelector('.dropdown-results').replaceChildren();};
+ });
+ assert.equal(await page.evaluate(field=>einerControls.fill(true,field,['Hanoi Capital Region'],true,{codes:['VNM']}),await location()),false);
+ assert.equal(await page.inputValue('[name=location]'),'Hanoi Capital Region');
+ assert.equal(await page.inputValue('[name=selectedLocation]'),'');
  const [resume]=await page.evaluate(()=>einerControls.resumeScan().fields);
  assert.ok(resume.ready&&resume.required);
  assert.doesNotMatch(resume.label,/Analyzing/);

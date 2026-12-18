@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===16)return;
+ if(globalThis.einerControls?.version===17)return;
  const ids=new WeakMap(),checks=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -139,6 +139,21 @@
   return info.type==='checkbox'&&info.options.length>1&&
    /\b(?:tick|select|choose|check) all (?:that |which )?apply\b/i.test(info.help+' '+info.label);
  }
+ function locationPicker(el){
+  if(!el.matches('input.location-input'))return null;
+  const box=el.closest('.application-field');
+  const id=box?.querySelector('input[type=hidden][name=selectedLocation]');
+  if(!id||!box.querySelector('.dropdown-results'))return null;
+  let selected;
+  try{selected=JSON.parse(id.value);}catch{}
+  // Parsed text alone, a stale selection and an open search are all incomplete.
+  const open=[...box.querySelectorAll('.dropdown-location,.dropdown-loading-results,.dropdown-no-results')].some(visible);
+  const committed=!!clean(el.value)&&!open&&!!selected&&clean(selected.name)===clean(el.value)&&
+   !/\bcapital region$/i.test(el.value);
+  return {box,id,committed};
+ }
+ const cityName=value=>clean(value).replace(/^greater\s+/i,'').replace(/\s+(?:capital region|metropolitan area|metro area)$/i,'');
+ const locationKey=value=>clean(value).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
  function fields(custom,inventory=false){
   const root=region(custom);
   if(!root)return custom&&resumeScan().fields.length?[]:null;
@@ -158,7 +173,8 @@
    const members=check?controls.filter(x=>x.type===el.type&&x.form===el.form&&
     (el.name&&el.name===x.name||implicit&&group.contains(x)||x===el||type==='checkbox'&&legend&&x.closest('fieldset,[role=group]')===group)):[el];
    members.forEach(x=>seen.add(x));
-   const occupied=Boolean(check?members.some(x=>x.checked||x.indeterminate):el.tagName==='SELECT'?
+   const picker=locationPicker(el);
+   const occupied=picker?picker.committed:Boolean(check?members.some(x=>x.checked||x.indeterminate):el.tagName==='SELECT'?
     [...el.selectedOptions].some(o=>o.value&&!placeholder(o.text)):clean(el.value))||
     Boolean(type==='combobox'&&el.parentElement?.querySelector('[class*="singleValue"],[class*="multiValue"],[aria-selected=true]'));
    if(occupied&&!inventory)continue;
@@ -176,7 +192,7 @@
    const phone=el.closest('.iti,.intl-tel-input,[data-phone-input]');
    const flag=phone?.querySelector('.iti__selected-country,.iti__selected-flag,.selected-flag');
    const dialCode=[flag?.title,flag?.getAttribute('aria-label'),phone?.querySelector('.iti__selected-dial-code,.selected-dial-code')?.textContent].join(' ').match(/\+\d{1,4}/)?.[0];
-   const info={id:ids.get(el),type,label:title,options,...(phone&&['tel','text'].includes(type)?{dialCode:dialCode||''}:{}),required:/\*|\(required\)$/i.test(rawTitle)||members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
+   const info={id:ids.get(el),type,label:title,options,...(picker&&{locationPicker:true}),...(phone&&['tel','text'].includes(type)?{dialCode:dialCode||''}:{}),required:/\*|\(required\)$/i.test(rawTitle)||members.some(x=>x.required||x.getAttribute('aria-required')==='true'),
     placeholder:clean(el.placeholder).slice(0,180),section:legend.slice(0,160),help:instructions(check&&group?group:el).slice(0,400),
     limit:el.maxLength>0?Math.min(4000,el.maxLength):4000,min:el.min||'',max:el.max||''};
    if(inventory&&occupied){
@@ -187,7 +203,7 @@
   }
   return rows;
  }
- async function fill(custom,field,values,track=false){
+ async function fill(custom,field,values,track=false,geo=null){
   const row=fields(custom)?.find(r=>r.info.id===field.id);
   // chrome.scripting may reorder object keys. Compare the complete field
   // snapshot by key while retaining the order of the choices.
@@ -218,22 +234,24 @@
    probe.value=value;
    if(probe.value!==value||!probe.validity.valid)return false;
    const set=value=>Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);
+   const picker=locationPicker(el);
+   const before=el.value;
+   const city=cityName((geo?.city||value).split(',')[0]);
+   if(before&&(!picker||picker.committed||![cityName(before.split(',')[0]),before].some(v=>
+     [city,value].some(w=>locationKey(v)===locationKey(w)))))return false;
    el.focus();
-   if(el.value||!el.isConnected)return false;
-   set(value);
-   emit();
-   const locationBox=el.matches('input.location-input')?el.closest('.application-field'):null;
-   const locationId=locationBox?.querySelector('input[type=hidden][name=selectedLocation]');
-   let retained=value;
-   if(locationId&&locationBox.querySelector('.dropdown-results')){
-    // This picker searches on keydown and clears uncommitted text on blur.
-    const key=s=>clean(s).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-    const parts=value.split(',').map(key).filter(Boolean);
+   if(el.value!==before||!el.isConnected)return false;
+   let retained=before;
+   if(picker){
+    const {box:locationBox,id:locationId}=picker;
+    const key=locationKey;
+    const countries=[geo?.country,...(geo?.codes||[])].filter(Boolean).map(key);
+    const parts=value.split(',').slice(1).map(key).filter(p=>p&&!countries.includes(p));
     const start=revision;
     let match;
-    for(const query of new Set([value,value.split(',')[0].trim()])){
-     if(!parts.length||!query||!el.isConnected||el.value!==retained||start!==revision||document.activeElement!==el)return false;
-     if(query!==retained){set(query);emit();retained=query;}
+    for(const query of new Set([city,value])){
+     if(!city||!query||!el.isConnected||el.value!==retained||start!==revision||document.activeElement!==el)return false;
+     set(query);emit();retained=query;
      el.dispatchEvent(new KeyboardEvent('keydown',{key:query.at(-1),bubbles:true}));
      for(let i=0;i<35;i++){
       await wait(100);
@@ -242,17 +260,26 @@
       const options=[...locationBox.querySelectorAll('.dropdown-results .dropdown-location')].filter(visible);
       match=options.find(node=>{
        const names=node.textContent.split(',').map(key);
-       return parts[0]===names[0]&&parts.every(p=>names.includes(p));
+       return key(city)===names[0]&&parts.every(p=>names.includes(p))&&
+        (!countries.length||countries.includes(names.at(-1)));
       });
       if(match||options.length||[...locationBox.querySelectorAll('.dropdown-no-results')].some(visible))break;
      }
      if(match)break;
     }
-    if(!match){el.blur();return false;}
+    if(!match){
+     el.blur();
+     if(before&&!el.value)set(before);
+     return false;
+    }
     retained=match.textContent;
     match.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));
     if(!locationId.value||el.value!==retained)return false;
-   }else if(info.type==='combobox'&&!el.list){
+   }else{
+    retained=value;
+    set(value);emit();
+   }
+   if(!picker&&info.type==='combobox'&&!el.list){
     let match;
     for(let i=0;i<10&&!match;i++){
      await wait(100);
@@ -266,7 +293,7 @@
     match.click();
    }
    el.blur();
-   verify=()=>info.dialCode!==undefined||info.type==='tel'&&/\bwhatsapp\b/i.test(info.label)?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===retained&&(!locationId||!!locationId.value);
+   verify=()=>info.dialCode!==undefined||info.type==='tel'&&/\bwhatsapp\b/i.test(info.label)?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===retained&&(!picker||locationPicker(el)?.committed);
   }
   await wait(180);
   const accepted=()=>el.isConnected&&verify()&&(el.validity.valid||multiChoice(info)&&el.validity.valueMissing)&&el.getAttribute('aria-invalid')!=='true';
@@ -300,7 +327,7 @@
   }
   return links;
  }
- globalThis.einerControls={version:16,applicationFrames,
+ globalThis.einerControls={version:17,applicationFrames,
   // Bind platform rows to the exact control, even for repeated question text.
   targets:()=>new Map(fields(false).map(({el,info})=>[el,{id:info.id,label:info.label,type:info.type}])),
   resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};

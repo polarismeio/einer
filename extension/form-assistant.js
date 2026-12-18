@@ -199,7 +199,8 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
  let draft,confirmed=false,retryId=single?.id;
  const write=async(field,values)=>{
   if(single)draft=values.join(', ');
-  return call('fill',custom,field,values,Boolean(single));
+  const city=field.locationPicker?{city:profile.city||'',country:geography?.country,codes:geography?.countryCodes}:null;
+  return call('fill',custom,field,values,Boolean(single),city);
  };
  let formFields;
  const scan=async(final=false)=>{
@@ -246,7 +247,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
     if(job)letters.push({field,q:letterPrompt(field)});
     continue;
    }
-   if(!geography&&(zoneLabel.test(label)||(custom||single)&&aliases.get(label)==='countryName')){
+   if(!geography&&(field.locationPicker||zoneLabel.test(label)||(custom||single)&&aliases.get(label)==='countryName')){
     try{geography=profileGeography(profile,(await import('./cities.js')).default);}catch{geography={};}
    }
    if((single||onFields)&&demoScript(field)){

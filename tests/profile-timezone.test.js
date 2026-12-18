@@ -53,3 +53,9 @@ test('work location timezone wording is answered locally and schedule questions 
  assert.deepEqual(resolveField({label:'Which time zone do you work from?',type:'select',options:['America/Los_Angeles','Asia/Tokyo']},profile,false,geo),['America/Los_Angeles']);
  assert.equal(resolveField({label:'Which time zone do you work from?',type:'text',options:[]},{},true),null);
 });
+
+test('resolve city and country codes from a résumé region for Lever',()=>{
+ for(const profile of [{location:'Hanoi Capital Region'},{city:'Hanoi',location:'Hanoi, Vietnam'}]){
+  assert.deepEqual(profileGeography(profile,rows).countryCodes,['VN','VNM']);
+ }
+});
