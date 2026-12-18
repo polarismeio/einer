@@ -25,7 +25,7 @@ export function profileGeography(profile,rows){
  const parts=[...new Set([...(profile.city||'').split(','),...(profile.location||'').split(',')].map(key).filter(Boolean))];
  let matches=null;
  for(const [i,part] of parts.entries()){
-  const name=part.replace(/^greater /,'').replace(/ (?:bay area|metropolitan area|metro area|area)$/,'');
+  const name=part.replace(/^greater /,'').replace(/ (?:bay area|metropolitan area|metro area|capital region|area)$/,'');
   const state=states.get(part);
   const country=countries.get(part==='uk'?'gb':part);
   const city=cities.get(name);
@@ -41,7 +41,7 @@ export function profileGeography(profile,rows){
  // A country may be unambiguous even if the region spans multiple timezones.
  const codes=new Set(matches?.map(row=>row[4]));
  const code=codes.size===1?[...codes][0]:'';
- return {zone:zones.size===1?[...zones][0]:'',
+ return {countryCodes:code?[code,matches[0][5]].filter(Boolean):[],zone:zones.size===1?[...zones][0]:'',
   country:/^[A-Z]{2}$/.test(code)?regions.of(code):''};
 }
 export function zoneAnswer(zone,field,now=new Date()){
