@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===14)return;
+ if(globalThis.einerControls?.version===15)return;
  const ids=new WeakMap(),checks=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -13,7 +13,13 @@
   return clean(copy.textContent);
  };
  const refs=(el,name)=>clean(el.getAttribute(name)).split(' ').map(id=>text(el.getRootNode().getElementById(id))).join(' ').trim();
- const label=el=>refs(el,'aria-labelledby')||clean(el.getAttribute('aria-label'))||text(el.labels?.[0]);
+ const label=el=>{
+  const wrapper=el.labels?.[0];
+  // Wrapped fields can include the entire dropdown, validation and upload state.
+  const caption=wrapper?.querySelector(':scope > .application-label,:scope > [data-slot="field-label"]');
+  const value=refs(el,'aria-labelledby')||clean(el.getAttribute('aria-label'))||text(caption||wrapper);
+  return value.replace(/[✱∗＊✳]+$/u,'*');
+ };
  const visible=el=>(!el.checkVisibility||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden=true]')&&getComputedStyle(el).visibility==='visible';
  // Some layouts pair unnamed radio buttons under a detached question.
  function unnamedGroup(el){
@@ -216,7 +222,37 @@
    if(el.value||!el.isConnected)return false;
    set(value);
    emit();
-   if(info.type==='combobox'&&!el.list){
+   const locationBox=el.matches('input.location-input')?el.closest('.application-field'):null;
+   const locationId=locationBox?.querySelector('input[type=hidden][name=selectedLocation]');
+   let retained=value;
+   if(locationId&&locationBox.querySelector('.dropdown-results')){
+    // This picker searches on keydown and clears uncommitted text on blur.
+    const key=s=>clean(s).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+    const parts=value.split(',').map(key).filter(Boolean);
+    const start=revision;
+    let match;
+    for(const query of new Set([value,value.split(',')[0].trim()])){
+     if(!parts.length||!query||!el.isConnected||el.value!==retained||start!==revision||document.activeElement!==el)return false;
+     if(query!==retained){set(query);emit();retained=query;}
+     el.dispatchEvent(new KeyboardEvent('keydown',{key:query.at(-1),bubbles:true}));
+     for(let i=0;i<35;i++){
+      await wait(100);
+      if(start!==revision||!el.isConnected||el.value!==query||document.activeElement!==el)return false;
+      if(i<5)continue;
+      const options=[...locationBox.querySelectorAll('.dropdown-results .dropdown-location')].filter(visible);
+      match=options.find(node=>{
+       const names=node.textContent.split(',').map(key);
+       return parts[0]===names[0]&&parts.every(p=>names.includes(p));
+      });
+      if(match||options.length||[...locationBox.querySelectorAll('.dropdown-no-results')].some(visible))break;
+     }
+     if(match)break;
+    }
+    if(!match){el.blur();return false;}
+    retained=match.textContent;
+    match.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));
+    if(!locationId.value||el.value!==retained)return false;
+   }else if(info.type==='combobox'&&!el.list){
     let match;
     for(let i=0;i<10&&!match;i++){
      await wait(100);
@@ -230,7 +266,7 @@
     match.click();
    }
    el.blur();
-   verify=()=>info.dialCode!==undefined||info.type==='tel'&&/\bwhatsapp\b/i.test(info.label)?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===value;
+   verify=()=>info.dialCode!==undefined||info.type==='tel'&&/\bwhatsapp\b/i.test(info.label)?el.value.replace(/[^0-9]/g,'')===value.replace(/[^0-9]/g,''):el.value===retained&&(!locationId||!!locationId.value);
   }
   await wait(180);
   const accepted=()=>el.isConnected&&verify()&&(el.validity.valid||multiChoice(info)&&el.validity.valueMissing)&&el.getAttribute('aria-invalid')!=='true';
@@ -264,7 +300,7 @@
   }
   return links;
  }
- globalThis.einerControls={version:14,applicationFrames,
+ globalThis.einerControls={version:15,applicationFrames,
   // Bind platform rows to the exact control, even for repeated question text.
   targets:()=>new Map(fields(false).map(({el,info})=>[el,{id:info.id,label:info.label,type:info.type}])),
   resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};

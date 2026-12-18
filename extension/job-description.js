@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.version===7)return;
+ if(globalThis.einerJobDescription?.version===8)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -199,7 +199,12 @@
  // Some sites put the role and application on separate pages. Only read a
  // linked parent posting on this origin, without referral parameters or cookies.
  let linked;
+ function leverApplication(){
+  return /^jobs(?:\.eu)?\.lever\.co$/.test(location.hostname)&&
+    /^\/[\w-]+\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/apply\/?$/i.test(location.pathname);
+ }
  function parentPosting(){
+  if(location.protocol==='https:'&&leverApplication())return location.origin+location.pathname.replace(/\/apply\/?$/,'');
   if(location.protocol!=='https:'||!/^\/(?:[^/]+\/)*(?:job|jobs|careers|positions)\/[^/]+\/apply\/?$/i.test(location.pathname))return '';
   const path=location.pathname.replace(/\/apply\/?$/i,'');
   return [...document.links].some(a=>a.origin===location.origin&&a.pathname.replace(/\/$/,'')===path)?location.origin+path:'';
@@ -207,6 +212,10 @@
  function matchesHeading(title){
   const clean=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
   const role=clean(title);
+  if(leverApplication()){
+   const headings=document.querySelectorAll('.posting-header h2');
+   return headings.length===1&&clean(headings[0].textContent)===role;
+  }
   return [...document.querySelectorAll('h1')].some(h=>{
    const heading=clean(h.textContent);
    return heading===role||heading.replace(/^apply(?: for)?\s*:\s*|^apply for\s+/,'')===role;
@@ -229,5 +238,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={version:7,snapshot,accept,capture,loadApplication};
+ globalThis.einerJobDescription={version:8,snapshot,accept,capture,loadApplication};
 })();
