@@ -286,4 +286,35 @@ try{
  assert.match(await page.locator('textarea').first().inputValue(),/Developer at First.*Engineer at Second/s);
  assert.equal(second.fields.filter(f=>f.required&&f.occupied&&f.valid).length,6);
  console.log('Professional follow-up, grouped styled checkboxes, history, work link and AI context passed.');
+ await page.evaluate(()=>{document.body.innerHTML='<form id="application" onsubmit="event.preventDefault();window.submitted=true">'+
+  '<h1>Job Application</h1><label>Full name<input value="Keep this"></label><label>Email<input type=email value="test@example.test"></label>'+
+  '<label>What method of communication should we use to contact you?<select id=method required><option value="">Select one</option><option>E-mail address</option><option>Phone call</option></select></label>'+
+  '<label>Would you consider moving for this opportunity?<select id=move><option value="">Select one</option><option>Yes</option><option>No</option></select></label>'+
+  '<label>How much notice would you need to give your current employer?<select id=notice><option value="">Select one</option><option>2-4 weeks</option><option>1-2 weeks</option></select></label>'+
+  '<label>What level of annual earnings would you seek?<select id=salary><option value="">Select one</option><option>$90k–$119k</option><option>$120k–$150k</option></select></label>'+
+  '<label>Preferred contact method<select id=ambiguous><option value="">Select</option><option>Email</option><option>E-mail</option></select></label>'+
+  '<button type=submit>Submit application</button></form>';});
+ const matched=await page.evaluate(async()=>{
+  const {fillRemaining}=await import('/form-assistant.js');
+  const calls=[];
+  let latest;
+  const report=await fillRemaining({custom:true,tabId:1,documentId:'mock',url:location.href,check:async()=>{},progress:()=>{},onFields:fields=>latest=fields,
+   profile:{id:'demo',applicationAnswers:{compensation:'133000',contactMethod:'Email',relocation:'No'}},
+   request:async(path,body)=>{
+    calls.push([path,body.labels]);
+    return {keys:body.labels.map(()=>path==='/applications/map-questions'?'compensation':'contactMethod')};
+   }});
+  return {latest,calls,report,submitted:!!window.submitted};
+ });
+ assert.equal(matched.calls.length,2,JSON.stringify(matched.calls));
+ assert.equal(matched.report.filled,4,JSON.stringify(matched.latest));
+ assert.equal(matched.latest.filter(f=>f.status==='filled').length,4);
+ assert.equal(await page.inputValue('#move'),'No');
+ assert.equal(await page.inputValue('#method'),'E-mail address');
+ assert.equal(await page.inputValue('#notice'),'1-2 weeks');
+ assert.equal(await page.inputValue('#salary'),'$120k–$150k');
+ assert.equal(await page.inputValue('#ambiguous'),'');
+ assert.match(matched.latest.find(f=>f.label.startsWith('Preferred')).message,/No unique option/);
+ assert.equal(matched.submitted,false);
+ console.log('Screening paraphrases, mapped profile keys, unique ranges, verification and ambiguity passed.');
 }finally{await browser.close();}

@@ -22,7 +22,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/applications/preferences')return {};
   if(path==='/applications/workday-screening'){
    const data=JSON.parse(file);
-   if(!data.description||data.answers.relocation!=='No'||data.answers.compensation!=='145000'||'disability' in data.answers)throw Error('Incorrect screening context');
+   if(!data.description||'relocation' in data.answers||'compensation' in data.answers||'disability' in data.answers)throw Error('Incorrect screening context');
    return {keys:data.labels.map(q=>q.includes('relevant work experience')?'experienceRequirement':q.includes('educational requirement')?'educationRequirement':'manual')};
   }
   if(path==='/applications/disability-options'){
@@ -218,7 +218,7 @@ function fixture(){
 await mkdir(temp+'/browser/Default',{recursive:true});
 await mkdir(temp+'/downloads',{recursive:true});
 await writeFile(temp+'/browser/Default/Preferences',JSON.stringify({download:{default_directory:temp+'/downloads',prompt_for_download:false}}));
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:!process.env.EINER_HEADED,downloadsPath:temp+'/downloads',args:['--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
+const c=await chromium.launchPersistentContext(temp+'/browser',{executablePath:process.env.EINER_CHROME,channel:'chromium',headless:!process.env.EINER_HEADED,downloadsPath:temp+'/downloads',args:['--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(60000);
 async function run(){
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
