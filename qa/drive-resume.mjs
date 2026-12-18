@@ -115,11 +115,11 @@ try{
  const downloads=await worker.evaluate(()=>chrome.downloads.search({}));
  assert.equal(downloads.length,2);
  const copies=await Promise.all(downloads.map(async item=>[
-  item.filename.replaceAll('\\','/').split('/').slice(-3).join('/'),await readFile(item.filename,'utf8')
+  item.filename.replaceAll('\\','/').split('/').slice(-4).join('/'),await readFile(item.filename,'utf8')
  ]));
  assert.deepEqual(Object.fromEntries(copies),{
-  'Einer/Jane/Example-Engineer.pdf':'%PDF-fixture',
-  'Einer/Jane/Example-Developer.pdf':'%PDF-second!'
+  'Einer/Jane/Example-Engineer/Jane.pdf':'%PDF-fixture',
+  'Einer/Jane/Example-Developer/Jane.pdf':'%PDF-second!'
  });
  await job.locator('#resume').setInputFiles([]);
  await worker.evaluate(()=>globalThis.pauseDownload=true);
@@ -135,7 +135,7 @@ try{
  assert.match(baseline.filename.replaceAll('\\','/'),/\/Einer\/Jane\/Resume\.pdf$/);
  console.log('PASS: direct Drive save uses the same profile folder.');
  console.log('PASS: posting edits at the same URL stop attachment.');
- console.log('PASS: separate company and position filenames, correct attached bytes for each job, wrong profile blocked.');
+ console.log('PASS: separate company and position folders with profile filenames, correct attached bytes for each job, wrong profile blocked.');
  console.log('PASS: generated PDF downloaded and confirmed by the Greenhouse widget.');
  console.log('PASS: template Settings, generation failure, invalid PDF, existing resume preservation, tab switching and profile-change protection.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}
