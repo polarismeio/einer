@@ -5,15 +5,32 @@ function component(value,limit){
  const part=safeName(value,limit).replace(/[ .]+$/,'');
  return /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part)?'_'+part:part;
 }
-export function resumePath(profile,name){
+// Reserve space for both job fields, the suffix and Chrome's duplicate counter.
+// Count UTF-8 bytes as well as Windows UTF-16 code units for long Unicode names.
+const encoder=new TextEncoder();
+function boundedPart(value,limit,bytes){
+ let part='';
+ for(const char of component(value,limit)){
+  bytes-=encoder.encode(char).length;
+  if(bytes<0||part.length+char.length>limit)break;
+  part+=char;
+ }
+ return part.replace(/[ .]+$/,'');
+}
+export function resumePath(profile,name,job){
  if(!profile?.name?.trim())throw Error('Select a named profile before downloading a résumé.');
- return 'Einer/'+component(profile.name,100)+'/'+component(name,150);
+ const folder='Einer/'+boundedPart(profile.name,100,240)+'/';
+ if(!job?.company?.trim()||!job.title?.trim())return folder+component(name,150);
+ const limit=Math.min(145,195-folder.length);
+ const company=boundedPart(job.company.replace(/\s+/g,' '),Math.floor(limit/2),110);
+ const title=boundedPart(job.title.replace(/\s+/g,' '),limit-company.length,235-encoder.encode(company).length);
+ return folder+company+'-'+title+'.pdf';
 }
 
-export async function downloadResume(profile,file){
+export async function downloadResume(profile,file,job){
  const id=await chrome.downloads.download({
   url:'data:'+file.mimeType+';base64,'+file.base64,
-  filename:resumePath(profile,file.name||'Resume.pdf'),saveAs:false,conflictAction:'uniquify'
+  filename:resumePath(profile,file.name||'Resume.pdf',job),saveAs:false,conflictAction:'uniquify'
  });
  const item=await waitForDownload(id);
  return {downloadId:id,downloadPath:item.filename};

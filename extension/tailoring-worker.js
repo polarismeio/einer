@@ -276,7 +276,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     checkTailoredFile(file,selected);
     // Attach the original bytes even if Chrome uniquifies the local filename.
     await check();
-    const download=await downloadResume(selected,file);
+    const download=await downloadResume(selected,file,job);
     await requireAccess();
     const current=await check();
     const field=current.fields[0],original=initial.fields[0];

@@ -104,7 +104,7 @@ async function tailoredFile(generation,profile,job,progress,owner,cacheKey){
  // A local copy is a convenience; attaching does not depend on it.
  try{
   if(await chrome.permissions.contains({permissions:['downloads']})){
-   Object.assign(metadata,await downloadResume(profile,file));
+   Object.assign(metadata,await downloadResume(profile,file,job));
   }
  }catch{/* The extension can still save the PDF when Downloads is unavailable. */}
  try{

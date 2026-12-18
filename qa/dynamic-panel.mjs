@@ -53,7 +53,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   throw Error('Unexpected fixture API '+path);
  }
  let response;`));
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
+const c=await chromium.launchPersistentContext(temp+'/browser',{executablePath:process.env.EINER_CHROME,channel:'chromium',headless:true,downloadsPath:temp+'/downloads',args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  const job=await c.newPage();
@@ -136,7 +136,7 @@ try{
   const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
   return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').textContent.slice('Downloaded '.length)};
  });
- assert.equal(saved.requested,'Einer/Jane Test/Jane Test.pdf');
+ assert.equal(saved.requested,'Einer/Jane Test/Taskade-AI Forward Deployed Engineer.pdf');
  assert.match(saved.actual,/^[a-z0-9-]+$/i);
  const manual=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
  assert.equal(manual.title,'AI Forward Deployed Engineer');
@@ -434,7 +434,8 @@ try{
  await ui.evaluate(()=>{chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).failResume=false;});
  await until('embedded form on www.comeet.co');
  await apply();
- await until('Review before Submit');
+ await until('for MetalBear —');
+ await waitIdle();
  assert.equal(await child.inputValue('#inputFirstName'),'Jane');
  assert.equal(await child.inputValue('#inputLastName'),'Test');
  assert.equal(await child.inputValue('#inputEmail'),'jane@example.test');

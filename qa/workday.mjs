@@ -426,7 +426,7 @@ async function run(){
   await job.waitForFunction(()=>window.events.length>0,null,{timeout:30000});
   assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
   assert.equal(await worker.evaluate(async()=>(await chrome.downloads.search({}))[0]?.state),'complete');
-  assert.match((await worker.evaluate(async()=>(await chrome.downloads.search({}))[0].filename)).replaceAll('\\','/'),/\/Einer\/Test Candidate\/Test Candidate(?: \(\d+\))?\.pdf$/);
+  assert.match((await worker.evaluate(async()=>(await chrome.downloads.search({}))[0].filename)).replaceAll('\\','/'),/\/Einer\/Test Candidate\/Dentsu-Software Developer(?: \(\d+\))?\.pdf$/);
   if(process.env.EINER_AFTER_IMPORT){
    await job.waitForFunction(()=>window.created,null,{timeout:75000});
    assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
