@@ -28,7 +28,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
 await mkdir(temp+'/browser/Default',{recursive:true});
 await mkdir(temp+'/downloads',{recursive:true});
 await writeFile(temp+'/browser/Default/Preferences',JSON.stringify({download:{default_directory:temp+'/downloads',prompt_for_download:false}}));
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
+const c=await chromium.launchPersistentContext(temp+'/browser',{executablePath:process.env.EINER_CHROME,channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Engineer at Example</title><h1>Engineer at Example</h1><div class="job__description">Build Python APIs with FastAPI and MongoDB. Work with a team of engineers on reliable services and maintain production infrastructure on AWS.</div><form id="application-form"><label>First name<input id="first_name"></label><label for="resume">Resume/CV</label><input id="resume" type="file"><label for="cover">Cover letter</label><input id="cover" type="file"><button>Submit</button></form>'}));
@@ -114,9 +114,13 @@ try{
  assert.deepEqual(await job.locator('#resume').evaluate(async el=>[el.files[0].name,await el.files[0].text()]),['Jane.pdf','%PDF-second!']);
  const downloads=await worker.evaluate(()=>chrome.downloads.search({}));
  assert.equal(downloads.length,2);
- for(const item of downloads)assert.match(item.filename.replaceAll('\\','/'),/\/Einer\/Jane\/Jane(?: \(\d+\))?\.pdf$/);
- assert.equal(new Set(downloads.map(item=>item.filename)).size,2);
- assert.deepEqual((await Promise.all(downloads.map(async item=>(await readFile(item.filename)).toString()))).sort(),['%PDF-fixture','%PDF-second!']);
+ const copies=await Promise.all(downloads.map(async item=>[
+  item.filename.replaceAll('\\','/').split('/').slice(-3).join('/'),await readFile(item.filename,'utf8')
+ ]));
+ assert.deepEqual(Object.fromEntries(copies),{
+  'Einer/Jane/Example-Engineer.pdf':'%PDF-fixture',
+  'Einer/Jane/Example-Developer.pdf':'%PDF-second!'
+ });
  await job.locator('#resume').setInputFiles([]);
  await worker.evaluate(()=>globalThis.pauseDownload=true);
  const changing=ui.evaluate(message=>chrome.runtime.sendMessage(message),second);
@@ -131,7 +135,7 @@ try{
  assert.match(baseline.filename.replaceAll('\\','/'),/\/Einer\/Jane\/Resume\.pdf$/);
  console.log('PASS: direct Drive save uses the same profile folder.');
  console.log('PASS: posting edits at the same URL stop attachment.');
- console.log('PASS: separate same-name downloads, correct attached bytes for each job, wrong profile blocked.');
+ console.log('PASS: separate company and position filenames, correct attached bytes for each job, wrong profile blocked.');
  console.log('PASS: generated PDF downloaded and confirmed by the Greenhouse widget.');
  console.log('PASS: template Settings, generation failure, invalid PDF, existing resume preservation, tab switching and profile-change protection.');
 }finally{await c.close();await rm(temp,{recursive:true,force:true});}

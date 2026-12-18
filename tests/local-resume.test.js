@@ -34,3 +34,17 @@ test('résumés go directly into the selected profile folder',()=>{
  assert.equal(resumePath({name:'Jane: Doe. '},'Jane Doe.pdf'),'Einer/Jane_ Doe/Jane Doe.pdf');
  assert.equal(resumePath({name:'../Jane\\Doe'},'../cv.pdf'),'Einer/_Jane_Doe/_cv.pdf');
 });
+
+test('generated downloads identify the employer and position under the selected profile',()=>{
+ const path=(job)=>resumePath({name:'Jane Doe'},'Jane Doe.pdf',job);
+ assert.equal(path({company:'Example',title:'Senior Software Engineer'}),'Einer/Jane Doe/Example-Senior Software Engineer.pdf');
+ assert.equal(path({company:'../A:B',title:'Engineering / Platform\\Lead?'}),'Einer/Jane Doe/_A_B-Engineering _ Platform_Lead_.pdf');
+ assert.equal(path({company:'  Acme   Inc. ',title:'Developer\nII'}),'Einer/Jane Doe/Acme Inc-Developer II.pdf');
+ assert.equal(path({company:'',title:'Engineer'}),'Einer/Jane Doe/Jane Doe.pdf');
+ const long=path({company:'会社'.repeat(100),title:'🚀'.repeat(100)});
+ assert.match(long,/^Einer\/Jane Doe\/[会社]+-🚀+\.pdf$/u);
+ assert.ok(Buffer.byteLength(long.split('/').pop())<=240);
+ const longProfile=resumePath({name:'🚀'.repeat(100)},'Resume.pdf',{company:'Example',title:'Developer'});
+ assert.ok(longProfile.endsWith('/Example-Developer.pdf'));
+ assert.ok(Buffer.byteLength(longProfile.split('/')[1])<=240);
+});

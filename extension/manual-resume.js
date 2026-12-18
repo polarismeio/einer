@@ -49,6 +49,6 @@ export async function generateResume({tabId,url,profile,current,progress}){
  const file=checkTailoredFile(await tailoringRequest('/download',{id:task.id}),profile);
  if((await requireAccess()).email!==owner.email)throw Error('Account changed. Try again.');
  await verify();
- const {downloadPath}=await downloadResume(profile,file);
+ const {downloadPath}=await downloadResume(profile,file,job);
  return downloadPath.split(/[\\/]/).pop();
 }
