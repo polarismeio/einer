@@ -17,6 +17,11 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
  const action=el=>clean(label(el)||text(el)||el.title);
  const pickerButton=el=>visible(el)&&/\b(upload|attach|choose|select|browse|replace|remove)\b/i.test(action(el));
  const acceptsPDF=el=>!el.accept||el.accept.split(',').some(t=>/^(?:\.pdf|application\/(?:pdf|\*)|\*\/\*)$/i.test(t.trim()));
+ const leverBox=el=>/^(?:jobs|jobs\.eu)\.lever\.co$/.test(location.hostname)&&el.id==='resume-upload-input'?
+  el.closest('.application-field'):null;
+ // Lever toggles display immediately while its status animations can still be transparent.
+ const shown=(box,selector)=>[...box.querySelectorAll(selector)].some(node=>
+  node.getClientRects().length&&!node.hidden&&getComputedStyle(node).visibility!=='hidden');
  const uploading=box=>[...box.querySelectorAll('[role=status],[aria-live]')].some(node=>
   visible(node)&&/^(?:uploading|processing|scanning|sending)\b/i.test(clean(node.innerText)));
  const busy=box=>uploading(box)||!!box.closest?.('[aria-busy=true]')||!!box.querySelector('.dz-processing:not(.dz-complete)')||
@@ -133,7 +138,10 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
   return rows;
  }
  function make(el,box,title,kind,reason){
-  const stored=!busy(box)&&(!!el.files?.length||existing(box));
+  const lever=leverBox(el);
+  const parsing=lever&&shown(lever,'.resume-upload-working');
+  const stored=lever?!!el.files?.length&&!parsing:!busy(box)&&(!!el.files?.length||existing(box));
+  if(parsing)reason='Lever is parsing your résumé. Wait for it to finish.';
   if(!reason&&busy(box))reason='Résumé upload in progress. Check the page before retrying.';
   const info={id:identify(el),label:clean(title).replace(/\s*\*\s*required$/i,''),required:!!el.required||title.includes('*')||el.getAttribute('aria-required')==='true',
    accept:el.accept||'',existing:stored,max:limit(box),ready:!stored&&!reason,reason};
@@ -180,6 +188,22 @@ globalThis.einerResumeControls=({region,visible,text,label,clean,wait,revision,e
   }else{
    row.el.files=transfer.files;
    for(const name of ['input','change'])row.el.dispatchEvent(new Event(name,{bubbles:true,composed:true}));
+  }
+  const lever=leverBox(row.el);
+  if(lever){
+   for(let poll=0;poll<120;poll++){
+    await wait(250);
+    if(url!==location.href||documentKey!==String(revision())||!row.el.isConnected||row.el.files[0]!==upload)
+     throw Error('Lever did not retain the PDF. Check the résumé field and retry.');
+    if(shown(lever,'.resume-upload-oversize'))throw Error('Lever rejected the PDF size. Choose a smaller résumé.');
+    if(shown(lever,'.resume-upload-working'))continue;
+    const name=lever.querySelector('.has-file .filename');
+    if(!name||!visible(name)||name.textContent!==file.name)continue;
+    if(shown(lever,'.resume-upload-success'))return {status:'parsed'};
+    if(shown(lever,'.resume-upload-failure'))return {status:'unparsed'};
+    if(poll>=5&&!lever.querySelector('.resume-upload-working'))return {status:'attached'};
+   }
+   throw Error('Lever has not confirmed the résumé. Check the file on the page.');
   }
   for(let poll=0;poll<(managed?180:60);poll++){
    await wait(250);

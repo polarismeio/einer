@@ -230,11 +230,12 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
   })));
   return inventory.filter(field=>!field.occupied||final&&field.required&&!field.valid);
  };
+ // Resume parsers may replace or populate controls before the first answer pass.
+ if(posting&&prepareResume)await prepareResume(posting,await call('discoverResume'));
  // Bound runaway forms that keep replacing controls. Process long forms in
  // batches until there are no new eligible fields, then check delayed updates.
  for(let pass=0;pass<24;pass++){
   const fields=await scan();
-  if(!pass&&posting&&prepareResume)prepareResume(posting,await call('discoverResume'));
   const pending=[],local=[],letters=[];
   for(const field of fields){
    if(attempted.has(field.id))continue;

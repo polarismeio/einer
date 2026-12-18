@@ -1,6 +1,6 @@
 // Isolated world, one instance per document. Never expose selectors or code to the model.
 (()=>{
- if(globalThis.einerControls?.version===15)return;
+ if(globalThis.einerControls?.version===16)return;
  const ids=new WeakMap(),checks=new WeakMap();
  let revision=0;
  document.addEventListener('keydown',event=>{if(event.isTrusted&&event.key==='Escape')revision++;},true);
@@ -300,7 +300,7 @@
   }
   return links;
  }
- globalThis.einerControls={version:15,applicationFrames,
+ globalThis.einerControls={version:16,applicationFrames,
   // Bind platform rows to the exact control, even for repeated question text.
   targets:()=>new Map(fields(false).map(({el,info})=>[el,{id:info.id,label:info.label,type:info.type}])),
   resumeScan,discoverResume,attachResume,revision:()=>revision,scan:(custom,inventory)=>fields(custom,inventory)?.map(row=>row.info)??null,fill};
