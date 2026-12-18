@@ -51,7 +51,46 @@ try{
  const [resume]=await page.evaluate(()=>einerControls.resumeScan().fields);
  assert.ok(resume.ready&&resume.required);
  assert.doesNotMatch(resume.label,/Analyzing/);
+ for(const mode of ['success','failure','removed']){
+  const result=await page.evaluate(async mode=>{
+   const input=document.querySelector('[name=resume]');
+   input.value='';
+   input.id='resume-upload-input';
+   input.closest('label').innerHTML='<div class="application-field"><a><span class="filename"></span></a>'+
+    '<span hidden class="resume-upload-working">Reading</span><span hidden class="resume-upload-success">Success</span>'+
+    '<span hidden class="resume-upload-failure">Unreadable</span></div>';
+   const box=document.querySelector('label .application-field'),link=box.querySelector('a');
+   link.append(input);
+   let changes=0;
+   input.onchange=()=>{
+    changes++;
+    link.className='has-file';
+    link.querySelector('.filename').textContent=input.files[0].name;
+    box.querySelector('.resume-upload-working').hidden=false;
+    setTimeout(()=>{
+     box.querySelector('.resume-upload-working').hidden=true;
+     if(mode==='removed')input.value='';
+     else box.querySelector('.resume-upload-'+mode).hidden=false;
+    },800);
+   };
+   const {url,documentKey,fields}=einerControls.resumeScan();
+   const file={name:'Test.pdf',mimeType:'application/pdf',base64:btoa('%PDF-test'),size:9};
+   const attach=()=>einerControls.attachResume({url,documentKey,id:fields[0].id,file}).then(r=>r.status,e=>e.message);
+   const first=attach();
+   const during=einerControls.resumeScan().fields[0];
+   const status=await first;
+   const retry=mode==='removed'?'':await attach();
+   return {status,changes,retry,during};
+  },mode);
+  assert.equal(result.during.ready,false);
+  assert.equal(result.changes,1);
+  if(mode==='removed')assert.match(result.status,/did not retain/);
+  else{
+   assert.equal(result.status,mode==='success'?'parsed':'unparsed');
+   assert.match(result.retry,/field changed/);
+  }
+ }
  await page.locator('h2').evaluate(el=>el.textContent='Another role');
  await assert.rejects(page.evaluate(()=>einerJobDescription.loadApplication()));
- console.log('Lever posting, title mismatch, profile fields, location selection and résumé detection passed.');
+ console.log('Lever posting, title mismatch, profile fields, location selection and résumé attachment, parser failure, removal and duplicate protection passed.');
 }finally{await browser.close();}

@@ -397,11 +397,13 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       }
       return;
     }
+    const lever=/^https:\/\/jobs(?:\.eu)?\.lever\.co\/[^/]+\/[^/]+\/apply\/?(?:[?#]|$)/i.test(currentUrl);
+    if(lever)$('form-status').textContent='Checking Lever résumé and job details…';
     const expectedAshby=ashbyFrame;
     const expectedChild=childForm;
     const needGreenhouse=!expectedChild&&!expectedAshby&&!snapshots.length&&permissions.length>0;
     const origins=needGreenhouse?permissions:expectedAshby?['https://jobs.ashbyhq.com/*']:[];
-    const permission=origins.length||snapshots.length||hasPicker?
+    const permission=origins.length||snapshots.length||hasPicker||lever?
       chrome.permissions.request({permissions:['downloads'],...(origins.length&&{origins})}):Promise.resolve(false);
     onApply();
     const granted=await permission.catch(()=>false);
@@ -425,7 +427,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if(!snapshots.length&&!permissions.length&&currentUrl.startsWith('https://')){
       const child=childForm,topUrl=currentUrl;
       const tabId=getTabId(),url=child?.url||topUrl,profile=selected(),version=generation;
-      let job;
+      let job,note='';
       filling=true;updateButton();$('fill-profile').disabled=true;
       const progress=message=>{$('form-status').textContent=message;};
       try{
@@ -449,7 +451,34 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         };
         clearAnswers();onFields([]);
         progress('Scanning application fields…');
-        let preparing;
+        let preparing,handled=false;
+        const attach=async(scan)=>{
+          const field=scan.fields[0];
+          const show=status=>{
+            resumeRows=scan.fields.map(f=>({...f,resume:true,status:f.existing?'existing':status}));
+            onFields(customFields.filter(item=>!item.resume));
+          };
+          if(scan.fields.length!==1||!field.ready){
+            show('failed');
+            note=scan.fields.length===1&&field.existing?'Existing résumé kept. ':
+              scan.fields.length===1&&field.reason?field.reason+' ':'Check the résumé upload manually. ';
+            return;
+          }
+          show('pending');
+          progress('Preparing résumé…');
+          try{
+            await check();
+            const prepared=await preparing;
+            if(prepared?.error)throw prepared.error;
+            await check();
+            const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',customResume:true,prepared,
+              tabId,url,topUrl,frameId:frame.frameId,parentId:child?.parentId,documentId:frame.documentId,profileId:profile.id,downloadAllowed,
+              request:{documentKey:scan.documentKey,id:field.id}});
+            if(!result?.ok)throw Error(result?.error||'Check the résumé upload.');
+            await check();
+            show('filled');note=result.message+' ';
+          }catch(error){show('failed');note=error.message+' ';}
+        };
         const prepareResume=(posting,scan)=>{
           resumeRows=scan.fields.map(f=>({...f,resume:true,status:f.existing?'existing':f.ready?'pending':'failed'}));
           onFields(customFields.filter(f=>!f.resume));
@@ -458,6 +487,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
           progress('Preparing résumé and application answers…');
           preparing=tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
             .then(task=>({task,posting,id}),error=>({error}));
+          if(lever&&!child){
+            handled=true;
+            return attach(scan);
+          }
         };
         const report=await fillRemaining({tabId,url,documentId:frame.documentId,custom:true,job,parentJob:!!child,profile,check,progress,onFields,prepareResume,
           getResumeTask:async()=>{
@@ -465,40 +498,18 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
             await check();resumeTaskId=id;return id;
           }});
         await check();
-        const [resume]=await chrome.scripting.executeScript({target:{tabId,documentIds:[frame.documentId]},
-          func:()=>globalThis.einerControls.resumeScan()});
-        const fields=resume.result.fields;
-        resumeRows=[];
-        if(!fields.length)onFields(customFields.filter(f=>!f.resume));
-        let note='';
-        if(fields.length){
-          const field=fields[0];
-          const show=status=>onFields([...customFields.filter(item=>!item.resume),...fields.map(f=>({
-            ...f,resume:true,status:f.existing?'existing':status
-          }))]);
-          if(fields.length!==1||!field.ready){
-            show('failed');
-            note=fields.length===1&&field.existing?'Existing résumé kept. ':
-              fields.length===1&&field.reason?field.reason+' ':'Check the résumé upload manually. ';
-          }else{
-            show('pending');
-            progress('Preparing résumé…');
-            try{
-              await check();
-              const prepared=await preparing;
-              if(prepared?.error)throw prepared.error;
-              await check();
-              const result=await chrome.runtime.sendMessage({type:'einer-tailored-apply',customResume:true,prepared,
-                tabId,url,topUrl,frameId:frame.frameId,parentId:child?.parentId,documentId:frame.documentId,profileId:profile.id,downloadAllowed,
-                request:{documentKey:resume.result.documentKey,id:field.id}});
-              if(!result?.ok)throw Error(result?.error||'Check the résumé upload.');
-              await check();
-              show('filled');note=result.message+' ';
-            }catch(error){show('failed');note=error.message+' ';}
+        if(!handled){
+          const [resume]=await chrome.scripting.executeScript({target:{tabId,documentIds:[frame.documentId]},
+            func:()=>globalThis.einerControls.resumeScan()});
+          if(resume.result.fields.length)await attach(resume.result);
+          else{
+            resumeRows=[];
+            onFields(customFields.filter(f=>!f.resume));
+            if(lever)note='No Lever résumé picker found. Check the application page. ';
           }
         }
         if(version===generation)customStatus=note+report.message;
-      }catch(error){if(version===generation)customStatus=error.message;}
+      }catch(error){if(version===generation)customStatus=note+error.message;}
       finally{
         filling=false;$('fill-profile').disabled=false;updateButton();
         if(version===generation&&hasAccess())progress(customStatus);
