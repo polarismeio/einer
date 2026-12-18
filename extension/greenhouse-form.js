@@ -524,12 +524,8 @@
 
   function questionMatch(key,value,options,regions=[]){
     const norm=text=>clean(text).toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
-    if(key==='currency'||key==='availability')return globalThis.einerApplicationOption(key,options,o=>o.text);
-    if(key==='workArrangement'){
-      const labels={Remote:['remote','fully remote','100 remote','remote only'],Hybrid:['hybrid'], 'On-site':['on site','onsite','in office']};
-      const matches=options.filter(o=>labels[value]?.includes(norm(o.text)));
-      return matches.length===1?matches[0]:null;
-    }
+    if(['currency','availability','workArrangement','contactMethod','compensation'].includes(key))
+      return globalThis.einerApplicationOption(key,options,o=>o.text,value);
     if(key==='residencyState'){
       const name=norm(value),code=norm(regions[0]);
       const names=code?[name,code,name+' '+code,code+' '+name]:[name];
@@ -542,18 +538,6 @@
       // A known US state has both its full name and postal code. Never select another state.
       if(regions.length===2)return cities.find(({text})=>norm(text)===norm(value))||null;
       return cities[0]||null;
-    }
-    if(key==='compensation'){
-      const amount=Number(value);
-      const hits=options.filter(({text})=>{
-        const label=clean(text).replace(/USD|[$,]/gi,'').trim();
-        const range=label.match(/^(\d+)(k)?(?:\s*(?:[-–—]|to)\s*(\d+)(k)?)?$/i);
-        if(!range)return false;
-        const low=Number(range[1])*(range[2]||range[4]&&Number(range[1])<1000?1000:1);
-        const high=range[3]?Number(range[3])*(range[4]?1000:1):low;
-        return low<=amount&&amount<=high;
-      });
-      return hits.length===1?hits[0]:null;
     }
     const exact=options.filter(o=>norm(o.text)===norm(value));
     if(exact.length)return exact.length===1?exact[0]:null;

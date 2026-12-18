@@ -28,7 +28,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   throw Error('Unexpected fixture API '+path);
  }
  let response;`));
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
+const c=await chromium.launchPersistentContext(temp+'/browser',{executablePath:process.env.EINER_CHROME,channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});c.setDefaultTimeout(15000);
 try{
  const worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');
  await c.route('https://job-boards.greenhouse.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Engineer at Example Robotics</title><h1>Engineer at Example Robotics</h1><div class="job__description">Build Python APIs with FastAPI and MongoDB. Work with a team of engineers on reliable services and maintain production infrastructure on AWS.</div><form id="application-form"><label>First name<input id="first_name"></label><label for="resume">Resume/CV</label><input id="resume" type="file"><label for="cover">Cover letter</label><input id="cover" type="file"><button>Submit</button></form>'}));

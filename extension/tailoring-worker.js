@@ -1,3 +1,4 @@
+import {matchQuestions,rememberQuestions} from './question-engine.js';
 import {checkEmbedding,readParent} from './embedded.js';
 import {jobLink} from './job.js';
 import {letterTask} from './letter.js';
@@ -6,7 +7,7 @@ import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
 import {buildValues,workableHistory} from './field-values.js';
 import {openHostedApplication} from './hosted-navigation.js';
-import {answersFor,category,directContractCompany,prompt,mapQuestions} from './questions.js';
+import {answersFor,category,directContractCompany,prompt} from './questions.js';
 import {recoverPostingText,applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
 import {downloadResume,localResume} from './local-resume.js';
@@ -154,7 +155,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    chrome.runtime.onMessage.addListener(guard);
    try{
     const [scan]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:()=>globalThis.einerGreenhouse.scan()});
-    const mappingTask=mapQuestions(scan.result.fields,requestAnswer);
+    const mappingTask=matchQuestions(scan.result.fields,selected,job,requestAnswer);
     if(job?.description&&scan.result.fields.some(f=>!f.occupied&&category(f.label)==='compensation')){
      void requestAnswer('/applications/compensation',{description:job.description}).catch(()=>{});
     }
@@ -182,7 +183,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
      if(frameId===0)await chrome.storage.session.set({['input-result:'+tabId]:{documentId,status:'complete',message:''}});
     }
     await check();
-    const mapping=await mappingTask;
+    const {mapping,failures}=await mappingTask;
+    if(failures.size)questionWarning=' Some questions could not be classified. Retry Apply.';
     await check();
     // Greenhouse can replace controls while we wait for classification.
     // Re-read field IDs and occupied values only on the original application.
@@ -208,7 +210,11 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
       }
       return globalThis.einerGreenhouse.answerQuestions(data);
      },args:[{answers,runId,url,job:parentJob?null:job||null,documentKey:request.documentKey,owner:profileId,background:true}]});
-     if(response?.result)filled.result=response.result;
+     if(response?.result){
+      filled.result=response.result;
+      await rememberQuestions(mapping,answers.filter(a=>filled.result.fields.some(f=>
+       f.id===a.id&&f.label===a.label&&f.status==='filled')));
+     }
      else questionWarning=' Review application questions.';
     }
     const report=await fillRemaining({tabId,documentId,url,profile:selected,job,parentJob,check,getResumeTask,

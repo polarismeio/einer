@@ -471,8 +471,8 @@
  // Workday may list the same referral source under multiple internal IDs.
  // Only the source field can break an exact tie by taking the first enabled row.
  function pick(options,value,key){
-  if(key==='currency'||key==='availability')
-   return globalThis.einerApplicationOption(key,options,el=>el.innerText||el.textContent);
+  if(['currency','availability','contactMethod','annualSalary','workArrangement'].includes(key))
+   return globalThis.einerApplicationOption(key,options,el=>el.innerText||el.textContent,value);
   const want=plain(value);
   const texts=options.map(el=>plain(el.innerText||el.textContent));
   const only=test=>{const found=texts.map((text,i)=>test(text)?i:-1).filter(i=>i>=0);return found.length===1?options[found[0]]:null;};
@@ -480,23 +480,9 @@
    !el.closest('[aria-disabled="true"],:disabled,[aria-hidden="true"]')&&!el.querySelector('input:disabled'))||null;
   const exact=only(text=>text===want);
   if(exact)return exact;
-  if(key==='contactMethod'){
-   const labels={email:/^e-?mail(?: address)?$/,phone:/^(?:mobile )?(?:phone|telephone)(?: call)?$/,sms:/^(?:sms|text(?: message)?)(?: \(sms\))?$/};
-   return only(text=>labels[want]?.test(text));
-  }
   if(key==='language')return null;
   if(key==='languageLevel')return only(text=>text.replace(/^(?:level )?\d+\s*[-:.–]\s*/,'').replace(/ proficiency$/,'')===want);
   if(want==='decline')return only(text=>/(do not|don't|choose not to|prefer not|decline|not wish)/.test(text));
-  if(key==='annualSalary'){
-   const amount=Number(want);
-   const number=part=>Number(part.replace(/k$/,''))*(part.endsWith('k')?1000:1);
-   return only(text=>{
-    const pay=text.replace(/usd|\$|,|\s/g,'');
-    const range=pay.match(/^(\d+k?)(?:-|–|—|to)(\d+k?)$/);
-    if(range)return amount>=number(range[1])&&amount<=number(range[2]);
-    return /^\d+k?$/.test(pay)&&number(pay)===amount;
-   });
-  }
   if(key==='jobAuthorization')return only(text=>/^yes[.!]?$/.test(text));
   if(key==='gender')return only(text=>text===(want==='man'?'male':want==='woman'?'female':want));
   if(key==='veteran'&&want==='no')return only(text=>/\bnot a (protected )?veteran\b/.test(text))||only(text=>text.startsWith('no'));

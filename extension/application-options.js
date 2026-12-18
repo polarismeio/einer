@@ -18,7 +18,29 @@
   const name=text.replace(/[().,$\s–—-]/g,'');
   return /^(?:usd(?:us|unitedstates)?dollars?|(?:us|unitedstates)dollars?(?:usd)?|usd)$/.test(name)?1:Infinity;
  }
- globalThis.einerApplicationOption=(key,options,label)=>{
+ function payRange(text,amount){
+  const range=text.replace(/usd|[$,]/g,'').trim().match(/^(\d+)(k)?(?:\s*(?:[-–—]|to)\s*(\d+)(k)?)?$/);
+  if(!range)return false;
+  const low=Number(range[1])*(range[2]||range[4]&&Number(range[1])<1000?1000:1);
+  const high=range[3]?Number(range[3])*(range[4]?1000:1):low;
+  return low<=amount&&amount<=high;
+ }
+ const contact={email:/^e[ -]?mail(?: address)?$/,phone:/^(?:mobile )?(?:phone|telephone)(?: call)?$/,sms:/^(?:sms|text(?: message)?)(?: \(sms\))?$/};
+ const arrangement={remote:/^(?:fully remote|100%? remote|remote only|remote|work from home)$/,hybrid:/^hybrid$/,'on-site':/^(?:on[ -]?site|in office)$/};
+ globalThis.einerApplicationOption=(key,options,label,value)=>{
+  if(key!=='availability'&&key!=='currency'){
+   const norm=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
+   const want=norm(value);
+   if(!want)return null;
+   const hits=options.filter(option=>{
+    const text=norm(label(option));
+    if(key==='annualSalary'||key==='compensation')return payRange(text,Number(want.replace(/[$,]/g,'')));
+    if(text===want)return true;
+    const aliases=key==='contactMethod'?contact:key==='workArrangement'?arrangement:null;
+    return aliases&&Object.hasOwn(aliases,want)&&aliases[want].test(text);
+   });
+   return hits.length===1?hits[0]:null;
+  }
   const rank=key==='availability'?availability:currency;
   let best=null,score=Infinity;
   for(const option of options){

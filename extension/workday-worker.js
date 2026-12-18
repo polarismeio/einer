@@ -1,3 +1,4 @@
+import {matchQuestions,rememberQuestions} from './question-engine.js';
 import {fillRemaining} from './form-assistant.js';
 import {settledForm} from './form-progress.js';
 // Runs a Workday application from the posting to its Review page. It stops at
@@ -5,8 +6,8 @@ import {settledForm} from './form-progress.js';
 import './vendor/phone.js';
 import {cachedProfiles} from './store.js';
 import {recoverPostingText,applicationRequest,requireAccess,resumeRequest,tailoringRequest,workdayLink} from './backend.js';
-import {screeningFallback,screeningKey} from './workday-screening.js';
-import {answersFor,category,mapQuestions} from './questions.js';
+import {screeningKey} from './workday-screening.js';
+import {answersFor} from './questions.js';
 import {localResume,downloadResume,workdayResumeKey} from './local-resume.js';
 import {checkTailoredFile} from './tailored-file.js';
 import {sameWorkdayJob,workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
@@ -149,10 +150,9 @@ async function questionAnswers(fields,profile,job,prepare){
   id:f.id,label:f.label,type:f.type,multiline:f.multiline,required:f.required,maxLength:f.maxLength,status:'manual',occupied:false,
   freeText:f.type==='text',choiceControl:f.type!=='text'
  }));
- if(!open.length)return [];
- const fallback=await screeningFallback(open.filter(f=>!category(f.label)),profile,job,applicationRequest);
+ if(!open.length)return {mapping:new Map(),instructions:[]};
+ const {mapping,qualifications:fallback}=await matchQuestions(open,profile,job,applicationRequest,{workday:true});
  const remaining=open.filter(f=>!fallback.some(a=>a.id===f.id));
- const mapping=await mapQuestions(remaining.filter(f=>!category(f.label)),applicationRequest);
  const request=async(path,payload)=>{
   if(path==='/applications/questions'&&prepare){
    const resumeTaskId=(await prepare()).taskId;
@@ -161,7 +161,9 @@ async function questionAnswers(fields,profile,job,prepare){
   return applicationRequest(path,payload);
  };
  const {answers}=await answersFor(remaining,profile,job,request,mapping);
- return answers.map(answer=>({id:answer.id,instruction:{value:answer.value,key:mapping.get(answer.label)||category(answer.label)}})).concat(fallback);
+ return {mapping,instructions:answers.map(({id,label,key,value})=>({
+  id,label,key,instruction:{value,key:key==='compensation'?'annualSalary':key}
+ })).concat(fallback)};
 }
 
 async function fillLanguage(tabId,profile,scan,progress){
@@ -259,10 +261,13 @@ async function fillStep(tabId,profile,job,context,scan,progress,prepare){
   await apply(scan.fields.filter(f=>(information||f.section==='education')&&!f.value&&f.required));
   scan=await page(tabId,'scan');
  }
- for(const answer of await questionAnswers(scan.fields.filter(f=>!done.has(f.id)),profile,job,prepare)){
+ const {mapping,instructions}=await questionAnswers(scan.fields.filter(f=>!done.has(f.id)),profile,job,prepare);
+ const verified=[];
+ for(const answer of instructions){
   await progress();
-  await page(tabId,'fill',answer.id,answer.instruction);
+  if(await page(tabId,'fill',answer.id,answer.instruction)==='filled'&&answer.label)verified.push(answer);
  }
+ await rememberQuestions(mapping,verified);
 }
 
 async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=false}){

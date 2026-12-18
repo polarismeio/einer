@@ -1,9 +1,12 @@
+import './application-options.js';
+import {matchQuestions,rememberQuestions,screeningCandidate} from './question-engine.js';
+import {reversedQuestion,screeningValues} from './workday-screening.js';
 import {letterField,letterPrompt} from './letter.js';
 import {parseDate} from './workday-values.js';
 import {profileGeography,zoneAnswer,zoneLabel} from './profile-timezone.js';
 import {phoneParts} from './phone.js';
 import {fieldValue,websiteLabel,websiteValue} from './field-values.js';
-import {category,prompt,screeningPreference,usLocation} from './questions.js';
+import {answersFor,category,prompt,screeningPreference,usLocation} from './questions.js';
 import {applicationRequest,backendConnection,recoverPostingText} from './backend.js';
 
 const aliases=new Map(Object.entries({
@@ -92,10 +95,8 @@ export function resolveField(field,profile,custom,geography={},formFields=[field
  const contact=contactKind(label);
  if(contact)return custom?contactValue(field,profile,contact):null;
  const kind=aliases.get(label);
- const key=category(label)||(
-  /^(?:are you |would you be )?(?:willing|open) to relocate\??$/.test(label)?'relocation':
-  /^(?:what is your )?preferred (?:contact method|method of contact)\??$/.test(label)?'contactMethod':
-  /^are you willing to take a drug test(?: if (?:the position )?requires?)?\??$/.test(label)?'drugTest':'');
+ const key=category(label);
+ if(!key&&reversedQuestion(label)&&/relocat|mov(?:e|ing)|contact|sponsor|citizen|drug (?:screen|test)|eligib|authori[zs]/.test(label))return null;
  let value;
  if(/consent|signature|agree|attest|certify|privacy|password|captcha|verification/i.test(field.label+' '+field.help))return null;
  const own=custom&&['text','url','textarea'].includes(field.type)&&!thirdParty.test(label+' '+field.section);
@@ -134,22 +135,37 @@ export function resolveField(field,profile,custom,geography={},formFields=[field
    if((saved.language||'English')==='English'&&saved.languageFluent!==false)value='Fluent';
   }else if(kind.startsWith('language'))value=saved[kind]??(kind==='language'?'English':'Fluent');
   else value=fieldValue(profile,{kind}).value;
- }else if(custom&&key&&Object.hasOwn(saved,key)&&['workAuthorization','workArrangement','sponsorship','age18','citizenship','usPerson','highSchoolDiploma','compensation','referral','relocation','contactMethod','drugTest'].includes(key)){
+ }else if(custom&&['relocation','contactMethod','drugTest','relatives','compensation'].includes(key)){
+  value=screeningValues(profile)[key];
+ }else if(custom&&key&&Object.hasOwn(saved,key)&&['workAuthorization','workArrangement','sponsorship','age18','citizenship','usPerson','highSchoolDiploma','referral'].includes(key)){
   value=saved[key];
  }
  if(custom&&field.type==='checkbox'&&/^i am fluent in this language[.]?$/.test(label)){
   return saved.languageFluent===true?[field.options[0]]:null;
  }
  if(typeof value==='string'&&value&&value!=='Default'){
-  if(!field.options.length)return [value];
-  const match=field.options.filter(option=>normalize(option)===normalize(value));
-  return match.length===1?match:null;
+  return optionValues(field,key,value);
  }
  const context=[field.label,field.section,field.placeholder,field.help,...field.options].join(' ');
  if(key||kind||field.type==='url'||privateField.test(context))return null;
  if((['tel','email'].includes(field.type)||contactPattern.test(field.label))&&(!custom||thirdParty.test(context)))return null;
  return 'ask';
 }
+
+function optionValues(field,key,value){
+ if(!field.options.length)return [value];
+ const match=globalThis.einerApplicationOption(key,field.options,option=>option,value);
+ return match?[match]:null;
+}
+
+// Limit the shared pipeline to applicant screening controls. Retain platform
+// handlers for files, contact details, consents and multi-select disclosures.
+const sharedKeys=new Set(['relocation','contactMethod','drugTest','relatives','workAuthorization',
+ 'authorizedWithoutSponsorship','sponsorship','age18','highSchoolDiploma','workArrangement',
+ 'compensation','referral','hasReferral','citizenship','usPerson','residencyState','city','location',
+ 'availability','currency','contractRole']);
+const profileControl=field=>['select','radio','text','number','combobox'].includes(field.type)&&
+ !/consent|signature|agree|attest|certify|privacy|password|captcha|verification|marketing|subscribe|emergency|reference contact/i.test([field.label,field.help,field.section].join(' '));
 
 // The model returns data only. Bind every action to the original tab, frame and field snapshot.
 export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=false,custom=false,check,progress,onFields,prepareResume,getResumeTask,single,request=applicationRequest}){
@@ -191,16 +207,17 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
  const owner={profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})};
  let geography;
  const attempted=new Set(),localMisses=new Map();
+ const reviewed=new Set(),mapping=new Map(),reasons=new Map(),resolved=new Map(),unavailable=new Set();
  const stats={local:0,sent:0,checked:0,returned:0,applied:0};
  let measured=true;
  let filled=0, failed=false, settled=false, limited=false;
- const scripts=new Map();
+ const scripts=new Map(),learned=new Map();
  const verified=new Set(),missingProjects=new Set();
  let draft,confirmed=false,retryId=single?.id;
  const write=async(field,values)=>{
   if(single)draft=values.join(', ');
   const city=field.locationPicker?{city:profile.city||'',country:geography?.country,codes:geography?.countryCodes}:null;
-  return call('fill',custom,field,values,Boolean(single),city);
+  return call('fill',custom,field,values,Boolean(single||onFields),city);
  };
  let formFields;
  const scan=async(final=false)=>{
@@ -226,8 +243,8 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
    return [target];
   }
   const links=inventory.filter(f=>linkedinLabel(f.label));
-  onFields?.(inventory.map(({id,label,type,required,occupied,valid})=>({
-   id,label,required,...(!occupied&&scripts.get(id)?.label===label&&{script:scripts.get(id).text}),...(!occupied&&{retry:{id,label,type,...(links.length===1&&links[0].id===id&&{uniqueLinkedIn:true})}}),status:occupied?(valid?(verified.has(id)?'filled':'existing'):'failed'):final?'failed':'pending'
+  onFields?.(inventory.map(({id,label,type,required,occupied,valid,matches})=>({
+   id,label,required,...(!occupied&&final&&reasons.has(id)&&{message:reasons.get(id)}),...(!occupied&&scripts.get(id)?.label===label&&{script:scripts.get(id).text}),...(!occupied&&{retry:{id,label,type,...(links.length===1&&links[0].id===id&&{uniqueLinkedIn:true})}}),status:occupied?(valid?(verified.has(id)&&matches?'filled':'existing'):'failed'):final?'failed':'pending'
   })));
   return inventory.filter(field=>!field.occupied||final&&field.required&&!field.valid);
  };
@@ -237,7 +254,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
  // batches until there are no new eligible fields, then check delayed updates.
  for(let pass=0;pass<24;pass++){
   const fields=await scan();
-  const pending=[],local=[],letters=[];
+  const pending=[],local=[],letters=[],screening=[];
   for(const field of fields){
    if(attempted.has(field.id))continue;
    const miss=localMisses.get(field.id);
@@ -255,8 +272,36 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
     continue;
    }
    const answer=localMisses.has(field.id)?'ask':resolveField(field,profile,custom||Boolean(single),geography,formFields);
-   if(answer==='ask')pending.push(field);
-   else if(answer)local.push([field,answer]);
+   if(Array.isArray(answer))local.push([field,answer]);
+   else if((custom||single)&&!localMisses.has(field.id)&&profileControl(field)&&
+      (sharedKeys.has(category(label))||!category(label)&&screeningCandidate(field))){
+    screening.push(field);
+   }else if(answer==='ask')pending.push(field);
+  }
+  if(screening.length){
+   const questions=screening.filter(f=>!reviewed.has(f.label)).map(f=>({...f,status:'manual'}));
+   const unresolved=questions.filter(f=>!category(f.label));
+   if(unresolved.length){
+    await progress('Matching questions to saved answers…');
+    await call('revision');
+    const result=await matchQuestions(unresolved,profile,job,request);
+    for(const label of result.failures)unavailable.add(label);
+    for(const [label,key] of result.mapping)if(sharedKeys.has(key))mapping.set(label,key);
+   }
+   const known=questions.filter(f=>sharedKeys.has(category(f.label)||mapping.get(f.label)));
+   const result=await answersFor(known,profile,job,request,mapping);
+   if(result.failed)failed=true;
+   for(const f of questions)reviewed.add(f.label);
+   for(const answer of result.answers)resolved.set(answer.label,answer);
+   for(const field of screening){
+    const answer=resolved.get(field.label);
+    const values=answer&&optionValues(field,answer.key,answer.value);
+    if(values)local.push([field,values,answer]);
+    else if(answer)reasons.set(field.id,'No unique option matches the saved answer.');
+    else if(category(field.label)||mapping.has(field.label))reasons.set(field.id,'Check the saved answer in Profile.');
+    else if(unavailable.has(field.label))reasons.set(field.id,'Astra could not classify this question. Retry Apply.');
+    else reasons.set(field.id,'Could not match this wording to a saved answer.');
+   }
   }
   // Draft letters after the rest of the page has settled and the resume is ready.
   if(local.length||pending.length)letters.length=0;
@@ -327,10 +372,12 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
   }
   await progress('Filling prepared answers…');
   if(local.length){
-   for(const [field,values] of local){
+   for(const [field,values,answer] of local){
     if(await write(field,values)){
      attempted.add(field.id);verified.add(field.id);filled++;stats.local++;
+     if(answer)learned.set(field.id,answer);
     }else{
+     reasons.set(field.id,'The page did not retain this answer.');
      // A previous choice can replace a control or change its options. Only
      // retry local lookups the AI endpoint can resolve without personal data.
      const name=normalize(field.label);
@@ -380,6 +427,7 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
   }
  }
  const remaining=await scan(true);
+ await rememberQuestions(mapping,formFields.filter(f=>f.occupied&&f.valid&&f.matches&&learned.get(f.id)?.label===f.label).map(f=>learned.get(f.id)));
  const required=remaining.filter(f=>f.required).map(f=>f.label);
  const notes=[];
  if(stats.local)notes.push('Profile filled '+stats.local+'.');
@@ -390,7 +438,10 @@ export async function fillRemaining({tabId,documentId,url,profile,job,parentJob=
     ' · '+stats.returned+' answered · '+stats.applied+' applied.');
    if(measured&&stats.sent>stats.checked)notes.push('Astra filtered '+(stats.sent-stats.checked)+'.');
   }
- }else if(!failed&&custom)notes.push('No eligible fields left for AI.');
+ }
+ if(unavailable.size)notes.push('Some questions could not reach Astra. Retry Apply.');
+ if(mapping.size)notes.push('Matched '+mapping.size+' question'+(mapping.size===1?'':'s')+' to Profile.');
+ else if(!stats.sent&&!failed&&custom&&!reviewed.size)notes.push('No eligible fields left for AI.');
  if(scripts.size)notes.push('Review the video script and add the recording link manually.');
  if(remaining.some(field=>missingProjects.has(field.id)))
   notes.push('No verified project answer returned. Complete the project question on the application.');
