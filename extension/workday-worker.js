@@ -8,7 +8,7 @@ import {cachedProfiles} from './store.js';
 import {recoverPostingText,applicationRequest,requireAccess,resumeRequest,tailoringRequest,workdayLink} from './backend.js';
 import {screeningKey} from './workday-screening.js';
 import {answersFor} from './questions.js';
-import {alreadyDownloaded,findDownload,saveDownload,verifiedDownload} from './resume-downloads.js';
+import {alreadyDownloaded,findDownload,findByHeading,rememberDownload} from './resume-downloads.js';
 import {localResume,downloadResume,workdayResumeKey} from './local-resume.js';
 import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
 import {sameWorkdayJob,workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
@@ -87,7 +87,7 @@ function startResume(job,profile){
   .then(task=>({task}),error=>({error}));
 }
 
-async function tailoredFile(generation,profile,job,progress,owner,cacheKey,template){
+async function tailoredFile(generation,profile,job,progress,owner,cacheKey){
  const {task,error}=await generation;
  if(error)throw error;
  let state=task;
@@ -106,11 +106,11 @@ async function tailoredFile(generation,profile,job,progress,owner,cacheKey,templ
  try{
   if(await chrome.permissions.contains({permissions:['downloads']})){
    Object.assign(metadata,await downloadResume(profile,file,job));
+   await rememberDownload(owner,profile,job.url,job,metadata);
   }
  }catch{/* The extension can still save the PDF when Downloads is unavailable. */}
  try{
-  if(metadata.downloadId!=null)await saveDownload({owner,profile,url:job.url,job,template,file,taskId:task.id,download:{downloadId:metadata.downloadId,downloadPath:metadata.downloadPath}});
-  else await localResume(owner,file.id,{...file,...metadata});
+  await localResume(owner,file.id,{...file,...metadata});
   await chrome.storage.local.set({[cacheKey]:file.id});
  }catch{/* A full local cache should not block this application. */}
  return {...file,...metadata};
@@ -389,9 +389,8 @@ async function start({tabId,url,profileId}){
   await chrome.storage.session.set({[key]:{posting,profileId,steps,status,busy,expires:Date.now()+(busy?240000:1800000)}});
   return status;
  };
- let pdf,existing=false;
+ let pdf;
  const finish=async status=>{
-  if(existing)status+=' '+alreadyDownloaded;
   status+=reviewSuffix(pdf);
   await record(status);
   return status;
@@ -403,38 +402,34 @@ async function start({tabId,url,profileId}){
   const email=profile.email?.trim()||'';
   const currentTab=await chrome.tabs.get(tabId);
   if(!currentTab.active||!workdayRegistrationRoute(posting,currentTab.url))throw Error('Return to the application and try again.');
+  await record('Checking Downloads…',true);
+  if(await findDownload(owner,profile,posting,{tabId,frameIds:[0]}))return await finish(alreadyDownloaded);
   const screenNow=currentTab.status==='complete'?await page(tabId,'gate'):'loading';
   if(screenNow==='submitted')return await finish('Application submitted.');
-  await record('Checking Downloads…',true);
-  const hit=await findDownload(owner,profile,posting,{tabId,frameIds:[0]});
-  if(hit)await record(alreadyDownloaded+' Checking job details…',true);
   let job=await jobFor(tabId,posting,url);
+  if(job&&await findByHeading(profile,job))return await finish(alreadyDownloaded);
   const prepare=async()=>{
    if(!job&&workdayEntry(url)&&!workdayPosting(url)){
     await record('Reading the original Workday posting…',true);
     job=await recoverPosting(posting,currentTab.windowId);
+    if(job&&await findByHeading(profile,job))throw Error(alreadyDownloaded);
    }
    if(!job)throw Error('Could not read this job. Open Back to Job Posting and press Apply in Einer.');
    if((await requireAccess()).email!==owner)throw Error('The account changed. Press Apply again.');
    if(!pdf){
     const template=(await resumeRequest()).file;
     const cacheKey=await workdayResumeKey(owner,profile,job,template);
-    const saved=await verifiedDownload(hit,owner,profile,posting,job,template);
-    if(saved)pdf={...saved.file,taskId:saved.task.id};
     const id=(await chrome.storage.local.get(cacheKey))[cacheKey];
-    if(!pdf&&id){
+    if(id){
      const cached=await localResume(owner,id).catch(()=>null);
      if(cached?.cacheKey===cacheKey&&cached.id===id&&cached.jobUrl===job.url&&sameWorkdayJob(posting,job.url)){
       try{pdf=checkTailoredFile(cached,profile);}catch{/* Regenerate a damaged copy. */}
      }
     }
-    if(pdf){
-     existing=!!hit;
-     await record((existing?alreadyDownloaded+' ':'')+'Using your saved résumé for this job…',true);
-    }
+    if(pdf)await record('Using your saved résumé for this job…',true);
     else{
      await record('Preparing your tailored résumé before applying…',true);
-     pdf=await tailoredFile(startResume(job,profile),profile,job,message=>record(message,true),owner,cacheKey,template);
+     pdf=await tailoredFile(startResume(job,profile),profile,job,message=>record(message,true),owner,cacheKey);
     }
    }
    const tab=await chrome.tabs.get(tabId);

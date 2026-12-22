@@ -1,6 +1,7 @@
 import {matchQuestions,rememberQuestions} from './question-engine.js';
 import {checkEmbedding,readParent} from './embedded.js';
-import {alreadyDownloaded,findDownload,saveDownload,templateInfo,verifiedDownload} from './resume-downloads.js';
+import {alreadyDownloaded,findDownload,findByHeading,rememberDownload} from './resume-downloads.js';
+import {jobLink} from './job.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
 import {settledForm} from './form-progress.js';
@@ -10,7 +11,7 @@ import {openHostedApplication} from './hosted-navigation.js';
 import {answersFor,category,directContractCompany,prompt} from './questions.js';
 import {recoverPostingText,applicationRequest,backendConnection,requireAccess,tailoringRequest} from './backend.js';
 import {cachedProfiles} from './store.js';
-import {downloadResume} from './local-resume.js';
+import {downloadResume,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
 import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
 export const running=new Set();
@@ -40,11 +41,14 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    const selected=(await cachedProfiles()).find(p=>p.id===profileId);
    if(!selected)throw Error('Choose a saved profile first.');
    const snapshot=JSON.stringify(selected);
-   const owner=identity.email,lookupUrl=child?topUrl:url;
+   const lookupUrl=child?topUrl:url;
+   const stopExisting=async()=>{
+    await record({status:'complete',message:alreadyDownloaded});
+    return {existing:true,message:alreadyDownloaded};
+   };
    await record({status:'running',message:'Checking Downloads…'});
-   const hit=message.downloadAllowed!==false&&await findDownload(owner,selected,lookupUrl,
-    {tabId,documentIds:[child?child.parentId:documentId]});
-   if(hit)await record({status:'running',message:alreadyDownloaded});
+   if(await findDownload(identity.email,selected,lookupUrl,{tabId,documentIds:[child?child.parentId:documentId]}))
+    return await stopExisting();
    if(zoho){
     await record({status:'running',message:'Opening Zoho Recruit application…'});
     const [opened]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:async(key,url)=>{
@@ -87,7 +91,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
    // A parser may replace controls. Import before taking the snapshot used to fill.
    const resumeFirst=zoho||workable;
    try{
-    await record({status:'running',message:(hit?alreadyDownloaded+' ':'')+'Reading full job description…'});
+    await record({status:'running',message:'Reading full job description…'});
     if(child)job=await readParent(tabId,child,message=>record({status:'running',message}));
     else{
      await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},files:['job-description.js']});
@@ -113,17 +117,15 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     resumeError=error;
    }
    await check();
+   if(job&&await findByHeading(selected,job))return await stopExisting();
+   await check();
    // Observe early failures even on sites that fill fields during generation.
    const prepared=custom&&message.prepared;
    if(prepared&&(!job||prepared.id!==request.id||prepared.posting.url!==postingUrl.origin+postingUrl.pathname||
      ['title','description','company','source'].some(key=>prepared.posting[key]!==job[key])))
     throw Error('The job or résumé field changed. Press Apply again.');
-   const template=!keepResume&&!resumeError?await templateInfo():null;
-   const saved=await verifiedDownload(hit,owner,selected,lookupUrl,job,template);
-   if(prepared?.reuse&&saved?.task.id!==prepared.task.id)throw Error('The saved résumé changed. Press Apply again.');
-   await check();
    const generation=keepResume?null:resumeError?Promise.resolve({error:resumeError}):
-    saved?Promise.resolve(saved):prepared?Promise.resolve({task:prepared.task}):
+    prepared?Promise.resolve({task:prepared.task}):
     tailoringRequest('',{...job,...(custom&&{url:postingUrl.origin+postingUrl.pathname}),profileId,...(selected.browserScoped!==true&&{legacyProfile:true})})
      .then(task=>({task}),error=>({error}));
    // Keep the original document as the destination even if Chrome closes the popup.
@@ -280,15 +282,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(state.id!==task.id)throw Error('Resume task changed. Press Apply again.');
     if(!finished&&state.state!=='complete')throw Error('The resume is still processing. Press Apply later to resume.');
     await requireAccess();await check();
-    await record({status:'running',message:saved?alreadyDownloaded+' Reusing the verified PDF.':'Downloading tailored PDF…'});
-    const {reviewNote,...file}=saved?saved.file:await tailoringRequest('/download',{id:task.id});
+    await record({status:'running',message:'Downloading tailored PDF…'});
+    const {reviewNote,...file}=await tailoringRequest('/download',{id:task.id});
     checkTailoredFile(file,selected);
     // Attach the original bytes even if Chrome uniquifies the local filename.
     await check();
-    if(!saved){
-     const download=await downloadResume(selected,file,job);
-     await saveDownload({owner,profile:selected,url:lookupUrl,job,template,file:{...file,reviewNote},taskId:task.id,download}).catch(()=>{});
-    }
+    const download=await downloadResume(selected,file,job);
+    await rememberDownload(identity.email,selected,lookupUrl,job,download).catch(()=>{});
     await requireAccess();
     const current=await check();
     const field=current.fields[0],original=initial.fields[0];
@@ -312,8 +312,10 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(!attached?.result)throw Error('Check the page to confirm its resume upload.');
     const confirmed=attached.result.status==='attached';
 
+    // The local download is complete. An optional cache failure must not block attachment.
+    await localResume(identity.email,file.id,{...file,...download,taskId:task.id,savedAt:Date.now(),jobUrl:jobLink(child?topUrl:url)}).catch(()=>{});
     if(attached.result.status==='unparsed')return 'Lever retained the PDF but could not read it. Review the fields before submitting.'+reviewSuffix({reviewNote});
-    return (saved?alreadyDownloaded+' ':'')+(attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.')+reviewSuffix({reviewNote});
+    return (attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.')+reviewSuffix({reviewNote});
    }
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
   finally{running.delete(tabId);}

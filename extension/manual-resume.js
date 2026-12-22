@@ -1,6 +1,6 @@
 import {requireAccess,recoverPostingText,tailoringRequest} from './backend.js';
 import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
-import {findDownload,findByHeading,saveDownload,templateInfo} from './resume-downloads.js';
+import {findDownload,findByHeading,rememberDownload} from './resume-downloads.js';
 import {downloadResume} from './local-resume.js';
 
 // This action reads only the posting. It never calls the application or email controls.
@@ -38,7 +38,6 @@ export async function generateResume({tabId,url,profile,current,progress}){
  };
  await verify();
  if(await findByHeading(profile,job))return {existing:true};
- const template=await templateInfo();
  await verify();
  progress('Preparing résumé for '+job.company+'…');
  const page=new URL(url);
@@ -58,6 +57,6 @@ export async function generateResume({tabId,url,profile,current,progress}){
  if((await requireAccess()).email!==owner.email)throw Error('Account changed. Try again.');
  await verify();
  const download=await downloadResume(profile,file,job);
- await saveDownload({owner:owner.email,profile,url,job,template,file,taskId:task.id,download}).catch(()=>{});
+ await rememberDownload(owner.email,profile,url,job,download).catch(()=>{});
  return {filename:download.downloadPath.split(/[\\/]/).pop(),note:reviewSuffix(file)};
 }
