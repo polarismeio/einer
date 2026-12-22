@@ -950,6 +950,17 @@ async function run(){
  if(!await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length)){await job.bringToFront();await openPopup();}
  await ui.waitForFunction(()=>chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#form-status')?.textContent.includes('fill in'));
  assert.equal(await submitHidden(),true,'Submit is offered only at Review');
+ // Repeat Apply must stop on an existing download. Clear only this isolated
+ // browser's fixture record to exercise later steps as a separate scenario.
+ const clearTestDownload = () => worker.evaluate(async()=>{
+  for(const item of await chrome.downloads.search({state:'complete'})){
+   if(item.filename.endsWith('Test Candidate.pdf'))await chrome.downloads.erase({id:item.id});
+  }
+ });
+ const beforeRetry=await log();
+ await apply(/Résumé already exists/);
+ assert.deepEqual(await log(),beforeRetry);
+ await clearTestDownload();
  await apply(/Ready. Review your application/);
  // Every click in the run was real browser input, not a script call.
  assert.deepEqual((await log()).filter(x=>x.startsWith('untrusted')),[]);
@@ -975,6 +986,7 @@ async function run(){
  if(!await ui.evaluate(()=>chrome.extension.getViews({type:'popup'}).length)){await job.bringToFront();await openPopup();}
  assert.equal(await ui.evaluate(()=>!!chrome.extension.getViews({type:'popup'})[0]?.document.querySelector('#workday-password')),false);
 
+ await clearTestDownload();
  // Check what My Experience was given by rendering it again and running that step alone.
  await job.evaluate(()=>{sessionStorage.setItem('step','1');window.render();});
  await apply(/Application Questions: fill in/);
