@@ -1,7 +1,7 @@
 import {resumeRequest,requireAccess} from './backend.js';
 export function setupResume({hasAccess}) {
  const folder=document.getElementById('resume-folder');
- const file=document.getElementById('resume-file'),choose=document.getElementById('resume-choose'),status=document.getElementById('resume-status');
+ const file=document.getElementById('resume-file'),choose=document.getElementById('resume-choose'),status=document.getElementById('drive-resume-status');
  let version=0,busy=false;
  async function refresh(){
   if(!hasAccess()||busy)return;const epoch=version;

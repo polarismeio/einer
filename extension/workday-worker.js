@@ -1,3 +1,4 @@
+import {profileTemplate} from "./profile-template.js";
 import {matchQuestions,rememberQuestions} from './question-engine.js';
 import {fillRemaining} from './form-assistant.js';
 import {settledForm} from './form-progress.js';
@@ -417,7 +418,7 @@ async function start({tabId,url,profileId}){
    if(!job)throw Error('Could not read this job. Open Back to Job Posting and press Apply in Einer.');
    if((await requireAccess()).email!==owner)throw Error('The account changed. Press Apply again.');
    if(!pdf){
-    const template=(await resumeRequest()).file;
+    const template=await profileTemplate(owner,profile.id) ?? (await resumeRequest()).file;
     const cacheKey=await workdayResumeKey(owner,profile,job,template);
     const id=(await chrome.storage.local.get(cacheKey))[cacheKey];
     if(id){

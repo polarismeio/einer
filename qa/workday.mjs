@@ -18,6 +18,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/google/connections')return {configured:true,drive:{connected:true},gmail:{connected:false}};
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
+  if(path==='/drive/resume'&&${!!process.env.EINER_IMPORT_TEST})return {connected:false};
   if(path==='/drive/resume')return {connected:true,file:{id:'fixture-template'}};
   if(path==='/applications/preferences')return {};
   if(path==='/applications/workday-screening'){
@@ -38,7 +39,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    return {state:'ready',link:'https://dentsuaegis.wd3.myworkdayjobs.com/dan_global/activate/abc123/'};
   }
   if(path==='/applications/map-questions')return {keys:JSON.parse(file).labels.map(()=>'')};
-  if(path==='/resume/tailor'){if(globalThis.failGeneration)throw Error('Fixture generation failed');globalThis.resumeTasks=(globalThis.resumeTasks||0)+1;const job=JSON.parse(file);if(!['Dentsu','WEX'].includes(job.company)||job.description.length<100)throw Error('Bad job '+job.company+' '+job.description?.length);return {id:'task1',state:'running'};}
+  if(path==='/resume/tailor'){if(globalThis.failGeneration)throw Error('Fixture generation failed');globalThis.resumeTasks=(globalThis.resumeTasks||0)+1;const job=JSON.parse(file);if(${!!process.env.EINER_IMPORT_TEST}&&atob(job.localTemplate)!=='%PDF-profile')throw Error('Missing profile template');if(!['Dentsu','WEX'].includes(job.company)||job.description.length<100)throw Error('Bad job '+job.company+' '+job.description?.length);return {id:'task1',state:'running'};}
   if(path==='/resume/tailor/status')return {id:'task1',state:'complete'};
   if(path==='/resume/tailor/download')return {id:'file1',name:'Test Candidate.pdf',mimeType:'application/pdf',size:${Buffer.from(pdf,'base64').length},base64:'${pdf}'};
   throw Error('Unexpected fixture API '+path);
@@ -351,6 +352,10 @@ async function run(){
   return;
  }
  if(process.env.EINER_IMPORT_TEST){
+  await ui.evaluate(async()=>{
+   const {readTemplate,profileTemplate}=await import('/profile-template.js');
+   await profileTemplate('qa@example.test','qa',await readTemplate(new File(['%PDF-profile'],'My resume.pdf')));
+  });
   const installImport=page=>page.evaluate(accountFirst=>{
    window.events=[];
    document.addEventListener('click',e=>{

@@ -1,3 +1,4 @@
+import { templateControl } from "./profile-template-ui.js";
 import {setupAnswers} from './profile-answers.js';
 import {setupSavedJob} from './saved-job-ui.js';
 import {setupVerification} from './verification-ui.js';
@@ -560,6 +561,7 @@ async function refreshProfiles(cached = false) {
     updateDisclosure();
     disclosure.addEventListener("toggle", updateDisclosure);
     disclosure.append(summary, details);
+    if (statusSession?.email) disclosure.append(templateControl(profile, statusSession));
     card.append(disclosure);
     return card;
   });
