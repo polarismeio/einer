@@ -28,7 +28,8 @@ export function resumePath(profile,name,job){
  const limit=Math.min(145,194-folder.length-profileName.length);
  const company=boundedPart(job.company.replace(/\s+/g,' '),Math.floor(limit/2),110);
  const title=boundedPart(job.title.replace(/\s+/g,' '),limit-company.length,235-encoder.encode(company).length);
- return folder+company+'-'+title+'/'+profileName+'.pdf';
+ const extension=/\.docx$/i.test(name)?'.docx':'.pdf';
+ return folder+company+'-'+title+'/'+profileName+extension;
 }
 
 export async function downloadResume(profile,file,job){
@@ -77,7 +78,7 @@ export async function waitForDownload(id,downloads=chrome.downloads,timeout=6000
 // Store a digest, never the application details or PDF bytes, in Chrome settings.
 export async function workdayResumeKey(owner,profile,job,template){
  // Invalidate PDFs created before the full generation prompt was installed.
- const input=['resume-prompt-36d278d3608c',owner.toLowerCase(),profile,job.url,job.title,job.company,job.description,
+ const input=['resume-prompt-d383602815c5',owner.toLowerCase(),profile,job.url,job.title,job.company,job.description,
   template?.id,template?.modifiedTime,template?.version];
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(input)));
  return 'workday-resume:'+btoa(String.fromCharCode(...new Uint8Array(digest)));

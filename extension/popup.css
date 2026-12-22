@@ -118,7 +118,8 @@ input[type="text"]:disabled { background: #eef2e9; color: var(--muted); cursor: 
 #generate-resume:hover:enabled { background: #e6f5d0; }
 #resume-status { color: var(--green); font-size: 13px; overflow-wrap: anywhere; margin: 0 0 8px; }
 #resume-status:empty { display: none; }
-#refresh-applications, #generate-resume { border: 1px solid var(--line); background: white; color: var(--green); border-radius: 6px; padding: 5px 7px; font-size: 11px; }
+#download-docx { display: block; margin: 6px 0; }
+#refresh-applications, #generate-resume, #download-docx { border: 1px solid var(--line); background: white; color: var(--green); border-radius: 6px; padding: 5px 7px; font-size: 11px; }
 #application-results { margin-top: 12px; }
 .application-card { border: 1px solid var(--line); border-radius: 8px; background: white; padding: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .application-card a { color: var(--green); font-weight: 650; }

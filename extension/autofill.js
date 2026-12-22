@@ -326,8 +326,28 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const allowed=await chrome.permissions.request({permissions:['downloads']});
       if(!allowed)throw Error('Allow downloads to save your résumé.');
       progress('Checking Downloads…');
-      const {filename,note,existing}=await generateResume({tabId,url,profile,current,progress});
+      const {filename,note,existing,downloadDocx}=await generateResume({tabId,url,profile,current,progress});
       progress(existing?alreadyDownloaded:'Downloaded '+filename+note);
+      if(current()&&downloadDocx){
+        const button=document.createElement('button');
+        button.id='download-docx';
+        button.type='button';
+        button.textContent='Download DOCX';
+        button.onclick=async()=>{
+          if(!current()||button.disabled)return;
+          button.disabled=true;
+          button.textContent='Downloading…';
+          try{
+            await downloadDocx();
+            button.textContent='DOCX saved';
+          }catch(error){
+            button.textContent='Retry DOCX';
+            button.disabled=false;
+            if(current()&&button.isConnected)$('resume-status').replaceChildren('PDF saved. '+error.message+note,button);
+          }
+        };
+        $('resume-status').append(button);
+      }
     }catch(error){progress(error.message||'Could not generate the résumé. Try again.');}
     finally{filling=false;$('fill-profile').disabled=false;updateButton();}
   };
