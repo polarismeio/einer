@@ -10,3 +10,9 @@ export function checkTailoredFile(file,profile){
  if(!profile.name||file.name!==safeName(profile.name,100)+'.pdf')throw Error('The generated PDF name does not match the selected profile. Check your profile and retry.');
  return file;
 }
+
+// Review notes belong in the panel only, never in the attachment.
+export function reviewSuffix(file){
+ const note=typeof file?.reviewNote==='string'?file.reviewNote.trim():'';
+ return note?' '+note:'';
+}

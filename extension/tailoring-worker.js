@@ -12,7 +12,7 @@ import {recoverPostingText,applicationRequest,backendConnection,requireAccess,ta
 import {cachedProfiles} from './store.js';
 import {downloadResume,localResume} from './local-resume.js';
 import {runBrowserInput} from './browser-input.js';
-import {checkTailoredFile} from './tailored-file.js';
+import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
 export const running=new Set();
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(sender.url!==chrome.runtime.getURL('popup.html')||message?.type!=='einer-tailored-apply')return;
@@ -272,7 +272,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(!finished&&state.state!=='complete')throw Error('The resume is still processing. Press Apply later to resume.');
     await requireAccess();await check();
     await record({status:'running',message:'Downloading tailored PDF…'});
-    const file=await tailoringRequest('/download',{id:task.id});
+    const {reviewNote,...file}=await tailoringRequest('/download',{id:task.id});
     checkTailoredFile(file,selected);
     // Attach the original bytes even if Chrome uniquifies the local filename.
     await check();
@@ -302,8 +302,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
 
     // The local download is complete. An optional cache failure must not block attachment.
     await localResume(identity.email,file.id,{...file,...download,taskId:task.id,savedAt:Date.now(),jobUrl:jobLink(child?topUrl:url)}).catch(()=>{});
-    if(attached.result.status==='unparsed')return 'Lever retained the PDF but could not read it. Review the fields before submitting.';
-    return (attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.');
+    if(attached.result.status==='unparsed')return 'Lever retained the PDF but could not read it. Review the fields before submitting.'+reviewSuffix({reviewNote});
+    return (attached.result.status==='parsed'?'Résumé imported':confirmed?'Resume attached':'PDF selected')+' for '+job.company+' — '+job.title+(workable?'. Review and submit on Workable.':zoho?'. Review, complete any CAPTCHA and submit on Zoho Recruit.':jazz?'. Complete any Human Check and submit on ApplyToJob.':ashby?'. Review and submit on Ashby.':'. Review before Submit.')+reviewSuffix({reviewNote});
    }
   }catch(error){await record({status:'error',message:error.message||'Could not prepare this application.'});throw error;}
   finally{running.delete(tabId);}

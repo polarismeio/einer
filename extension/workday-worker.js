@@ -9,7 +9,7 @@ import {recoverPostingText,applicationRequest,requireAccess,resumeRequest,tailor
 import {screeningKey} from './workday-screening.js';
 import {answersFor} from './questions.js';
 import {localResume,downloadResume,workdayResumeKey} from './local-resume.js';
-import {checkTailoredFile} from './tailored-file.js';
+import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
 import {sameWorkdayJob,workdayEntry,workdayPosting,workdayRegistrationRoute,workdayActivationLink,chooseWorkdayAction} from './workday.js';
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
 import {languageKey,languageRow,disabilityChoice,educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
@@ -387,7 +387,9 @@ async function start({tabId,url,profileId}){
   await chrome.storage.session.set({[key]:{posting,profileId,steps,status,busy,expires:Date.now()+(busy?240000:1800000)}});
   return status;
  };
+ let pdf;
  const finish=async status=>{
+  status+=reviewSuffix(pdf);
   await record(status);
   return status;
  };
@@ -401,7 +403,6 @@ async function start({tabId,url,profileId}){
   const screenNow=currentTab.status==='complete'?await page(tabId,'gate'):'loading';
   if(screenNow==='submitted')return await finish('Application submitted.');
   let job=await jobFor(tabId,posting,url);
-  let pdf;
   const prepare=async()=>{
    if(!job&&workdayEntry(url)&&!workdayPosting(url)){
     await record('Reading the original Workday posting…',true);

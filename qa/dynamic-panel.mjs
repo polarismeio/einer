@@ -22,7 +22,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    return {source:'page:astra',company:'Example',title:'Developer',description:lines[1]};
   }
   if(path==='/resume/tailor'){if(globalThis.failResume)throw Error('Missing template');globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
-  if(path==='/resume/tailor/download')return {id:'pdf',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
+  if(path==='/resume/tailor/download')return {id:'pdf',reviewNote:'Skill gaps to review: Rust.',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
    const {questions,description,resumeTaskId}=JSON.parse(file);
    if(questions[0].label==='Describe your testing approach'){
@@ -137,7 +137,7 @@ try{
   return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').textContent.slice('Downloaded '.length)};
  });
  assert.equal(saved.requested,'Einer/Jane Test/Taskade-AI Forward Deployed Engineer/Jane Test.pdf');
- assert.match(saved.actual,/^[a-z0-9-]+$/i);
+ assert.match(saved.actual,/^[a-z0-9-]+ Skill gaps to review: Rust\.$/i);
  const manual=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
  assert.equal(manual.title,'AI Forward Deployed Engineer');
  assert.equal(manual.company,'Taskade');
@@ -145,7 +145,7 @@ try{
  assert.equal(manual.profileId,'jane');
  assert(manual.description.length>(process.env.EINER_EMAIL_LAYOUT?2000:100));
  assert.equal(await job.evaluate(()=>window.clicked),undefined);
- assert.equal(await readFile(temp+'/downloads/'+saved.actual,'utf8'),'%PDF-fixture');
+ assert.equal(await readFile(temp+'/downloads/'+saved.actual.split(' ')[0],'utf8'),'%PDF-fixture');
  console.log('Email-only posting, download permission, profile PDF and no mail or form actions passed.');
  // A custom careers page like Better I18N, with a hidden CV picker behind a drop zone.
  const html=process.env.EINER_CV_HTML?await readFile(process.env.EINER_CV_HTML,'utf8'):`

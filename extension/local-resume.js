@@ -76,7 +76,7 @@ export async function waitForDownload(id,downloads=chrome.downloads,timeout=6000
 // Workday job URLs have already been stripped of tracking and application suffixes.
 // Store a digest, never the application details or PDF bytes, in Chrome settings.
 export async function workdayResumeKey(owner,profile,job,template){
- const input=[owner.toLowerCase(),profile,job.url,job.title,job.company,job.description,
+ const input=['template-edits-v2',owner.toLowerCase(),profile,job.url,job.title,job.company,job.description,
   template?.id,template?.modifiedTime,template?.version];
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(input)));
  return 'workday-resume:'+btoa(String.fromCharCode(...new Uint8Array(digest)));
