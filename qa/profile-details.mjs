@@ -3,7 +3,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-profile-details-'),ext=process.cwd()+'/dist';
 await writeFile(temp+'/profile.pdf','%PDF-fixture');
-const c=await chromium.launchPersistentContext(temp+'/browser',{channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
+const c=await chromium.launchPersistentContext(temp+'/browser',{executablePath:process.env.EINER_CHROME,channel:'chromium',headless:true,args:['--no-sandbox','--disable-extensions-except='+ext,'--load-extension='+ext]});
 try {
  const w=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker');const p=await c.newPage();
  let saved,failRemove=true,removes=0;
@@ -39,10 +39,27 @@ try {
  assert.equal(saved.education.length,2);assert.equal(saved.education[0].gpa,'3.9/4.0');assert.equal(saved.education[1].fieldOfStudy,'Robotics');assert.match(saved.sourceDigest,/^[a-f0-9]{64}$/);
  await p.reload();await p.getByRole('heading',{name:'Jane Doe'}).waitFor();
  const text=await p.locator('.profile-card').textContent();for(const value of ['+49 5550100','Berlin','Example University','Computer Science','BSc','3.9/4.0','Second University','Robotics','MSc'])assert(text.includes(value));
+ const disclosure=p.locator('.profile-disclosure');
+ if(!await disclosure.evaluate(el=>el.open))await disclosure.locator('summary').click();
+ const picker=p.locator('.profile-template input');
+ await p.locator('.template-drop:enabled').waitFor();
+ if(process.env.EINER_TEMPLATE_SCREENSHOT)await p.locator('.profile-template').screenshot({path:process.cwd()+'/docs/screenshots/profile-template.png'});
+ await picker.setInputFiles(temp+'/profile.pdf');
+ await p.locator('.template-drop strong',{hasText:'profile.pdf'}).waitFor();
+ await p.reload();
+ await p.waitForFunction(()=>document.querySelector('.template-drop strong')?.textContent==='profile.pdf');
+ const templateCount=()=>p.evaluate(async()=>{
+  const {profileDatabase}=await import('/profile-database.js');
+  const db=await profileDatabase();
+  const request=db.transaction('resumes').objectStore('resumes').count();
+  return new Promise(resolve=>request.onsuccess=()=>resolve(request.result));
+ });
+ assert.equal(await templateCount(),1);
  if(process.env.EINER_UPDATE_SCREENSHOT)await p.locator('body').screenshot({path:process.cwd()+'/docs/screenshots/profiles.png'});
  await p.locator('.profile-delete').click();await p.locator('.profile-delete').click();await p.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Drive rename failed'));
  assert.equal(await p.locator('.profile-card').count(),1);
  failRemove=false;if(await p.locator('.profile-delete').textContent()!=='Delete?')await p.locator('.profile-delete').click();await p.locator('.profile-delete').click();await p.waitForFunction(()=>document.querySelectorAll('.profile-card').length===0);assert.equal(removes,2);
  await p.reload();await p.locator('#empty').waitFor();
+ assert.equal(await templateCount(),0);
  console.log('PASS: extracted/editable phone and multiple education entries; backend payload; persisted expanded card; failed removal retains card; retry removes local profile.');
 } finally {await c.close();await rm(temp,{recursive:true,force:true});}

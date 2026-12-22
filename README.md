@@ -259,9 +259,19 @@ Browser regression checks: `qa/popup-cache.mjs` holds network responses to verif
 
 ### Tailor and attach a resume with Apply
 
+Under **Profile → Show details → Résumé template**, drop a DOCX or a text-based PDF up to 3 MB, or click to browse. Select the same profile on the Application tab and click **Generate résumé** to download the tailored PDF or **Apply** to use it on a supported form. A matching PDF in Downloads stops both actions before generation.
+
+![Profile template drop zone](docs/screenshots/profile-template.png)
+
+Use a matching name, a Skills section and a separate bullet list for each position under Experience. DOCX preserves the Word styles and structure, though fonts and page breaks can vary. Use a single-column PDF with selectable text. PDF formatting is rebuilt and scanned images are unsupported.
+
+The file belongs to this profile in this browser and takes precedence over Drive. Click or drop to replace it. Remove restores the Drive fallback. Deleting the profile also removes its local template. During generation Astra receives the file, uses the existing tailoring and review prompts, and converts the result to PDF without Google access. The uploaded file is temporary on Astra. The generated PDF stays available in memory for up to 15 minutes, and the reviewed edits can be reused to rebuild it.
+
+#### Optional Drive fallback
+
 ![Resume template selection in Settings](docs/screenshots/resume-template.png)
 
-In **Settings → Resume template → Select template from Drive**, choose your connected account’s `Resume/template.docs` once. The template must be a native Google document or DOCX (up to 5 MB). This keeps the existing `drive.file` access: Einer can read explicitly selected files and manage files it creates, without permission to read your whole Drive. The original template stays unchanged.
+In **Settings → Drive template (optional) → Select template from Drive**, choose your connected account’s `Resume/template.docs` once. The template must be a native Google document or DOCX (up to 5 MB). This keeps the existing `drive.file` access: Einer can read explicitly selected files and manage files it creates, without permission to read your whole Drive. The original template stays unchanged.
 
 Enable [Google Picker API in the Polaris project](https://console.cloud.google.com/apis/library/picker.googleapis.com?project=794737705956) for the one-time selection. The Google callback uses the same public HTTPS hostname. Google authorization can expire or be revoked; reconnect when requested.
 
@@ -271,7 +281,7 @@ In Settings, click **Select Resume folder** once and choose the existing **Resum
 
 Einer drafts 100–150 words for empty cover letter text fields, including optional ones. Astra uses the job description, saved work history and the matching tailored résumé when available. If the template is missing or generation fails, the letter can still use the profile and job description. Roles without descriptions appear with their saved titles and employers, without inferred duties. Existing letters and file uploads stay untouched. Timezone answers use the profile city and location, including daylight saving adjustments. Ambiguous locations and unmatched options need review.
 
-Apply sends the job title, company, URL and description to Astra before field entry. Astra prepares the resume while Einer fills the supported fields. Download and attachment wait for both steps to finish. If resume generation succeeds, Einer saves the PDF as `Downloads/Einer/<profile name>/<company>-<position title>/<profile name>.pdf`, relative to Chrome’s download location. Chrome adds a number to duplicate filenames to preserve previous downloads. The attachment keeps the profile name, such as `Jane Doe.pdf`. Einer uses the PDF returned for the current task and rechecks the posting before attaching. If the posting changed or the filename differs from the selected profile, it stops. Review any existing attachment and remove it on Greenhouse before retrying. If the resume step fails, your filled fields remain on the page. There is no preview step. It preserves an existing resume and does not touch cover-letter uploads or submit the application. Review the website’s upload status and application before submitting. The template must be editable; PDF templates and other applicant-tracking systems are not supported by this workflow.
+Apply sends the job title, company, URL and description to Astra before field entry. Astra prepares the resume while Einer fills the supported fields. Download and attachment wait for both steps to finish. If resume generation succeeds, Einer saves the PDF as `Downloads/Einer/<profile name>/<company>-<position title>/<profile name>.pdf`, relative to Chrome’s download location. Chrome adds a number to duplicate filenames to preserve previous downloads. The attachment keeps the profile name, such as `Jane Doe.pdf`. Einer uses the PDF returned for the current task and rechecks the posting before attaching. If the posting changed or the filename differs from the selected profile, it stops. Review any existing attachment and remove it on Greenhouse before retrying. If the resume step fails, your filled fields remain on the page. There is no preview step. It preserves an existing resume and does not touch cover-letter uploads or submit the application. Review the website’s upload status and application before submitting.
 
 The backend task continues if the panel closes. Return to the same job and press Apply again after an interruption; unchanged inputs reuse the task and files. Attachment continues in the original tab when you switch away. Signing out or changing the selected profile stops attachment. Files are processed in memory on Astra; only task state, generated text, IDs and hashes persist in the database. Generated PDFs also remain in Downloads and this Chrome profile’s extension storage.
 

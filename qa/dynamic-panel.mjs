@@ -22,7 +22,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    return {source:'page:astra',company:'Example',title:'Developer',description:lines[1]};
   }
   if(path==='/resume/tailor'){if(globalThis.failResume)throw Error('Missing template');globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
-  if(path==='/resume/tailor/download')return {id:'pdf',reviewNote:'Skill gaps to review: Rust.',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
+  if(path==='/resume/tailor/download')return {...(globalThis.jobCapture?.localTemplate&&{profileId:'jane',templateDigest:'93eca6b91fa0d36128839e29d69e87eec8e1e6f8b539c3fd996f77639ab380e4'}),id:'pdf',reviewNote:'Skill gaps to review: Rust.',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
    const {questions,description,resumeTaskId}=JSON.parse(file);
    if(questions[0].label==='Describe your testing approach'){
@@ -93,6 +93,37 @@ try{
  },tabId);
  assert.equal(rejected,false);
  assert.equal(await job.inputValue('#tool'),'');
+ // Use the real drop handler and IndexedDB in the panel, then read the result from another extension view.
+ const templateAction=async (action,name,content)=>ui.evaluate(([action,name,content])=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  const box=panel.document.querySelector('.profile-template');
+  if(action==='remove')return box.querySelector('.template-remove').click();
+  const files=new panel.DataTransfer();
+  files.items.add(new panel.File([content],name));
+  if(action==='drop')box.querySelector('.template-drop').dispatchEvent(new panel.DragEvent('drop',{dataTransfer:files}));
+  else{
+   const picker=box.querySelector('input');
+   picker.files=files.files;
+   picker.dispatchEvent(new panel.Event('change'));
+  }
+ },[action,name,content]);
+ const templateStatus=text=>ui.waitForFunction(text=>{
+  const box=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('.profile-template');
+  return box?.querySelector('.template-drop:enabled')&&box.textContent.includes(text);
+ },text);
+ await templateStatus('Add template');
+ await templateAction('drop','Jane.pdf','%PDF-template');
+ await templateStatus('Jane.pdf');
+ await templateAction('pick','Broken.docx','not a document');
+ await templateStatus('doesn’t match');
+ await templateStatus('Jane.pdf');
+ await templateAction('pick','Jane.docx','PK\x03\x04template');
+ await templateStatus('Jane.docx');
+ assert.deepEqual(await ui.evaluate(async()=>{
+  const {profileTemplate}=await import('/profile-template.js');
+  const saved=await profileTemplate('qa@example.test','jane');
+  return [saved.name,!!await profileTemplate('another@example.test','jane')];
+ }),['Jane.docx',false]);
  // Manual generation requires neither an application form nor a mail client.
  await job.unrouteAll();
  const emailPage=process.env.EINER_EMAIL_LAYOUT?await readFile(process.env.EINER_EMAIL_LAYOUT,'utf8'):`
@@ -143,6 +174,10 @@ try{
  assert.equal(manual.company,'Taskade');
  assert.equal(manual.url,job.url());
  assert.equal(manual.profileId,'jane');
+ assert.equal(atob(manual.localTemplate),'PK\x03\x04template');
+ await templateAction('remove');
+ await templateStatus('Template removed.');
+ console.log('Profile drop, replacement, isolation, manual generation and template removal passed.');
  assert(manual.description.length>(process.env.EINER_EMAIL_LAYOUT?2000:100));
  assert.equal(await job.evaluate(()=>window.clicked),undefined);
  assert.equal(await readFile(temp+'/downloads/'+saved.actual.split(' ')[0],'utf8'),'%PDF-fixture');
@@ -181,6 +216,7 @@ try{
  assert.equal(await job.evaluate(()=>document.querySelector('[name=cv]').files[0]?.name),'Jane Test.pdf');
  assert.equal(await job.evaluate(()=>[...document.querySelectorAll('input[type=file]')].filter(el=>el.files.length).length),1);
  const captured=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
+ assert.equal(captured.localTemplate,undefined);
  assert.equal(captured.company,'Better I18N');
  assert.equal(captured.source,'page:section[aria-labelledby="role-title"]');
  await apply();

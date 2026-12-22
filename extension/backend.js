@@ -1,3 +1,4 @@
+import {profileTemplate, templatePayload} from "./profile-template.js";
 import { jobLink } from './job.js';
 import { connection, browserIdentity } from "./connection.js";
 
@@ -209,7 +210,17 @@ export async function tailoringRequest(action,payload) {
  if(action==='')requireFullPosting(payload);
  if(!['','/status','/download'].includes(action))throw Error('Invalid resume operation.');
  const config=await backendConnection();if(!config)throw Error('Sign in to Astra first.');
+ if(action===''){
+  const template=await profileTemplate(config.email,payload.profileId);
+  if(template)payload={...payload,localTemplate:templatePayload(template)};
+ }
  const result=await request(config,'/resume/tailor'+action,JSON.stringify(payload),'application/json');
+ if(action==='/download'&&result.templateDigest){
+  const template=await profileTemplate(config.email,result.profileId);
+  if(template?.id!=='local-'+result.templateDigest)throw Error('The résumé template changed. Generate again.');
+  delete result.templateDigest;
+  delete result.profileId;
+ }
  if((await backendConnection())?.token!==config.token)throw Error('Your session changed. Try again.');
  return result;
 }

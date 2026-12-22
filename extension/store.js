@@ -1,20 +1,9 @@
 import { readWorkLinks, requireAccess, saveRemoteProfile, removeRemoteProfile } from "./backend.js";
 
-const database = new Promise((resolve, reject) => {
-  const request = indexedDB.open("einer", 2);
-  request.onupgradeneeded = event => {
-    if (event.oldVersion < 1) {
-      request.result.createObjectStore("profiles", { keyPath: "id" });
-      request.result.createObjectStore("resumes");
-    }
-    request.result.createObjectStore("jobs", { keyPath: "jobLink" });
-  };
-  request.onsuccess = () => {
-    request.result.onversionchange = () => request.result.close();
-    resolve(request.result);
-  };
-  request.onerror = () => reject(request.error);
-});
+import { profileDatabase } from "./profile-database.js";
+import { templateKey } from "./profile-template.js";
+
+const database = profileDatabase();
 
 export async function listProfiles() {
   await requireAccess();
@@ -80,7 +69,7 @@ async function getProfile(db, id) {
 }
 
 export async function deleteProfile(id) {
-  await requireAccess();
+  const owner = await requireAccess();
   const db = await database;
   const profile = await getProfile(db, id);
   if (!profile) return;
@@ -91,6 +80,7 @@ export async function deleteProfile(id) {
     tx.onabort = () => reject(tx.error || new Error("Deletion interrupted"));
     tx.objectStore("profiles").delete(id);
     tx.objectStore("resumes").delete(id);
+    tx.objectStore("resumes").delete(templateKey(owner.email,id));
   });
   return result;
 }

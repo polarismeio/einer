@@ -190,3 +190,11 @@ body[data-starting] main, body[data-starting] nav, body[data-starting] .attach-r
 .answer-one:hover:not(:disabled) { background: #d8efbb; }
 .question-answer { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; padding: 7px 9px; background: #f0f5ee; border-radius: 6px; }
 .question-answer small { display: block; font-size: 12px; }
+
+.profile-template { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+.profile-template > div { display: flex; align-items: center; justify-content: space-between; }
+.template-remove { border: 0; padding: 3px; color: #923632; background: transparent; font-size: 12px; }
+.template-drop { width: 100%; margin-top: 8px; padding: 13px 8px; border: 1.5px dashed #8ba492; border-radius: 8px; color: var(--green); background: #eef3e9; overflow-wrap: anywhere; }
+.template-drop span, .profile-template small:not(:empty) { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.template-drop > * { pointer-events: none; }
+.template-drop:is(:hover, .dragging) { background: #e5f2c9; border-color: var(--green); }
