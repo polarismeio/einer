@@ -325,8 +325,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       const allowed=await chrome.permissions.request({permissions:['downloads']});
       if(!allowed)throw Error('Allow downloads to save your résumé.');
       progress('Reading job description…');
-      const filename=await generateResume({tabId,url,profile,current,progress});
-      progress('Downloaded '+filename);
+      const {filename,note}=await generateResume({tabId,url,profile,current,progress});
+      progress('Downloaded '+filename+note);
     }catch(error){progress(error.message||'Could not generate the résumé. Try again.');}
     finally{filling=false;$('fill-profile').disabled=false;updateButton();}
   };

@@ -1,5 +1,5 @@
 import {requireAccess,recoverPostingText,tailoringRequest} from './backend.js';
-import {checkTailoredFile} from './tailored-file.js';
+import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
 import {downloadResume} from './local-resume.js';
 
 // This action reads only the posting. It never calls the application or email controls.
@@ -50,5 +50,5 @@ export async function generateResume({tabId,url,profile,current,progress}){
  if((await requireAccess()).email!==owner.email)throw Error('Account changed. Try again.');
  await verify();
  const {downloadPath}=await downloadResume(profile,file,job);
- return downloadPath.split(/[\\/]/).pop();
+ return {filename:downloadPath.split(/[\\/]/).pop(),note:reviewSuffix(file)};
 }
