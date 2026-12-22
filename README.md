@@ -129,6 +129,12 @@ The password is stored unencrypted in this Chrome profile, one per employer site
 
 Run `EINER_REAPPLY_TEST=1 node qa/workday.mjs` to check saved résumés after a reload. Run `node qa/workday.mjs` after building to run the whole flow against an offline Chromium fixture. Use `EINER_HEADED=1 EINER_PANEL_TEST=1 node qa/workday.mjs` to test the side panel across page navigation.
 
+## Check an existing résumé and the installed version
+
+**Generate résumé** and **Apply** check Chrome’s download history for the selected profile and posting before reading the job description. Generate stops if the matching PDF is already present. Apply reads the posting to verify the account, profile, job content and selected Drive template against the saved copy before reuse. An older file with only a matching name can trigger a notice. Einer never attaches it based on its name alone. Files copied by hand or removed from Chrome’s download history may be invisible to Einer.
+
+For a new résumé, expand the full job description before generating. Einer uses the longer structured posting when it extends a visible excerpt and rejects obvious truncation. The bottom-right corner of the panel shows the last six characters of the personal build revision. Hover for the full revision. Other builds show the extension version.
+
 ## Generate a résumé without a form
 
 Open a job posting, choose a profile in the Application tab and click **Generate résumé** beside **Application fields**. Allow downloads if prompted. Keep the posting and side panel open while Astra prepares the PDF using your connected Drive template. Einer saves it as `Downloads/Einer/<profile name>/<company>-<position title>/<profile name>.pdf` and shows the downloaded filename. You can then attach it to your email. This action leaves page controls untouched and sends no messages.

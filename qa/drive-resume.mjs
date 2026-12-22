@@ -4,6 +4,7 @@ import {mkdir,mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
+await writeFile(ext+'/einer-personal-revision.txt','a'.repeat(34)+'b07f29\n');
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://job-boards.greenhouse.io/*');await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).replace('  let response;',`
  if(path==='/api/auth/login')return {email:'winter@astra.ai',access_token:'fixture'};
@@ -37,6 +38,8 @@ try{
  await protocol.send('Browser.setDownloadBehavior',{behavior:'default'});
  await job.goto('https://job-boards.greenhouse.io/example/jobs/1');
  const ui=await c.newPage();await ui.goto(new URL('popup.html',worker.url()).href);
+ await ui.waitForFunction(()=>document.querySelector('#personal-build').textContent==='vb07f29');
+ assert.equal(await ui.locator('body > footer#personal-build').isVisible(),true);
  await ui.locator('#login-email').fill('winter@astra.ai');await ui.locator('#login-password').fill('fixture');await ui.locator('#backend-form button').click();
  await ui.locator('#settings-tab').click();await ui.waitForFunction(()=>document.querySelector('#resume-file').textContent==='template.docs');
  await ui.evaluate(()=>{chrome.tabs.create=async({url})=>globalThis.chosenUrl=url;});
@@ -122,6 +125,33 @@ try{
   'Einer/Jane/Example-Developer/Jane.pdf':'%PDF-second!'
  });
  await job.locator('#resume').setInputFiles([]);
+ // A repeat click must use the verified local copy and avoid both model and download calls.
+ const priorStarts=await worker.evaluate(()=>globalThis.starts);
+ result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),second);
+ assert(result.ok,result.error);
+ assert.equal(await worker.evaluate(()=>globalThis.starts),priorStarts);
+ assert.match(await worker.evaluate(async id=>(await chrome.storage.session.get('tailor-result:'+id))['tailor-result:'+id].message,tabId),/already exists/);
+ assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,2);
+ assert.equal(await job.locator('#resume').evaluate(el=>el.files[0].text()),'%PDF-second!');
+ // The manual check should stop before injecting a reader, even if the description is now absent.
+ const skip=await ui.evaluate(async({tabId,url})=>{
+  const {generateResume}=await import('./manual-resume.js');
+  const run=chrome.scripting.executeScript;
+  chrome.scripting.executeScript=async()=>{throw Error('Unexpected reading of job description');};
+  try{return await generateResume({tabId,url,profile:{id:'jane',name:'Jane'},current:()=>true,progress:()=>{}});}
+  finally{chrome.scripting.executeScript=run;}
+ },{tabId,url:job.url()});
+ assert.equal(skip.existing,true);
+ const older=await ui.evaluate(async()=>{
+  const {findByHeading}=await import('./resume-downloads.js');
+  return findByHeading({name:'Jane'},{company:'Example',title:'Developer'});
+ });
+ assert.equal(older?.downloadId,downloads.find(item=>item.filename.includes('Example-Developer')).id);
+ assert(!older.fileId);
+ console.log('PASS: build suffix, download check before extraction, repeat Apply and matching PDF reuse.');
+ await job.locator('#resume').setInputFiles([]);
+ const old=downloads.find(item=>item.filename.includes('Example-Developer'));
+ await worker.evaluate(id=>chrome.downloads.removeFile(id),old.id);
  await worker.evaluate(()=>globalThis.pauseDownload=true);
  const changing=ui.evaluate(message=>chrome.runtime.sendMessage(message),second);
  for(let i=0;i<100&&!await worker.evaluate(()=>!!globalThis.resumeDownload);i++)await job.waitForTimeout(100);

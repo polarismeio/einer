@@ -1,5 +1,6 @@
 import {requireAccess,recoverPostingText,tailoringRequest} from './backend.js';
 import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
+import {findDownload,findByHeading,saveDownload,templateInfo} from './resume-downloads.js';
 import {downloadResume} from './local-resume.js';
 
 // This action reads only the posting. It never calls the application or email controls.
@@ -11,6 +12,10 @@ export async function generateResume({tabId,url,profile,current,progress}){
  await check();
  const owner=await requireAccess();
  await check();
+ const existing=await findDownload(owner.email,profile,url,{tabId,frameIds:[0]});
+ await check();
+ if(existing)return {existing:true};
+ progress('Reading full job description…');
  const [injected]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},files:['job-description.js']});
  const target={tabId,documentIds:[injected.documentId]};
  const read=async initial=>{
@@ -32,6 +37,9 @@ export async function generateResume({tabId,url,profile,current,progress}){
    throw Error('The posting changed. Generate the résumé again.');
  };
  await verify();
+ if(await findByHeading(profile,job))return {existing:true};
+ const template=await templateInfo();
+ await verify();
  progress('Preparing résumé for '+job.company+'…');
  const page=new URL(url);
  const task=await tailoringRequest('',{...job,url:page.origin+page.pathname,profileId:profile.id,
@@ -49,6 +57,7 @@ export async function generateResume({tabId,url,profile,current,progress}){
  const file=checkTailoredFile(await tailoringRequest('/download',{id:task.id}),profile);
  if((await requireAccess()).email!==owner.email)throw Error('Account changed. Try again.');
  await verify();
- const {downloadPath}=await downloadResume(profile,file,job);
- return {filename:downloadPath.split(/[\\/]/).pop(),note:reviewSuffix(file)};
+ const download=await downloadResume(profile,file,job);
+ await saveDownload({owner:owner.email,profile,url,job,template,file,taskId:task.id,download}).catch(()=>{});
+ return {filename:download.downloadPath.split(/[\\/]/).pop(),note:reviewSuffix(file)};
 }
