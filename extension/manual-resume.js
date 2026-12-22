@@ -1,5 +1,5 @@
 import {requireAccess,recoverPostingText,tailoringRequest} from './backend.js';
-import {checkTailoredFile,reviewSuffix} from './tailored-file.js';
+import {checkTailoredFile,checkTailoredDocx,reviewSuffix} from './tailored-file.js';
 import {findDownload,findByHeading,rememberDownload} from './resume-downloads.js';
 import {downloadResume} from './local-resume.js';
 
@@ -58,5 +58,14 @@ export async function generateResume({tabId,url,profile,current,progress}){
  await verify();
  const download=await downloadResume(profile,file,job);
  await rememberDownload(owner.email,profile,url,job,download).catch(()=>{});
- return {filename:download.downloadPath.split(/[\\/]/).pop(),note:reviewSuffix(file)};
+ // Retrieve the matching Word artifact on demand. It never enters the application upload.
+ const downloadDocx=async()=>{
+  await verify();
+  if((await requireAccess()).email!==owner.email)throw Error('Account changed. Try again.');
+  const word=checkTailoredDocx(await tailoringRequest('/download',{id:task.id,format:'docx'}),profile);
+  if(word.id!==(file.docxId||file.id))throw Error('The résumé file changed. Generate again.');
+  await verify();
+  await downloadResume(profile,word,job);
+ };
+ return {downloadDocx,filename:download.downloadPath.split(/[\\/]/).pop(),note:reviewSuffix(file)};
 }

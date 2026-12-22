@@ -22,6 +22,12 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
    return {source:'page:astra',company:'Example',title:'Developer',description:lines[1]};
   }
   if(path==='/resume/tailor'){if(globalThis.failResume)throw Error('Missing template');globalThis.jobCapture=JSON.parse(file);return {id:'task',state:'complete'};}
+  if(path==='/resume/tailor/download'&&JSON.parse(file).format==='docx'){
+   if(JSON.parse(file).id!=='task')throw Error('Wrong task');
+   return {profileId:'jane',templateDigest:'93eca6b91fa0d36128839e29d69e87eec8e1e6f8b539c3fd996f77639ab380e4',
+    id:'pdf',name:'Jane Test.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    size:8,base64:btoa('PK'+String.fromCharCode(3,4)+'word')};
+  }
   if(path==='/resume/tailor/download')return {...(globalThis.jobCapture?.localTemplate&&{profileId:'jane',templateDigest:'93eca6b91fa0d36128839e29d69e87eec8e1e6f8b539c3fd996f77639ab380e4'}),id:'pdf',reviewNote:'Skill gaps to review: Rust.',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
    const {questions,description,resumeTaskId}=JSON.parse(file);
@@ -165,7 +171,7 @@ try{
  await manualStatus('Downloaded ');
  const saved=await ui.evaluate(()=>{
   const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
-  return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').textContent.slice('Downloaded '.length)};
+  return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').firstChild.textContent.slice('Downloaded '.length)};
  });
  assert.equal(saved.requested,'Einer/Jane Test/Taskade-AI Forward Deployed Engineer/Jane Test.pdf');
  assert.match(saved.actual,/^[a-z0-9-]+ Skill gaps to review: Rust\.$/i);
@@ -175,6 +181,19 @@ try{
  assert.equal(manual.url,job.url());
  assert.equal(manual.profileId,'jane');
  assert.equal(atob(manual.localTemplate),'PK\x03\x04template');
+ await ui.evaluate(()=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  const download=panel.chrome.downloads.download.bind(panel.chrome.downloads);
+  panel.chrome.downloads.download=async options=>{
+   panel.wordPath=options.filename;
+   panel.chrome.downloads.download=download;
+   return download(options);
+  };
+  panel.document.querySelector('#download-docx').click();
+ });
+ await manualStatus('DOCX saved');
+ assert.equal(await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).wordPath),
+  'Einer/Jane Test/Taskade-AI Forward Deployed Engineer/Jane Test.docx');
  await templateAction('remove');
  await templateStatus('Template removed.');
  console.log('Profile drop, replacement, isolation, manual generation and template removal passed.');

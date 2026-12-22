@@ -57,3 +57,15 @@ test('job folders and profile filenames use safe Windows components',()=>{
  assert.equal(resumePath({name:'CON'},'CON.pdf',job),'Einer/_CON/_NUL-Lead_ QA_Testing/_CON.pdf');
  assert.equal(resumePath({name:'Jane Doe'},'Resume.pdf',job),'Einer/Jane Doe/_NUL-Lead_ QA_Testing/Jane Doe.pdf');
 });
+
+test('download the matching DOCX alongside the PDF without accepting it as an attachment', async()=>{
+ const {checkTailoredFile,checkTailoredDocx}=await import('../extension/tailored-file.js');
+ const profile={name:'Jane Doe'};
+ const job={company:'Company',title:'Engineer'};
+ const file={id:'word',name:'Jane Doe.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',size:8,base64:btoa('PK\x03\x04word')};
+ assert.equal(checkTailoredDocx(file,profile),file);
+ assert.equal(resumePath(profile,file.name,job),'Einer/Jane Doe/Company-Engineer/Jane Doe.docx');
+ assert.throws(()=>checkTailoredDocx({...file,name:'Other.docx'},profile));
+ assert.throws(()=>checkTailoredDocx({...file,base64:btoa('%PDF-xyz')},profile));
+ assert.throws(()=>checkTailoredFile(file,profile));
+});
