@@ -125,14 +125,17 @@ try{
   'Einer/Jane/Example-Developer/Jane.pdf':'%PDF-second!'
  });
  await job.locator('#resume').setInputFiles([]);
- // A repeat click must use the verified local copy and avoid both model and download calls.
+ // A repeat click must stop without touching the page or starting a generation.
+ await job.locator('#first_name').fill('');
  const priorStarts=await worker.evaluate(()=>globalThis.starts);
  result=await ui.evaluate(message=>chrome.runtime.sendMessage(message),second);
  assert(result.ok,result.error);
+ assert.equal(result.existing,true);
+ assert.equal(await job.locator('#first_name').inputValue(),'');
  assert.equal(await worker.evaluate(()=>globalThis.starts),priorStarts);
  assert.match(await worker.evaluate(async id=>(await chrome.storage.session.get('tailor-result:'+id))['tailor-result:'+id].message,tabId),/already exists/);
  assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,2);
- assert.equal(await job.locator('#resume').evaluate(el=>el.files[0].text()),'%PDF-second!');
+ assert.equal(await job.locator('#resume').evaluate(el=>el.files.length),0);
  // The manual check should stop before injecting a reader, even if the description is now absent.
  const skip=await ui.evaluate(async({tabId,url})=>{
   const {generateResume}=await import('./manual-resume.js');
@@ -148,7 +151,7 @@ try{
  });
  assert.equal(older?.downloadId,downloads.find(item=>item.filename.includes('Example-Developer')).id);
  assert(!older.fileId);
- console.log('PASS: build suffix, download check before extraction, repeat Apply and matching PDF reuse.');
+ console.log('PASS: build suffix, download check before extraction, repeat Apply stops without filling or uploading.');
  await job.locator('#resume').setInputFiles([]);
  const old=downloads.find(item=>item.filename.includes('Example-Developer'));
  await worker.evaluate(id=>chrome.downloads.removeFile(id),old.id);

@@ -1,6 +1,6 @@
 import {ashbyEmbed} from './hosted-navigation.js';
 import {chooseApplication,checkEmbedding,readParent,greenhouseFrame} from './embedded.js';
-import {alreadyDownloaded,findDownload,templateInfo,verifiedDownload} from './resume-downloads.js';
+import {alreadyDownloaded,findDownload,findByHeading} from './resume-downloads.js';
 import {generateResume} from './manual-resume.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
@@ -444,7 +444,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         progress('Checking Downloads…');
         const hit=downloadAllowed&&await findDownload(owner,profile,topUrl,{tabId,frameIds:[0]});
         await check();
-        if(hit)$('resume-status').textContent=alreadyDownloaded;
+        if(hit){
+          customStatus=alreadyDownloaded;
+          return;
+        }
         if(child)job=await readParent(tabId,child,progress);
         const target=child?{tabId,documentIds:[child.documentId]}:{tabId,frameIds:[0]};
         const [frame]=await chrome.scripting.executeScript({target,func:()=>location.href});
@@ -491,9 +494,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
           if(!downloadAllowed||scan.fields.length!==1||!scan.fields[0].ready)return;
           const {id}=scan.fields[0];
           progress('Preparing résumé and application answers…');
-          const saved=hit?.fileId&&await verifiedDownload(hit,owner,profile,topUrl,posting,await templateInfo());
+          if(await findByHeading(profile,posting))throw Error(alreadyDownloaded);
           await check();
-          preparing=saved?Promise.resolve({task:saved.task,posting,id,reuse:true}):tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
+          preparing=tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
             .then(task=>({task,posting,id}),error=>({error}));
           if(lever&&!child){
             handled=true;
@@ -547,21 +550,19 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         request:{documentKey:snapshot.result.documentKey,url:snapshot.result.url,owner,values,count:profile.education?.length||0}});
       if(!result?.ok)throw Error(result?.error||'Could not prepare the application.');
       if(version!==generation||!hasAccess())return;
+      if(result.existing){
+        $('form-status').textContent=alreadyDownloaded;
+        return;
+      }
       snapshot.result=result.result;
       $('form-status').textContent=snapshot.result.workable?'Review and submit on Workable.':snapshot.result.zoho?'Review the answers, complete any CAPTCHA and submit on Zoho Recruit.':snapshot.result.jazz?'Review the answers, complete any Human Check and submit on ApplyToJob.':'';
     }catch(error){if(version===generation)$('form-status').textContent=error.message||'Could not fill the form. Press Apply to retry.';}
     finally{filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
   };
   chrome.storage.onChanged.addListener((changes,area)=>{
-    const task=changes['tailor-result:'+getTabId()]?.newValue;
-    if(area==='session'&&task&&filling&&hasAccess()&&task.message===alreadyDownloaded&&
-       snapshots.some(s=>s.documentId===task.documentId&&s.result.url===task.url)){
-      $('resume-status').textContent=alreadyDownloaded;
-    }
     const state=changes['workday:'+getTabId()]?.newValue;
     if(area==='session'&&workday&&hasAccess()&&state&&workdayRegistrationRoute(state.posting,currentUrl)){
       workdayBusy=state.busy;
-      if(state.status?.startsWith(alreadyDownloaded))$('resume-status').textContent=alreadyDownloaded;
       $('form-status').textContent=state.status;
       updateButton();
     }

@@ -458,10 +458,13 @@ async function run(){
    return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa'&&d.querySelector('#form-status').textContent.includes('Apply prepares');
   }),null,{polling:100,timeout:15000});
   await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
-  await reopened.waitForFunction(()=>document.querySelector('h2')?.textContent==='Review',null,{timeout:35000});
-  assert.deepEqual(await reopened.evaluate(()=>window.events),await job.evaluate(()=>window.events));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>
+   v.document.body?.classList.contains('einer-panel')&&v.document.querySelector('#form-status').textContent.includes('already exists')
+  ),null,{timeout:15000});
+  assert.deepEqual(await reopened.evaluate(()=>window.events),[]);
+  assert.equal(await worker.evaluate(()=>globalThis.resumeTasks),1);
   assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,1);
-  console.log('PASS: reused identical PDF bytes in a new tab without session state, generation or another download.');
+  console.log('PASS: existing PDF stopped Apply before navigation, generation, form entry or upload.');
   console.log('PASS: generated PDF before Apply, used Autofill with Resume, and reached Review without another upload.');
   return;
  }

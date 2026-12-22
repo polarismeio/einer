@@ -1,8 +1,6 @@
 import {jobLink} from './job.js';
 import {workdayEntry} from './workday.js';
-import {resumePath,localResume,workdayResumeKey} from './local-resume.js';
-import {checkTailoredFile} from './tailored-file.js';
-import {resumeRequest} from './backend.js';
+import {resumePath} from './local-resume.js';
 
 export const alreadyDownloaded='Résumé already exists in Downloads/Einer.';
 
@@ -22,7 +20,7 @@ export function postingAddress(url){
 }
 
 // Keep an opaque lookup by posting, including requisition IDs in queries and fragments.
-// Only a matching file from this account can be considered for automatic attachment.
+// Keep the index separate for each profile and signed-in account.
 async function indexKey(owner,profile,url){
  const input=[owner.toLowerCase(),profile.id,profile.name,postingAddress(url)];
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(input)));
@@ -51,7 +49,7 @@ export async function findDownload(owner,profile,url,target){
  const saved=(await chrome.storage.local.get(index))[index];
  if(saved){
   const hit=await recent({id:saved.downloadId},saved.path);
-  if(hit)return {...hit,fileId:saved.fileId};
+  if(hit)return hit;
  }
  // Older downloads have no posting index. A path match can warn the user,
  // but can never authorize attaching an unrelated PDF with the same name.
@@ -73,26 +71,9 @@ export async function findByHeading(profile,job){
  return recent({filenameRegex:'[/\\\\]'+pattern+'( \\(\\d+\\))?\\.pdf$',state:'complete',limit:10,orderBy:['-startTime']},path);
 }
 
-export async function templateInfo(){
- try{return (await resumeRequest()).file||null;}catch{return null;}
-}
-
-export async function saveDownload({owner,profile,url,job,template,file,taskId,download}){
+export async function rememberDownload(owner,profile,url,job,download){
  if(!Number.isInteger(download?.downloadId))return;
- const path=resumePath(profile,file.name,job);
  const index=await indexKey(owner,profile,url);
- const cacheKey=template?.id?await workdayResumeKey(owner,profile,{...job,url:postingAddress(url)},template):null;
- await localResume(owner,file.id,{...file,...download,cacheKey,taskId,jobUrl:jobLink(url),savedAt:Date.now()});
- await chrome.storage.local.set({[index]:{downloadId:download.downloadId,path,fileId:file.id}});
-}
-
-export async function verifiedDownload(hit,owner,profile,url,job,template){
- if(!hit?.fileId||!template?.id||!job?.description)return null;
- const saved=await localResume(owner,hit.fileId).catch(()=>null);
- if(!saved?.taskId||saved.downloadId!==hit.downloadId||saved.downloadPath!==hit.downloadPath||
-  saved.cacheKey!==await workdayResumeKey(owner,profile,{...job,url:postingAddress(url)},template))return null;
- try{
-  const {name,id,size,mimeType,base64,reviewNote}=checkTailoredFile(saved,profile);
-  return {file:{name,id,size,mimeType,base64,reviewNote},task:{id:saved.taskId,state:'complete'}};
- }catch{return null;}
+ const path=resumePath(profile,'',job);
+ await chrome.storage.local.set({[index]:{downloadId:download.downloadId,path}});
 }
