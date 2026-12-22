@@ -197,7 +197,16 @@ export async function notionJob(action,url) {
  return result;
 }
 
+export function requireFullPosting(posting){
+ const text=posting?.description?.trim()||'';
+ if(!posting?.company?.trim()||!posting.title?.trim()||text.length<100||
+    /(?:\.{3}|…|(?:^|\n)\s*(?:read more|show more|see more|view full (?:job )?description))\s*(?:\nAnnual base salary: [^\n]+)?$/i.test(text))
+  throw Error('Open the full job description, expand any shortened sections and try again.');
+ if(text.length>150000)throw Error('The job description is too large. Nothing was sent.');
+}
+
 export async function tailoringRequest(action,payload) {
+ if(action==='')requireFullPosting(payload);
  if(!['','/status','/download'].includes(action))throw Error('Invalid resume operation.');
  const config=await backendConnection();if(!config)throw Error('Sign in to Astra first.');
  const result=await request(config,'/resume/tailor'+action,JSON.stringify(payload),'application/json');

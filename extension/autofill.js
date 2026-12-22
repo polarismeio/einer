@@ -1,5 +1,6 @@
 import {ashbyEmbed} from './hosted-navigation.js';
 import {chooseApplication,checkEmbedding,readParent,greenhouseFrame} from './embedded.js';
+import {alreadyDownloaded,findDownload,templateInfo,verifiedDownload} from './resume-downloads.js';
 import {generateResume} from './manual-resume.js';
 import {letterTask} from './letter.js';
 import {fillRemaining} from './form-assistant.js';
@@ -324,9 +325,9 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     try{
       const allowed=await chrome.permissions.request({permissions:['downloads']});
       if(!allowed)throw Error('Allow downloads to save your résumé.');
-      progress('Reading job description…');
-      const {filename,note}=await generateResume({tabId,url,profile,current,progress});
-      progress('Downloaded '+filename+note);
+      progress('Checking Downloads…');
+      const {filename,note,existing}=await generateResume({tabId,url,profile,current,progress});
+      progress(existing?alreadyDownloaded:'Downloaded '+filename+note);
     }catch(error){progress(error.message||'Could not generate the résumé. Try again.');}
     finally{filling=false;$('fill-profile').disabled=false;updateButton();}
   };
@@ -379,6 +380,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(!$('enable-form').hidden)await $('enable-form').onclick();
       return;
     }
+    $('resume-status').textContent='';
     if(workday){
       const version=generation;
       await chrome.permissions.request({permissions:['downloads']}).catch(()=>false);
@@ -431,7 +433,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       filling=true;updateButton();$('fill-profile').disabled=true;
       const progress=message=>{$('form-status').textContent=message;};
       try{
-        await requireAccess();
+        const owner=(await requireAccess()).email;
         const check=async()=>{
           const tab=await chrome.tabs.get(tabId);
           if(version!==generation||!hasAccess()||!tab.active||tab.url!==topUrl||getTabId()!==tabId||selected()?.id!==profile.id)
@@ -439,6 +441,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
           if(child)await checkEmbedding(tabId,child,job);
         };
         await check();
+        progress('Checking Downloads…');
+        const hit=downloadAllowed&&await findDownload(owner,profile,topUrl,{tabId,frameIds:[0]});
+        await check();
+        if(hit)$('resume-status').textContent=alreadyDownloaded;
         if(child)job=await readParent(tabId,child,progress);
         const target=child?{tabId,documentIds:[child.documentId]}:{tabId,frameIds:[0]};
         const [frame]=await chrome.scripting.executeScript({target,func:()=>location.href});
@@ -479,13 +485,15 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
             show('filled');note=result.message+' ';
           }catch(error){show('failed');note=error.message+' ';}
         };
-        const prepareResume=(posting,scan)=>{
+        const prepareResume=async(posting,scan)=>{
           resumeRows=scan.fields.map(f=>({...f,resume:true,status:f.existing?'existing':f.ready?'pending':'failed'}));
           onFields(customFields.filter(f=>!f.resume));
           if(!downloadAllowed||scan.fields.length!==1||!scan.fields[0].ready)return;
           const {id}=scan.fields[0];
           progress('Preparing résumé and application answers…');
-          preparing=tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
+          const saved=hit?.fileId&&await verifiedDownload(hit,owner,profile,topUrl,posting,await templateInfo());
+          await check();
+          preparing=saved?Promise.resolve({task:saved.task,posting,id,reuse:true}):tailoringRequest('',{...posting,profileId:profile.id,...(profile.browserScoped!==true&&{legacyProfile:true})})
             .then(task=>({task,posting,id}),error=>({error}));
           if(lever&&!child){
             handled=true;
@@ -545,9 +553,15 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     finally{filling=false;$('fill-profile').disabled=false;if(version===generation&&hasAccess())render(true);}
   };
   chrome.storage.onChanged.addListener((changes,area)=>{
+    const task=changes['tailor-result:'+getTabId()]?.newValue;
+    if(area==='session'&&task&&filling&&hasAccess()&&task.message===alreadyDownloaded&&
+       snapshots.some(s=>s.documentId===task.documentId&&s.result.url===task.url)){
+      $('resume-status').textContent=alreadyDownloaded;
+    }
     const state=changes['workday:'+getTabId()]?.newValue;
     if(area==='session'&&workday&&hasAccess()&&state&&workdayRegistrationRoute(state.posting,currentUrl)){
       workdayBusy=state.busy;
+      if(state.status?.startsWith(alreadyDownloaded))$('resume-status').textContent=alreadyDownloaded;
       $('form-status').textContent=state.status;
       updateButton();
     }

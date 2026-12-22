@@ -1,6 +1,6 @@
 // Capture job content only. Never include application inputs, uploaded files or other page forms.
 (() => {
- if(globalThis.einerJobDescription?.version===8)return;
+ if(globalThis.einerJobDescription?.version===9)return;
  const LIMIT=150000;
  function text(node){
   const copy=node.cloneNode(true);
@@ -122,21 +122,7 @@
   if(!company||!title||title.length>300||company.length>200||description.length<100||description.length>LIMIT)return null;
   return {title,company,description,url:location.href,source:'page:gem'};
  }
- function extract(root,path){
-  if(!path){
-   const gem=gemPosting();
-   if(gem)return gem;
-  }
-  if(!path&&/^(www\.)?comeet\.com$/.test(location.hostname)){
-   const title=clean(document.querySelector('[data-qa=positionTitle] > span')?.innerText);
-   const tab=clean(document.title);
-   const company=tab.startsWith(title+' at ')?tab.slice(title.length+4).trim():'';
-   const sections=[...document.querySelectorAll('[data-qa=positionDescription],[data-qa=positionRequirements]')].filter(visible);
-   const description=sections.map(text).join('\n');
-   if(title&&company&&title.length<=300&&company.length<=200&&description.length>=100&&description.length<=LIMIT&&
-      sections.filter(node=>node.dataset.qa==='positionDescription').length===1)
-    return {url:location.href,title,company,description,source:'page:comeet'};
-  }
+ function postingData(root,path){
   const postings=[],organizations=[];
   function visit(value,depth=0){
    if(!value||typeof value!=='object'||depth>12)return;
@@ -155,6 +141,38 @@
   const posting=matching.length===1?matching[0]:postings.length===1?postings[0]:null;
   if(postings.length>1&&!posting)throw Error('Open one specific job, rather than a page listing multiple jobs.');
   if(path&&(!posting||posting.url&&matching.length!==1))throw Error('Could not match the linked job posting.');
+  // A JobPosting can reference its employer by @id elsewhere in the same JSON-LD graph.
+  let organization=posting?.hiringOrganization;
+  if(organization?.['@id']&&!organization.name){
+   const names=new Set(organizations.filter(item=>item['@id']===organization['@id']).map(item=>item.name.trim()).filter(Boolean));
+   if(names.size===1)organization=[...names][0];
+  }
+  return {posting,organization};
+ }
+ // A download lookup only needs the job heading, never the description or form.
+ function metadata(){
+  const {posting,organization}=postingData(document);
+  const fallback=visibleMetadata();
+  const title=clean(posting?.title)||fallback.title;
+  const company=clean(typeof organization==='string'?organization:organization?.name)||fallback.company;
+  return title&&company?{title,company}:null;
+ }
+ function extract(root,path){
+  if(!path){
+   const gem=gemPosting();
+   if(gem)return gem;
+  }
+  if(!path&&/^(www\.)?comeet\.com$/.test(location.hostname)){
+   const title=clean(document.querySelector('[data-qa=positionTitle] > span')?.innerText);
+   const tab=clean(document.title);
+   const company=tab.startsWith(title+' at ')?tab.slice(title.length+4).trim():'';
+   const sections=[...document.querySelectorAll('[data-qa=positionDescription],[data-qa=positionRequirements]')].filter(visible);
+   const description=sections.map(text).join('\n');
+   if(title&&company&&title.length<=300&&company.length<=200&&description.length>=100&&description.length<=LIMIT&&
+      sections.filter(node=>node.dataset.qa==='positionDescription').length===1)
+    return {url:location.href,title,company,description,source:'page:comeet'};
+  }
+  const {posting,organization}=postingData(root,path);
   const greenhouse=['boards.greenhouse.io','job-boards.greenhouse.io','boards.eu.greenhouse.io','job-boards.eu.greenhouse.io'].includes(location.hostname);
   const selectors=greenhouse?['.job__description','#content','.job-description','[itemprop="description"]']:['[data-testid="job-description"]','.job-description','[itemprop="description"]'];
   if(posting&&!greenhouse)selectors.push('section[aria-labelledby="role-title"]');
@@ -171,7 +189,14 @@
    const content=[...sections].map(text).join('\n');
    if(content.length>=100){description=content;source='page:workable';}
   }
-  if(!description&&typeof posting?.description==='string'){description=htmlText(posting.description);source='JobPosting.description';}
+  if(typeof posting?.description==='string'){
+   const structured=htmlText(posting.description);
+   // A visible excerpt may omit the qualifications and benefits at the end.
+   const prefix=clean(description).replace(/(?:read more|show more|see more|view full (?:job )?description)$/i,'').trim().replace(/(?:\.{3}|…)$/,'').trim();
+   if(!description||structured.length>description.length&&clean(structured).startsWith(prefix)){
+    description=structured;source='JobPosting.description';
+   }
+  }
   if(location.hostname==='jobs.ashbyhq.com'&&description.length>=100){
    const salary=posting?.baseSalary,range=salary?.value;
    if(salary?.currency==='USD'&&range?.unitText==='YEAR'&&Number.isFinite(range.minValue)&&Number.isFinite(range.maxValue)&&range.minValue>0&&range.minValue<=range.maxValue)
@@ -183,12 +208,6 @@
   }
   if(description.length<100)throw Error('Could not find a complete job description. Open the job details page and try again.');
   if(description.length>LIMIT)throw Error('The job description is too large to process safely. Nothing was sent.');
-  // A JobPosting can reference its employer by @id elsewhere in the same JSON-LD graph.
-  let organization=posting?.hiringOrganization;
-  if(organization?.['@id']&&!organization.name){
-   const names=new Set(organizations.filter(item=>item['@id']===organization['@id']).map(item=>item.name.trim()).filter(Boolean));
-   if(names.size===1)organization=[...names][0];
-  }
   const fallback=!path&&(!posting?.title||!(typeof organization==='string'||organization?.name))?visibleMetadata():{};
   const company=(typeof organization==='string'?organization:typeof organization?.name==='string'?organization.name:greenhouse?document.title.match(/\bat\s+(.+?)\s*$/i)?.[1]||'':'').trim()||fallback.company;
   const title=(typeof posting?.title==='string'?posting.title:fallback.title||(!path&&source==='page:role-sections'?'':root.querySelector('h1')?.textContent)||'').trim();
@@ -238,5 +257,5 @@
    return job;
   }
  }
- globalThis.einerJobDescription={version:8,snapshot,accept,capture,loadApplication};
+ globalThis.einerJobDescription={version:9,metadata,snapshot,accept,capture,loadApplication};
 })();
