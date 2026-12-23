@@ -28,7 +28,7 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
     id:'pdf',name:'Jane Test.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     size:8,base64:btoa('PK'+String.fromCharCode(3,4)+'word')};
   }
-  if(path==='/resume/tailor/download')return {...(globalThis.jobCapture?.localTemplate&&{profileId:'jane',templateDigest:'93eca6b91fa0d36128839e29d69e87eec8e1e6f8b539c3fd996f77639ab380e4'}),id:'pdf',reviewNote:'Skill gaps to review: Rust.',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
+  if(path==='/resume/tailor/download')return {...(globalThis.jobCapture?.localTemplate&&{profileId:'jane',templateDigest:'93eca6b91fa0d36128839e29d69e87eec8e1e6f8b539c3fd996f77639ab380e4'}),id:'pdf',reviewNote:'Verify before sending. Position 1, bullet 2 (playwright) · Check the outcome. Included - Python. Not demonstrated - Rust.',name:'Jane Test.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
   if(path==='/applications/questions'){
    const {questions,description,resumeTaskId}=JSON.parse(file);
    if(questions[0].label==='Describe your testing approach'){
@@ -174,7 +174,7 @@ try{
   return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').firstChild.textContent.slice('Downloaded '.length)};
  });
  assert.equal(saved.requested,'Einer/Jane Test/Taskade-AI Forward Deployed Engineer/Jane Test.pdf');
- assert.match(saved.actual,/^[a-z0-9-]+ Skill gaps to review: Rust\.$/i);
+ assert.match(saved.actual,/^[a-z0-9-]+ Verify before sending\. Position 1, bullet 2 \(playwright\) · Check the outcome\. Included - Python\. Not demonstrated - Rust\.$/i);
  const manual=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
  assert.equal(manual.title,'AI Forward Deployed Engineer');
  assert.equal(manual.company,'Taskade');
