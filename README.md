@@ -261,7 +261,7 @@ Browser regression checks: `qa/popup-cache.mjs` holds network responses to verif
 
 Under **Profile → Show details → Résumé template**, drop a DOCX or a text-based PDF up to 3 MB, or click to browse. Select the same profile on the Application tab and click **Generate résumé** to download the tailored PDF or **Apply** to use it on a supported form. A matching PDF in Downloads stops both actions before generation.
 
-Einer emphasizes the strongest supported matches for the role and can reorder bullets within each position. The **Included** and **Not demonstrated** lists appear in the panel, outside the résumé. After **Generate résumé** saves the PDF, use **Download DOCX** to save the editable Word copy in the same job folder. For uploaded templates, download the Word copy promptly while the generated files are cached. **Apply** attaches only the PDF.
+Einer emphasizes the strongest supported matches for the role and can reorder bullets within each position. If the template and profile do not confirm a detail, Einer can keep it in the draft and list it under **Verify before sending** in the panel. Check those claims before submitting. Direct conflicts with saved facts and violations of the editing rules still require correction. The review notes and the **Included** and **Not demonstrated** lists stay outside the PDF and DOCX. After **Generate résumé** saves the PDF, use **Download DOCX** to save the editable Word copy in the same job folder. For uploaded templates, download the Word copy promptly while the generated files are cached. **Apply** attaches only the PDF.
 
 ![Profile template drop zone](docs/screenshots/profile-template.png)
 
