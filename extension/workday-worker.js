@@ -16,6 +16,7 @@ import {sameWorkdayJob,workdayEntry,workdayPosting,workdayRegistrationRoute,work
 import {workdayAccount,saveWorkdayAccount,newPassword} from './workday-account.js';
 import {languageKey,languageRow,disabilityChoice,educationMatches,standardAnswer,requiredAgreement,requiredWorkAnswers} from './workday-values.js';
 import {startWorkdayInput,stopBrowserInput,cancelledInputs} from './browser-input.js';
+import {humanCheck} from './challenge.js';
 
 const pending=new Set();
 const labels={
@@ -122,6 +123,39 @@ async function loaded(tabId){
   await sleep(250);
   if((await chrome.tabs.get(tabId)).status==='complete')return;
  }
+}
+
+// Cloudflare's "verify you are human" belongs to the person at the keyboard.
+// Einer lets go of the page, waits for them to pass it, and carries on. It
+// reads the page only and never clicks or types into the check.
+async function checkState(tabId){
+ const [result]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},func:humanCheck}).catch(()=>[]);
+ return result?.result||'';
+}
+const blockedMessage='Cloudflare blocked this connection, which is not a check you can complete. Try again later or from another network, then press Apply.';
+// Resolves true when it had to wait, so the caller re-reads the page.
+async function waitForHumanCheck(tabId,posting,record,limit={left:8}){
+ let state=await checkState(tabId);
+ if(!state)return false;
+ if(state==='blocked')throw Error(blockedMessage);
+ if(--limit.left<0)throw Error('Cloudflare keeps asking for the check. Complete it, then press Apply again.');
+ // Nothing of Einer's is attached while the person works on the page.
+ await stopBrowserInput(tabId);
+ const until=Date.now()+600000;
+ while(state==='check'){
+  if(cancelledInputs.has(tabId))throw Error('Stopped. Press Apply to continue from this page.');
+  if(Date.now()>until)throw Error('The Cloudflare check was not completed. Complete it, then press Apply again.');
+  await record('Cloudflare is asking you to verify you are human. Complete the check in this tab. Einer continues when it clears.',true);
+  await sleep(1500);
+  const tab=await chrome.tabs.get(tabId);
+  if(!workdayRegistrationRoute(posting,tab.url))throw Error('The job changed. Return to the application and try again.');
+  state=tab.status==='loading'?'check':await checkState(tabId);
+  if(state==='blocked')throw Error(blockedMessage);
+ }
+ await loaded(tabId);
+ // Let the page rebuild after the check before reading it.
+ await sleep(1500);
+ return true;
 }
 
 // Open the link from the connected Gmail, then go back to the posting.
@@ -273,12 +307,13 @@ async function fillStep(tabId,profile,job,context,scan,progress,prepare){
  await rememberQuestions(mapping,verified);
 }
 
-async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=false}){
+async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=false,checks}){
  const context={fresh,employer:[job?.company,new URL(posting).hostname.split('.')[0]].filter(Boolean)};
  let resumeNote='';
  for(let count=0;count<9;count++){
   await requireAccess();
   if(!workdayRegistrationRoute(posting,(await chrome.tabs.get(tabId)).url))throw Error('The job changed. Return to the application and try again.');
+  if(await waitForHumanCheck(tabId,posting,record,checks)){count--;continue;}
   await record('Checking current application fields…',true);
   const readStep=()=>settledForm(async()=>{
    const current=await page(tabId,'scan');
@@ -353,6 +388,8 @@ async function fillApplication({tabId,posting,profile,job,record,prepare,fresh=f
   for(let attempt=0;attempt<60&&!moved;attempt++){
    await sleep(500);
    if((await chrome.tabs.get(tabId)).status==='loading')continue;
+   // The check can appear instead of the next step.
+   if(await waitForHumanCheck(tabId,posting,record,checks)){attempt=0;continue;}
    const now=await page(tabId,'scan');
    if(now.errors.length&&now.signature===signature&&attempt>3)return `${step}: ${list(now.errors)}. Correct it, then press Apply again.`+resumeNote;
    moved=now.signature!==signature&&now.fields.length+(now.review?1:0)>0;
@@ -376,7 +413,7 @@ async function start({tabId,url,profileId}){
  if(pending.has(tabId))throw Error('Workday is already opening.');
  pending.add(tabId);
  cancelledInputs.delete(tabId);
- const created=new Set();
+ const created=new Set(),checks={left:8};
  const remember=tab=>{if(tab.openerTabId===tabId||tab.openerTabId==null)created.add(tab.id);};
  chrome.tabs.onCreated.addListener(remember);
  const steps=prior?.posting===posting&&prior.profileId===profileId&&prior.expires>Date.now()?prior.steps||[]:[];
@@ -396,8 +433,9 @@ async function start({tabId,url,profileId}){
   const profile=profileId&&(await cachedProfiles()).find(item=>item.id===profileId);
   if(!profile)throw Error('Choose a saved profile first.');
   const email=profile.email?.trim()||'';
-  const currentTab=await chrome.tabs.get(tabId);
+  let currentTab=await chrome.tabs.get(tabId);
   if(!currentTab.active||!workdayRegistrationRoute(posting,currentTab.url))throw Error('Return to the application and try again.');
+  if(currentTab.status==='complete'&&await waitForHumanCheck(tabId,posting,record,checks))currentTab=await chrome.tabs.get(tabId);
   await record('Checking Downloads…',true);
   if(await findDownload(owner,profile,posting,{tabId,frameIds:[0]}))return await record(alreadyDownloaded);
   const screenNow=currentTab.status==='complete'?await page(tabId,'gate'):'loading';
@@ -434,7 +472,7 @@ async function start({tabId,url,profileId}){
     throw Error('Your profile changed. Press Apply again.');
    return pdf;
   };
-  if(screenNow==='application')return await record(await fillApplication({tabId,posting,profile,job,record,prepare}));
+  if(screenNow==='application')return await record(await fillApplication({tabId,posting,profile,job,record,prepare,checks}));
   let account=await workdayAccount(posting,email);
   const password=account?.password||newPassword();
   let uploaded=false,continued=false,uploadStatus='';
@@ -469,11 +507,12 @@ async function start({tabId,url,profileId}){
      if(!workdayPosting(tab.url)&&['initial','opened'].includes(phase))phase='autofill';
     }
     let action;
+    if(await waitForHumanCheck(tabId,posting,record,checks)){deadline=Date.now()+20000;continue;}
     try{
      screen=await page(tabId,'gate');
      if(screen==='mounting'){await sleep(250);continue;}
      if(screen==='submitted')return await record('Application submitted.');
-     if(screen==='application')return await record(await fillApplication({tabId,posting,profile,job,record,prepare,fresh:!prior&&!!workdayPosting(url)}));
+     if(screen==='application')return await record(await fillApplication({tabId,posting,profile,job,record,prepare,checks,fresh:!prior&&!!workdayPosting(url)}));
      if(screen==='import'){
       const state=await page(tabId,'importStatus');
       if(state&&!state.key&&!continued){
