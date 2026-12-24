@@ -12,17 +12,13 @@ function checkArtifact(file,profile,extension,mime,header){
  const bytes=atob(file.base64);
  if(bytes.length!==file.size||!bytes.startsWith(header))throw Error('Invalid generated resume file.');
  if(!profile.name||file.name!==safeName(profile.name,100)+extension)throw Error('The generated '+extension.slice(1).toUpperCase()+' name does not match the selected profile. Check your profile and retry.');
- return file;
+ // Keep generation notes out of the panel, cached files and page scripts.
+ const {reviewNote,...artifact}=file;
+ return artifact;
 }
 export function checkTailoredFile(file,profile){
  return checkArtifact(file,profile,'.pdf','application/pdf','%PDF-');
 }
 export function checkTailoredDocx(file,profile){
  return checkArtifact(file,profile,'.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document','PK\x03\x04');
-}
-
-// Review notes belong in the panel only, never in the attachment.
-export function reviewSuffix(file){
- const note=typeof file?.reviewNote==='string'?file.reviewNote.trim():'';
- return note?' '+note:'';
 }

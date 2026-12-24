@@ -1,5 +1,5 @@
 import {requireAccess,recoverPostingText,tailoringRequest} from './backend.js';
-import {checkTailoredFile,checkTailoredDocx,reviewSuffix} from './tailored-file.js';
+import {checkTailoredFile,checkTailoredDocx} from './tailored-file.js';
 import {findDownload,findByHeading,rememberDownload} from './resume-downloads.js';
 import {downloadResume} from './local-resume.js';
 
@@ -67,5 +67,5 @@ export async function generateResume({tabId,url,profile,current,progress}){
   await verify();
   await downloadResume(profile,word,job);
  };
- return {downloadDocx,filename:download.downloadPath.split(/[\\/]/).pop(),note:reviewSuffix(file)};
+ return {downloadDocx,filename:download.downloadPath.split(/[\\/]/).pop()};
 }

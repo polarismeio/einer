@@ -174,7 +174,7 @@ try{
   return {requested:panel.requestedName,actual:panel.document.querySelector('#resume-status').firstChild.textContent.slice('Downloaded '.length)};
  });
  assert.equal(saved.requested,'Einer/Jane Test/Taskade-AI Forward Deployed Engineer/Jane Test.pdf');
- assert.match(saved.actual,/^[a-z0-9-]+ Verify before sending\. Position 1, bullet 2 \(playwright\) · Check the outcome\. Included - Python\. Not demonstrated - Rust\.$/i);
+ assert.match(saved.actual,/^[a-z0-9-]+$/i);
  const manual=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
  assert.equal(manual.title,'AI Forward Deployed Engineer');
  assert.equal(manual.company,'Taskade');
@@ -199,7 +199,7 @@ try{
  console.log('Profile drop, replacement, isolation, manual generation and template removal passed.');
  assert(manual.description.length>(process.env.EINER_EMAIL_LAYOUT?2000:100));
  assert.equal(await job.evaluate(()=>window.clicked),undefined);
- assert.equal(await readFile(temp+'/downloads/'+saved.actual.split(' ')[0],'utf8'),'%PDF-fixture');
+ assert.equal(await readFile(temp+'/downloads/'+saved.actual,'utf8'),'%PDF-fixture');
  console.log('Email-only posting, download permission, profile PDF and no mail or form actions passed.');
  // A custom careers page like Better I18N, with a hidden CV picker behind a drop zone.
  const html=process.env.EINER_CV_HTML?await readFile(process.env.EINER_CV_HTML,'utf8'):`

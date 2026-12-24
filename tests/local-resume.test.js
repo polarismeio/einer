@@ -63,9 +63,16 @@ test('download the matching DOCX alongside the PDF without accepting it as an at
  const profile={name:'Jane Doe'};
  const job={company:'Company',title:'Engineer'};
  const file={id:'word',name:'Jane Doe.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',size:8,base64:btoa('PK\x03\x04word')};
- assert.equal(checkTailoredDocx(file,profile),file);
+ assert.deepEqual(checkTailoredDocx({...file,reviewNote:'Check skills'},profile),file);
  assert.equal(resumePath(profile,file.name,job),'Einer/Jane Doe/Company-Engineer/Jane Doe.docx');
  assert.throws(()=>checkTailoredDocx({...file,name:'Other.docx'},profile));
  assert.throws(()=>checkTailoredDocx({...file,base64:btoa('%PDF-xyz')},profile));
  assert.throws(()=>checkTailoredFile(file,profile));
+});
+
+test('PDF downloads and attachments exclude review notes and keep the matching Word file ID',async()=>{
+ const {checkTailoredFile}=await import('../extension/tailored-file.js');
+ const file={id:'pdf',docxId:'word',name:'Jane Doe.pdf',mimeType:'application/pdf',size:12,base64:btoa('%PDF-fixture')};
+ const response={...file,reviewNote:'Verify before sending. Included - Python. Not demonstrated - Rust.'};
+ assert.deepEqual(checkTailoredFile(response,{name:'Jane Doe'}),file);
 });
