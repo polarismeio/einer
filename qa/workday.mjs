@@ -6,7 +6,7 @@ const temp=await mkdtemp('/tmp/einer-template-qa-'),ext=temp+'/extension';
 await cp(process.cwd()+'/dist',ext,{recursive:true});
 const manifest=JSON.parse(await readFile(ext+'/manifest.json','utf8'));manifest.permissions.push('downloads');manifest.optional_permissions=manifest.optional_permissions.filter(x=>x!=='downloads');manifest.host_permissions.push('https://wexinc.wd5.myworkdayjobs.com/*','https://dentsuaegis.wd3.myworkdayjobs.com/*');
 // Legacy popup harness only. The shipped extension uses the side panel.
-if(!process.env.EINER_WEX_UPLOAD&&!process.env.EINER_EDU_TEST&&!process.env.EINER_IMPORT_TEST&&!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
+if(!process.env.EINER_WEX_UPLOAD&&!process.env.EINER_EDU_TEST&&!process.env.EINER_IMPORT_TEST&&!process.env.EINER_INFO_TEST&&!process.env.EINER_DIRECT_CREATE&&!process.env.EINER_PRIVACY_TEST&&!process.env.EINER_ENTRY_TEST&&!process.env.EINER_CHECK_TEST&&!process.env.EINER_PANEL_TEST&&!process.env.EINER_REAPPLY_TEST)manifest.action.default_popup='popup.html';
 await writeFile(ext+'/manifest.json',JSON.stringify(manifest));
 
 const pdf=Buffer.from('%PDF-1.4 fixture resume').toString('base64');
@@ -617,6 +617,38 @@ async function run(){
   await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
   await job.waitForFunction(()=>JSON.parse(sessionStorage.getItem('log')||'[]').includes('account created'),null,{timeout:75000});
   console.log('PASS: locked fields stayed empty, then registration resumed with a disabled submit button and replaced password controls.');
+  return;
+ }
+ if(process.env.EINER_CHECK_TEST){
+  // The posting is first covered by a Cloudflare-style check. Einer must stay
+  // off it, say so, and carry on by itself once the "person" has passed it.
+  await job.evaluate(()=>{
+   window.postingBody=document.body.innerHTML;
+   window.touched=0;
+   document.title='Just a moment...';
+   document.body.innerHTML='<h1>careers.example.test</h1><p>Verify you are human by completing the action below.</p><div id="challenge-form"><button id="cf">Verify</button></div>';
+   for(const type of ['click','pointerdown','keydown','input'])document.addEventListener(type,()=>window.touched++,true);
+  });
+  await job.bringToFront();
+  await ui.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>{
+   const d=v.document;
+   return d.body?.classList.contains('einer-panel')&&!d.querySelector('#apply').disabled&&d.querySelector('#fill-profile').value==='qa';
+  }),null,{polling:100,timeout:12000});
+  await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#apply').click());
+  await ui.waitForFunction(()=>chrome.extension.getViews().some(v=>v.document.body?.classList.contains('einer-panel')&&
+   /verify you are human/i.test(v.document.querySelector('#form-status').textContent)),null,{timeout:20000});
+  await job.waitForTimeout(5000);
+  assert.equal(await job.evaluate(()=>window.touched),0,'Einer touched the check');
+  assert.deepEqual((await log()),[],'Einer acted while the check was up');
+  await job.evaluate(()=>{document.title='Software Developer';document.body.innerHTML=window.postingBody;});
+  try{
+   await job.waitForFunction(()=>JSON.parse(sessionStorage.getItem('log')||'[]').includes('Apply'),null,{timeout:60000});
+  }catch(error){
+   console.log('Check actions',await log());
+   throw error;
+  }
+  console.log('PASS: Einer waited without touching the Cloudflare-style check, then pressed Apply once it cleared.');
   return;
  }
  if(process.env.EINER_ENTRY_TEST){
