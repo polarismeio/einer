@@ -17,7 +17,13 @@ await writeFile(ext+'/backend.js',(await readFile(ext+'/backend.js','utf8')).rep
   if(path==='/jobs/status')return {saved:false};
   if(path==='/applications/search')return {state:'ready',results:[]};
   if(path==='/applications/extract-posting'){
-   const {lines}=JSON.parse(file);
+   const {lines,pastedText}=JSON.parse(file);
+   if(pastedText){
+    if(Object.keys(JSON.parse(file)).length!==1)throw Error('Unexpected manual posting metadata');
+    globalThis.pasteCapture=pastedText;
+    if(!pastedText.startsWith('Platform Engineer'))throw Error('Include the job title.');
+    return {title:'Platform Engineer',company:'Example Labs',description:pastedText,source:'manual:paste'};
+   }
    if(file.includes('PRIVATE')||file.includes('First name')||lines.length!==2)throw Error('Unexpected page content');
    return {source:'page:astra',company:'Example',title:'Developer',description:lines[1]};
   }
@@ -201,6 +207,60 @@ try{
  assert.equal(await job.evaluate(()=>window.clicked),undefined);
  assert.equal(await readFile(temp+'/downloads/'+saved.actual,'utf8'),'%PDF-fixture');
  console.log('Email-only posting, download permission, profile PDF and no mail or form actions passed.');
+ // An unreadable posting can be replaced by a paste without interacting with the page.
+ await job.unrouteAll();
+ await job.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<main>Content unavailable</main>'}));
+ await job.goto('https://careers.example.test/jobs/anonymous?utm_source=test');
+ await manualReady();
+ const generateFromPanel=async value=>{
+  await manualReady();
+  await ui.evaluate(value=>{
+   const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+   const doc=panel.document;
+   if(value!==undefined)doc.querySelector('#job-description').value=value;
+   doc.querySelector('#generate-resume').click();
+  },value);
+ };
+ const pasteState=()=>ui.evaluate(()=>{
+  const panel=chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel'));
+  const doc=panel.document, area=doc.querySelector('#job-description');
+  return {hidden:doc.querySelector('#manual-posting').hidden,value:area.value,
+   above:area.getBoundingClientRect().bottom<=doc.querySelector('#generate-resume').getBoundingClientRect().top,
+   sent:panel.pasteCapture};
+ });
+ const showPaste=async()=>{
+  await generateFromPanel();
+  await ui.waitForFunction(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#manual-posting:not([hidden])'));
+ };
+ await showPaste();
+ assert.deepEqual(await pasteState(),{hidden:false,value:'',above:true,sent:undefined});
+ await generateFromPanel('Short');
+ await manualStatus('at least 100 characters');
+ assert.equal((await pasteState()).sent,undefined);
+ await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).document.querySelector('#cancel-posting').click());
+ assert.equal((await pasteState()).value,'');
+ assert.equal((await pasteState()).hidden,true);
+ await showPaste();
+ await generateFromPanel('Leave this draft behind');
+ await manualStatus('at least 100 characters');
+ await job.goto('https://careers.example.test/jobs/another?utm_source=test');
+ await manualReady();
+ assert.equal((await pasteState()).value,'');
+ assert.equal((await pasteState()).hidden,true);
+ await showPaste();
+ const duties='Build and maintain our cloud platform. Support the production teams and improve deployment reliability. Monitor service health.';
+ await generateFromPanel(duties);
+ await manualStatus('Include the job title.');
+ assert.equal((await pasteState()).value,duties);
+ const pasted='Platform Engineer at Example Labs\n'+duties;
+ await generateFromPanel(pasted);
+ await manualStatus('Downloaded ');
+ const pastedJob=await ui.evaluate(()=>chrome.extension.getViews().find(v=>v.document.body?.classList.contains('einer-panel')).jobCapture);
+ assert.deepEqual([pastedJob.title,pastedJob.company,pastedJob.description,pastedJob.profileId,pastedJob.source,pastedJob.url],
+  ['Platform Engineer','Example Labs',pasted,'jane','manual:paste','https://careers.example.test/jobs/another']);
+ const afterPaste=await pasteState();
+ assert(afterPaste.hidden&&!afterPaste.value&&afterPaste.sent===pasted);
+ console.log('Manual posting fallback, cancellation, retry and PDF download passed.');
  // A custom careers page like Better I18N, with a hidden CV picker behind a drop zone.
  const html=process.env.EINER_CV_HTML?await readFile(process.env.EINER_CV_HTML,'utf8'):`
   <script type="application/ld+json">{"@type":"JobPosting","title":"Senior Full-Stack Engineer","hiringOrganization":{"name":"Better I18N"}}</script>
