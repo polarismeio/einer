@@ -38,6 +38,14 @@
       </div>
       <p id="history-error" role="status" hidden></p>
       <div id="application-form-fields">
+        <div id="manual-posting" hidden>
+          <div class="application-heading">
+            <label for="job-description">Job description</label>
+            <button id="cancel-posting" type="button">Cancel</button>
+          </div>
+          <textarea id="job-description" rows="5" aria-describedby="posting-hint" placeholder="Paste the job title, company if known, and full description"></textarea>
+          <small id="posting-hint">Einer couldn’t read this page. Generate résumé sends your pasted text to OpenAI.</small>
+        </div>
         <div class="application-heading"><h2>Application fields</h2><button id="generate-resume" type="button" disabled>Generate résumé</button></div>
         <p id="resume-status" role="status"></p>
         <label class="field" for="fill-profile">Use profile</label>

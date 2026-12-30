@@ -81,6 +81,9 @@ async function request(config, path, file, contentType = "application/pdf", scop
     const error = await response.json().catch(() => ({}));
     throw new Error(error.detail || "Could not update the Google connection. Try again.");
   }
+  if (response.status === 422 && path === "/applications/extract-posting") {
+    throw new Error("Paste one complete job description including the job title.");
+  }
   if (response.status === 422) throw new Error("Text unavailable. Enter the details manually.");
   if (response.status === 501 && path === "/linkedin-pdfs/openai") return request(config, "/linkedin-pdfs", file);
   if (response.status === 502 || response.status === 503) {

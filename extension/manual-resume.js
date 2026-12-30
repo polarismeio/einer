@@ -1,20 +1,9 @@
-import {requireAccess,recoverPostingText,tailoringRequest} from './backend.js';
+import {applicationRequest,requireAccess,requireFullPosting,recoverPostingText,tailoringRequest} from './backend.js';
 import {checkTailoredFile,checkTailoredDocx} from './tailored-file.js';
 import {findDownload,findByHeading,rememberDownload} from './resume-downloads.js';
 import {downloadResume} from './local-resume.js';
 
-// This action reads only the posting. It never calls the application or email controls.
-export async function generateResume({tabId,url,profile,current,progress}){
- const check=async()=>{
-  const tab=await chrome.tabs.get(tabId);
-  if(!current()||!tab.active||tab.url!==url)throw Error('Job or profile changed. Try again.');
- };
- await check();
- const owner=await requireAccess();
- await check();
- const existing=await findDownload(owner.email,profile,url,{tabId,frameIds:[0]});
- await check();
- if(existing)return {existing:true};
+async function readPosting(tabId,url,progress){
  progress('Reading full job description…');
  const [injected]=await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},files:['job-description.js']});
  const target={tabId,documentIds:[injected.documentId]};
@@ -30,16 +19,57 @@ export async function generateResume({tabId,url,profile,current,progress}){
  };
  const job=await read(true)||await recoverPostingText(target,url,progress);
  if(!job||job.url!==url)throw Error('Open a single job posting with a title, employer and description.');
+ requireFullPosting(job);
+ return {job,read};
+}
+
+// This action reads only the posting. It never calls the application or email controls.
+export async function generateResume({tabId,url,profile,current,progress,pastedText}){
+ const check=async()=>{
+  const tab=await chrome.tabs.get(tabId);
+  if(!current()||!tab.active||tab.url!==url)throw Error('Job or profile changed. Try again.');
+ };
+ await check();
+ const owner=await requireAccess();
+ await check();
+ const existing=await findDownload(owner.email,profile,url,pastedText===undefined?{tabId,frameIds:[0]}:undefined);
+ await check();
+ if(existing)return {existing:true};
+ let job,read;
+ if(pastedText!==undefined){
+  const text=pastedText.trim();
+  if(text.length<100)throw Error('Paste the full job description with its title (at least 100 characters).');
+  if(text.length>50000)throw Error('Keep the job description at or below 50,000 characters.');
+  progress('Reading pasted description…');
+  job={...await applicationRequest('/applications/extract-posting',{pastedText:text}),url};
+  await check();
+  requireFullPosting(job);
+ }else{
+  try{
+   ({job,read}=await readPosting(tabId,url,progress));
+  }catch(error){
+   await check();
+   if(error?.status===401||error?.status===403)throw error;
+   return {needsDescription:true};
+  }
+ }
  const verify=async()=>{
   await check();
+  if(!read)return; // A paste is a fixed snapshot independent of the page reader.
   const live=await read(false);
   if(!live||['title','company','description','url'].some(key=>live[key]!==job[key]))
    throw Error('The posting changed. Generate the résumé again.');
  };
- await verify();
+ await check();
  if(await findByHeading(profile,job))return {existing:true};
- await verify();
- progress('Preparing résumé for '+job.company+'…');
+ try{
+  await verify();
+ }catch(error){
+  await check();
+  if(!read)throw error;
+  return {needsDescription:true};
+ }
+ progress(pastedText===undefined?'Preparing résumé for '+job.company+'…':'Preparing résumé…');
  const page=new URL(url);
  const task=await tailoringRequest('',{...job,url:page.origin+page.pathname,profileId:profile.id,
   ...(profile.browserScoped!==true&&{legacyProfile:true})});

@@ -81,8 +81,14 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       updateButton();
     }
   }
+  function resetResume(){
+    $('manual-posting').hidden=true;
+    $('job-description').value='';
+    $('resume-status').textContent='';
+  }
+  $('cancel-posting').onclick=resetResume;
   function reset() {
-    $('resume-status').textContent='';$('generate-resume').disabled=true;
+    resetResume();$('generate-resume').disabled=true;
     greenhouse=null;ashbyFrame='';childForm=null;clearAnswers();hasPicker=false;customFields=[];customStatus='';checklist=[];
     $('submit-application').disabled=true;$('submit-status').textContent='';
     workday=false;workdayBusy=false;workdayReady=false;workdayStatus='';generation++; profiles=[]; snapshots=[]; currentUrl=''; signature=''; loaded=false; permissions=[];
@@ -169,6 +175,8 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
   }
   function updateButton(){
     for(const button of $('form-fields').querySelectorAll('.remove-duplicate,.answer-one'))button.disabled=workdayBusy||filling||submitting||scanning||!hasAccess();
+    $('job-description').readOnly=filling;
+    $('cancel-posting').disabled=filling;
     $('generate-resume').disabled=workdayBusy||filling||scanning||submitting||!hasAccess()||!selected()||!currentUrl.startsWith('https://');
     $('apply').disabled=workdayBusy||filling||scanning||submitting||!hasAccess();
     // Workday offers Submit only on its Review step.
@@ -206,10 +214,10 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
         const saved=(await chrome.storage.session.get('fill-profile:'+getTabId()))['fill-profile:'+getTabId()];
         const choice=[prior,saved,getAttachedProfile(),profiles.length===1?profiles[0].id:''].find(id=>profiles.some(p=>p.id===id));
         $('fill-profile').value=choice||'';
-        if(choice!==prior||previous!==JSON.stringify(selected())){signature='';$('resume-status').textContent='';}
+        if(choice!==prior||previous!==JSON.stringify(selected())){signature='';resetResume();}
       }
       if(version!==generation||!hasAccess())return;
-      if(currentUrl!==tab.url){greenhouse=null;ashbyFrame='';childForm=null;$('resume-status').textContent='';clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
+      if(currentUrl!==tab.url){greenhouse=null;ashbyFrame='';childForm=null;resetResume();clearAnswers();customFields=[];customStatus='';currentUrl=tab.url;signature='';snapshots=[];workdayStatus='';}
       const keyName='workday:'+tab.id;
       const savedState=tab.url.includes('.myworkdayjobs.com/')?(await chrome.storage.session.get(keyName))[keyName]:null;
       if(version!==generation||!hasAccess())return;
@@ -320,13 +328,23 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     if($('generate-resume').disabled||!selected())return;
     const profile=selected(),tabId=getTabId(),url=currentUrl,version=generation;
     const current=()=>version===generation&&hasAccess()&&getTabId()===tabId&&selected()?.id===profile.id&&currentUrl===url;
+    const pastedText=$('manual-posting').hidden?undefined:$('job-description').value;
     const progress=message=>{if(current())$('resume-status').textContent=message;};
     filling=true;updateButton();$('fill-profile').disabled=true;
     try{
       const allowed=await chrome.permissions.request({permissions:['downloads']});
       if(!allowed)throw Error('Allow downloads to save your résumé.');
       progress('Checking Downloads…');
-      const {filename,existing,downloadDocx}=await generateResume({tabId,url,profile,current,progress});
+      const {filename,existing,downloadDocx,needsDescription}=await generateResume({tabId,url,profile,current,progress,pastedText});
+      if(!current())return;
+      if(needsDescription){
+        progress('');
+        $('manual-posting').hidden=false;
+        $('job-description').focus();
+        $('manual-posting').scrollIntoView({block:'nearest'});
+        return;
+      }
+      resetResume();
       progress(existing?alreadyDownloaded:'Downloaded '+filename);
       if(current()&&downloadDocx){
         const button=document.createElement('button');
@@ -352,7 +370,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
     finally{filling=false;$('fill-profile').disabled=false;updateButton();}
   };
   $('fill-profile').onchange=()=>{
-    $('resume-status').textContent='';
+    resetResume();
     clearAnswers();customFields=[];customStatus='';
     generation++;
     signature='';
@@ -400,7 +418,7 @@ export function setupAutofill({getTabId,hasAccess,getAttachedProfile,onRender=()
       if(!$('enable-form').hidden)await $('enable-form').onclick();
       return;
     }
-    $('resume-status').textContent='';
+    resetResume();
     if(workday){
       const version=generation;
       await chrome.permissions.request({permissions:['downloads']}).catch(()=>false);

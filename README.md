@@ -137,6 +137,8 @@ For a new résumé, expand the full job description before generating. Einer use
 
 ## Generate a résumé without a form
 
+If Einer cannot read a posting, a **Job description** box appears above **Generate résumé**. Paste one complete listing with the job title and employer if known (100 to 50,000 characters). Click **Generate résumé** again. OpenAI extracts the title and employer, then uses the full pasted text to tailor your résumé. Cancel clears the paste and returns to automatic reading. Switching jobs or profiles also clears the text.
+
 Open a job posting, choose a profile in the Application tab and click **Generate résumé** beside **Application fields**. Allow downloads if prompted. Keep the posting and side panel open while Astra prepares the PDF using your connected Drive template. Einer saves it as `Downloads/Einer/<profile name>/<company>-<position title>/<profile name>.pdf` and shows the downloaded filename. You can then attach it to your email. This action leaves page controls untouched and sends no messages.
 
 ## Embedded job applications
